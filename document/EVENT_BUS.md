@@ -32,8 +32,9 @@
 任意插件线程 --publish--> [宿主队列 + 唤醒标志] --宿主 main 循环阻塞等待--> dispatchEvents() --> 订阅回调
 ```
 
-- **publish 任意线程可调**：只加锁入队 + 唤醒 main 线程，不做分发、不阻塞。采集流水线的
-  `capture.done` / `capture.failed` 就是由**工作线程**发布的，但订阅回调仍然只在 main 线程执行。
+- **publish 任意线程可调**：只加锁入队 + 唤醒 main 线程，不做分发、不阻塞。流水线插件
+  `plugins/capture_pipeline` 的 `capture.done` / `capture.failed` 就是由它的**工作线程**
+  发布的，但订阅回调仍然只在 main 线程执行。
 - **宿主 main 循环是事件驱动阻塞等待**：没有事件、也没有待处理的主线程工作时，main 线程
   阻塞在 `HostServices::waitForActivity()`（condition_variable）上，不再 16ms 轮询；
   `publish` / `post_to_host` / 插件启停请求都会立即唤醒它（1s 超时只是防漏唤醒的兜底）。
@@ -50,9 +51,9 @@
 
 | 主题 | 方向 | 负载 |
 | --- | --- | --- |
-| `capture.request` | 任意插件/UI（托盘菜单、热键、region_selector、`--capture`）→ 流水线 | 三态：空 / 非 region = 整屏；`{"mode":"region","region":{x,y,width,height}}` = 抓整屏后按物理虚拟桌面像素裁剪；`{"mode":"region"}` 无 region 或 region 非法 = **框选请求**（流水线忽略：不采集、不落盘、不发 `capture.*`），事件仍分发给其它订阅者（region_selector 用它开始框选）。见 `document/CAPTURE.md` §3.1 |
-| `capture.done` | 流水线（工作线程）→ 所有订阅者 | JSON：`{"path":"...","width":1920,"height":1080,"processors":2}`；`width/height` 是最终图像尺寸（区域截图时是裁剪后的） |
-| `capture.failed` | 流水线 → 所有订阅者 | JSON：`{"stage":"capture","reason":"..."}`；`stage` = `"capture"` / `"save"` |
+| `capture.request` | 任意插件/UI（托盘、热键、region_selector、CLI 别名、`--publish`）→ `capture.pipeline` 插件（**宿主不订阅**） | 三态：空 / 非 region = 整屏；`{"mode":"region","region":{x,y,width,height}}` = 抓整屏后按物理虚拟桌面像素裁剪；`{"mode":"region"}` 无 region 或 region 非法 = **框选请求**（流水线忽略：不采集、不落盘、不发 `capture.*`），事件仍分发给其它订阅者（region_selector 用它开始框选）。见 [`CAPTURE.md`](CAPTURE.md) §2 |
+| `capture.done` | `plugins/capture_pipeline`（工作线程）→ 所有订阅者 | JSON：`{"path":"...","width":1920,"height":1080,"processors":2}`；`width/height` 是最终图像尺寸（区域截图时是裁剪后的） |
+| `capture.failed` | `plugins/capture_pipeline` → 所有订阅者 | JSON：`{"stage":"capture","reason":"..."}`；`stage` = `"capture"` / `"save"` |
 | `settings.open` | 托盘（`plugins/tray`）→ 设置页 | 空 |
 | `config.applied` | 宿主 → 所有插件 | 空（设置页一次批量提交完成，见 `document/SETTINGS.md`） |
 | `hotkey.suspend` | 设置页（`plugins/settings_ui`）→ 热键插件（`plugins/hotkey`） | 空；开始"按组合键录入"前发布，热键插件据此撤销全部全局注册（否则用户按到当前生效的组合键会先触发真实动作，例如立刻截一张图） |
@@ -64,14 +65,20 @@
 | `lists.commit` | 消费方（设置页）→ 宿主 | JSON：`{"list":"config_list","tag":"..."}`；仅 `config_list`，落盘，见 `document/LISTS.md` §3.4 |
 | `lists.updated` | 宿主 → 所有 | JSON：`{"list":"config_list","tag":"...","results":[{"owner","id","ok","reason"}],"error"?}`；写值/提交结果，失败也回，见 `document/LISTS.md` §3.5 |
 | `lists.changed` | 宿主 → 所有 | JSON：`{"list":"<list id>"}`；列表内容变化的唯一通知（`config_list` / `tray_command_list` / `i18n_list`），同轮合并、每 list 一条；i18n 不新增事件主题，见 `document/LISTS.md` §3.6 |
-| `app.quit` | 任意 → 宿主 | 空；宿主收到后退出主循环 |
+| `app.quit` | 任意插件 / 宿主 `--quit` → 宿主 | 空；宿主收到后退出主循环 |
 
 **匹配规则**：精确匹配；`"capture.*"` 匹配该前缀下所有主题；`"*"` 匹配全部。
 同一个 `callback` 用多个模式订阅时，会按每个匹配的订阅各回调一次（不是去重）。
 第三方扩展用自己的前缀（如 `acme.sharpen.*`），别占用 `shot.*`。
 
-`capture.*` 的完整数据流、阶段失败语义与 `--capture` 退出码见 `document/CAPTURE.md`；
-本文只记主题约定，不重复长篇。
+**所有权**：`capture.request` / `capture.done` / `capture.failed` 的**提供方（所有者）是
+插件 `plugins/capture_pipeline`（id `capture.pipeline`）**，不是宿主。0.2.0 起宿主不再订阅
+`capture.request`、也不再内置采集流水线；插件卸载后这些主题就没人发布/消费。完整数据流、
+阶段失败语义与 CLI（`--publish` / `--capture` 别名）见 [`CAPTURE.md`](CAPTURE.md)；
+新流水线的做法见 [`PIPELINE.md`](PIPELINE.md)。本文只记主题约定，不重复长篇。
+
+第三方插件定义新主题时用自己的前缀（如 `acme.recorder.*`），并且**不要复用 `capture.*`**：
+事件总线是广播而不是队列，两条流水线订阅同一主题会同时消费同一条请求。
 
 `lists.*` 是"列表协议"的主题组：**读**走宿主服务 `shot.host.plugin_lists` 拿 JSON 快照，
 **写**走上面这些事件。完整的负载 schema、owner 校验、排序规则与刷新时机见
@@ -84,8 +91,8 @@
   `create(index, host)` 里建立、在 `destroy` 里退订（见 `document/SETTINGS.md` §3.3）。
   卸载后宿主不再回调。
 - 单条负载上限 **64 KiB**；队列上限 **4096** 条，满时 publish 返回 -1（丢弃，不阻塞）。
-- **大对象不进总线**：`capture.done` 只带路径与尺寸，画面数据走单独的 frame/surface 服务
-  （见 `document/CAPTURE.md` §3）；列表内容也不塞进事件——事件里只放 list id 与条目 JSON，
+- **大对象不进总线**：`capture.done` 只带路径与尺寸，画面数据走文件或单独的 frame/surface
+  服务（见 [`CAPTURE.md`](CAPTURE.md) §4）；列表内容也不塞进事件——事件里只放 list id 与条目 JSON，
   完整快照用 `list_json` 读（见 `document/LISTS.md` §8）。
 - 请求-应答：负载里带 `request_id`，应答发到 `<topic>.reply`（约定，不是硬机制）。
 - 事件名/主题在接收方收到前一直有效（宿主已拷贝），接收方不需要自己再拷。

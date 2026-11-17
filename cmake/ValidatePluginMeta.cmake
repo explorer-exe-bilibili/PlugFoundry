@@ -10,10 +10,14 @@
 #  校验什么（都是"写错了要到宿主运行期才发现"的那类问题，提前到构建期）：
 #    1. plugins[] 非空
 #    2. 每个 "id" 唯一
-#    3. "interfaces" 里的每个 id 都必须在契约头里真实存在（拼错一个字母，
-#       宿主预筛就永远认不出这个插件）
+#    3. "interfaces" / "consumes" 里的每个 id：
+#       - shot.* 是宿主契约命名空间，必须在契约头里真实存在（拼错一个字母，
+#         宿主预筛/能力代理就永远认不出这个插件）；
+#       - 第三方前缀（<vendor>.<domain>.*）只校验格式，且不能以 shot. 开头。
 #    3b. "requires" 每条都是 name[op version]（op ∈ >= > <= < ==，version 是数字段），
 #        "provides" 每条只是名字，且不允许声明 core（core 是宿主自己）
+#    3c. "role" 是可选角色声明（如 pipeline_host），格式 ^[a-z][a-z0-9_.-]*$，
+#        空串或缺省合法（旧 metadata 没有这个字段，必须继续通过）
 #    4. "abi.major" 与契约头 SHOT_ABI_MAJOR 相等；"abi.minor" 不大于 SHOT_ABI_MINOR
 #       （允许用旧 minor 构建的插件继续加载，追加能力不需要全量改 metadata）
 #
@@ -74,6 +78,25 @@ if(_known_count EQUAL 0)
 endif()
 
 # ---------------------------------------------------------------------------
+# 接口 id 的命名空间规则（interfaces 与 consumes 共用）：
+#   · shot.* 是宿主契约保留前缀，必须真实存在于契约头；
+#   · 第三方用 <vendor>.<domain>.*，只校验格式，不允许占用 shot.* 前缀。
+# 函数作用域里直接 list(APPEND _problems) 不会传回父作用域，所以逐条写回。
+# ---------------------------------------------------------------------------
+function(_shot_check_iface_id _kind _name)
+    if("${_name}" MATCHES "^shot\\.")
+        list(FIND _known_ifaces "${_name}" _hit)
+        if(_hit EQUAL -1)
+            list(APPEND _problems "${_kind}(${_name}) 在契约头里没有定义（shot.* 是宿主契约命名空间）")
+            set(_problems "${_problems}" PARENT_SCOPE)
+        endif()
+    elseif(NOT "${_name}" MATCHES "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$")
+        list(APPEND _problems "${_kind}(${_name}) 不是合法接口 id（第三方应为 <vendor>.<domain>.*）")
+        set(_problems "${_problems}" PARENT_SCOPE)
+    endif()
+endfunction()
+
+# ---------------------------------------------------------------------------
 # 1. abi.major 相等且 abi.minor 不超过契约头
 # ---------------------------------------------------------------------------
 string(REGEX MATCH "\"abi\"[ \t]*:[ \t]*{[^}]*}" _abi_block "${_json}")
@@ -112,7 +135,7 @@ foreach(_match IN LISTS _id_matches)
 endforeach()
 
 # ---------------------------------------------------------------------------
-# 3. interfaces 里的每个 id 都必须在契约头里定义过
+# 3. interfaces 里的每个 id：shot.* 必须在契约头里定义过；第三方前缀只校验格式
 # ---------------------------------------------------------------------------
 string(REGEX MATCHALL "\"interfaces\"[ \t]*:[ \t]*[[]([^]]*)[]]" _iface_blocks "${_json}")
 foreach(_block IN LISTS _iface_blocks)
@@ -122,10 +145,7 @@ foreach(_block IN LISTS _iface_blocks)
         if(_name STREQUAL "interfaces")
             continue()  # 匹配到的是键名本身，不是能力 id
         endif()
-        list(FIND _known_ifaces "${_name}" _hit)
-        if(_hit EQUAL -1)
-            list(APPEND _problems "interface(${_name}) 在契约头里没有定义")
-        endif()
+        _shot_check_iface_id("interface" "${_name}")
     endforeach()
 endforeach()
 
@@ -162,6 +182,33 @@ foreach(_block IN LISTS _prov_blocks)
             list(APPEND _problems "provides 里不能写 core（core 由宿主提供）")
         endif()
     endforeach()
+endforeach()
+
+# ---------------------------------------------------------------------------
+# 3c. consumes：声明消费其它插件的能力（id 规则与 interfaces 相同）
+#     语义是"加载顺序 + 禁用保护"的声明式依赖，不是硬依赖：没有提供者也允许加载。
+# ---------------------------------------------------------------------------
+string(REGEX MATCHALL "\"consumes\"[ \t]*:[ \t]*[[]([^]]*)[]]" _consumes_blocks "${_json}")
+foreach(_block IN LISTS _consumes_blocks)
+    string(REGEX MATCHALL "\"[^\"]+\"" _quoted "${_block}")
+    foreach(_q IN LISTS _quoted)
+        string(REGEX REPLACE "^\"([^\"]+)\".*$" "\\1" _name "${_q}")
+        if(_name STREQUAL "consumes")
+            continue()
+        endif()
+        _shot_check_iface_id("consumes" "${_name}")
+    endforeach()
+endforeach()
+
+# ---------------------------------------------------------------------------
+# 3d. role：可选角色声明（当前已知 pipeline_host），空串/缺省合法
+# ---------------------------------------------------------------------------
+string(REGEX MATCHALL "\"role\"[ \t]*:[ \t]*\"([^\"]*)\"" _role_matches "${_json}")
+foreach(_match IN LISTS _role_matches)
+    string(REGEX REPLACE "^.*\"([^\"]*)\".*$" "\\1" _role "${_match}")
+    if(NOT _role STREQUAL "" AND NOT _role MATCHES "^[a-z][a-z0-9_.-]*$")
+        list(APPEND _problems "role(${_role}) 格式不对，应为 ^[a-z][a-z0-9_.-]*$")
+    endif()
 endforeach()
 
 # ---------------------------------------------------------------------------

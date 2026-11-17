@@ -26,18 +26,22 @@ const char kListsTopicPattern[] = "lists.*";
 
 namespace Host {
 
-HostRuntime::HostRuntime()
-    : m_listCatalog(m_lifecycleMutex), m_capturePipeline(m_manager, m_lifecycleMutex) {}
+HostRuntime::HostRuntime() : m_listCatalog(m_lifecycleMutex) {
+    // 能力代理在构造时就绑定管理器（指针在运行期不变）：早于插件加载也没关系，
+    // 没有实例时 count 返回 0。init 里 loadPlugins 之后不用再绑一次。
+    m_capabilityBroker.bind(&m_manager);
+}
 
 HostRuntime::~HostRuntime() {
     // 顺序有讲究，分四步：
-    //   1. 先停采集流水线（退订 capture.request + join worker）：它的回调与工作线程里
-    //      都有 this，不能在析构后再被调用；worker 正在跑的那张图会先走完再退出；
+    //   1. 注销能力代理：它会枚举已加载实例并调 queryInterface，必须比 unloadAll 更早
+    //      失效，否则在途的 broker 调用会碰到正在销毁的实例；
     //   2. 注销两个服务并退订 app.quit / lists.*，插件线程之后拿到的服务表调用只会安静失败；
     //   3. 放掉列表目录/注册表快照里持有的实例引用——它们比管理器更晚释放的话，实例
     //      会拖到 DLL 卸载之后才销毁，而且 module->shutdown 会早于 destroy，违反契约；
-    //   4. 最后卸载插件（deinit 停线程/销窗口），再让成员按声明逆序析构。
-    m_capturePipeline.stop();
+    //   4. 最后卸载插件（deinit 停线程/销窗口；流水线插件自己 join worker），再让成员
+    //      按声明逆序析构。
+    m_capabilityBroker.unbind();
     m_listCatalog.unbind();
     m_pluginRegistry.unbind();
     if (m_quitSubscribed || m_listsSubscribed) {
@@ -86,9 +90,7 @@ bool HostRuntime::init(const std::string& pluginDir) {
     m_pluginRegistry.bind(&m_manager);
     m_pluginRegistry.refresh();
 
-    // 采集流水线与事件订阅都在 init 里做：它们都只把工作交回 main 线程执行。
-    m_capturePipeline.start();
-
+    // 事件订阅在 init 里做：分发只把工作交回 main 线程执行，与采集/处理/保存无关。
     // 列表事件在插件加载之后订阅也没问题：插件可能在 create() 里就 publish
     // lists.add，事件只是入队；主循环分发时才取订阅快照，所以不会漏。
     m_listsSubscribed = HostServices::eventBusSubscribe(
@@ -261,10 +263,6 @@ HostListCatalog& HostRuntime::listCatalog() {
 
 HostPluginRegistry& HostRuntime::pluginRegistry() {
     return m_pluginRegistry;
-}
-
-CapturePipeline& HostRuntime::capturePipeline() {
-    return m_capturePipeline;
 }
 
 }  // namespace Host

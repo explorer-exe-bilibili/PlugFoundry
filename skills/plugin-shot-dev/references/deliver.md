@@ -24,14 +24,17 @@
 3. 启动宿主（关闭旧实例后）。需要 OpenCV 的插件要确认宿主已带对应 provider DLL
    （依赖不满足时宿主只跳过这个插件，日志有原因）。
 4. 冒烟：
-   - `Plugin-shot.exe --capture` → exit 0，日志 `Capture saved: <绝对路径>`；
+   - `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+     → exit 0，stdout 打印 `capture.done` JSON（`path`/`width`/`height`），日志
+     `[capture.pipeline] 已保存 <绝对路径>`；插件齐全时 `--capture` 别名等价；
    - 打开设置页（`--settings` 或托盘）看到插件行与配置项；
    - 看 `host.log` 有插件 id、无 `error`。
 5. 如果用户之前改过 `config.json`：测试后恢复备份，避免测试残留配置影响真实使用。
 
 ## 3. 用户如何验证（写进交付话术）
 
-- "截图一次看效果"：`--capture` 或托盘"截屏"，看图片/目标目录/托盘/通知的变化。
+- "截图一次看效果"：`--publish capture.request --expect capture.done --fail capture.failed`
+  （或 `--capture` 别名）或托盘"截屏"，看图片/目标目录/托盘/通知的变化。
 - "设置页能看到/能改我的选项"：`--settings` → 对应插件一节。
 - "禁用后行为消失"：设置页插件页取消勾选 → 应用 → 再截一张，效果不再出现。
 - "日志里能确认加载"：`%LOCALAPPDATA%\plugin-shot\logs\host.log` 搜插件 id。
@@ -54,7 +57,7 @@
   **Debug 插件只能进 Debug 宿主**。
 - 覆盖同名 DLL、修改 `config.json`、移动/删除用户文件属于破坏性操作，必须先说明并得到同意；
   这类行为默认应做成可配置且默认关闭。
-- 本次交付的验证范围：编译 + `--test-plugin` + `--capture` 冒烟；没有覆盖所有用户场景。
+- 本次交付的验证范围：编译 + `--test-plugin` + 一次宿主采集冒烟（`--publish`/别名）；没有覆盖所有用户场景。
 
 ## 6. 交付话术模板（可直接改）
 
@@ -62,7 +65,7 @@
 >
 > - **做了什么**：截图保存后在右下角叠加时间水印；可在设置页改格式/字号/颜色（默认开启）。
 > - **产物**：`<路径>/acme_watermark.dll`（安装到宿主 `plugins/` 即可）。
-> - **怎么验证**：宿主目录运行 `Plugin-shot.exe --capture`，看新截图右下角；设置页 → <插件名>
+> - **怎么验证**：宿主目录运行 `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`（或 `--capture` 别名），看新截图右下角；设置页 → <插件名>
 >   一节可改配置；`host.log` 搜 `acme.watermark`。
 > - **怎么卸载**：关宿主 → 删 `plugins/acme_watermark.dll` → 重启。
 > - **自检结果**：`--test-plugin` exit 0（0 fail / N skip / N warn），详见 report.json。

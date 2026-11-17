@@ -5,7 +5,7 @@
 #include <mutex>
 #include <string>
 
-#include "capturePipeline.h"
+#include "hostCapabilityBroker.h"
 #include "hostListCatalog.h"
 #include "hostPluginRegistry.h"
 #include "pluginManager.h"
@@ -13,9 +13,9 @@
 // ============================================================================
 //  Host::HostRuntime —— 宿主的运行期装配
 //
-//  把四件事装到一起：插件管理器（生命周期）、通用列表目录、插件注册表、采集
-//  流水线，并提供一把生命周期锁：列表目录在调用插件能力期间持锁，宿主在卸载/
-//  加载插件前持同一把锁，于是"设置页正在读值"和"插件被热卸载"不会撞在一起。
+//  把四件事装到一起：插件管理器（生命周期）、通用列表目录、插件注册表、能力
+//  代理，并提供一把生命周期锁：列表目录在调用插件能力期间持锁，宿主在卸载/加载
+//  插件前持同一把锁，于是"设置页正在读值"和"插件被热卸载"不会撞在一起。
 //
 //  它还负责把列表协议的时间点串起来（一个关注点一个类，事件处理在目录里，
 //  装配时间点在运行期里）：
@@ -25,19 +25,20 @@
 //           → 重建 config_list → 需要时重建 i18n_list（并在语言变化后刷新注册表）
 //           → 统一 flush lists.changed → 脏配置落盘。
 //
-//  线程模型：init / tick 只在宿主 main 线程调用（与事件分发同线程）；列表服务与
-//  注册表服务的函数可以在任意插件线程调用；采集流水线由 CapturePipeline 自己的工作
-//  线程执行（main 线程只负责把 capture.request 入队），执行期间持有本对象的生命周期锁。
+//  线程模型：init / tick 只在宿主 main 线程调用（与事件分发同线程）；列表服务、
+//  注册表服务与能力代理的函数可以在任意插件线程调用。业务流水线（截图/录屏/……）
+//  由插件自己的 worker 线程执行，宿主只提供通用机制、不参与编排。
 // ============================================================================
 
 namespace Host {
 
 /**
- * @brief 宿主运行期：持有插件管理器、两个宿主服务与采集流水线。
+ * @brief 宿主运行期：持有插件管理器、宿主服务与能力代理。
  *
- * 构造即注册两个服务表（plugins 查询 host->query_interface 就能拿到）；
- * init 里订阅 lists.*、capture.request 与 app.quit；析构时先退订并卸载全部插件、
- * 再注销服务——反过来会让还在跑的插件线程调到已销毁的对象。
+ * 构造即注册列表目录/插件注册表/能力代理三张服务表（plugins 查询
+ * host->query_interface 就能拿到）；init 里订阅 lists.* 与 app.quit；析构时先注销
+ * 服务并退订，最后按逆加载顺序卸载全部插件——反过来会让还在跑的插件线程调到
+ * 已销毁的对象。
  */
 class HostRuntime {
 public:
@@ -81,8 +82,6 @@ public:
     HostListCatalog& listCatalog();
     /** @brief 插件注册表服务对象。 */
     HostPluginRegistry& pluginRegistry();
-    /** @brief 采集流水线（主循环的 capture.request 与 --capture 共用同一个实例；内部工作线程）。 */
-    CapturePipeline& capturePipeline();
 
 private:
     /**
@@ -106,9 +105,9 @@ private:
 
     std::mutex m_lifecycleMutex;        /**< 生命周期锁；声明在最前，列表目录要引用它 */
     Plugin::PluginManager m_manager;    /**< 插件生命周期与已安装清单 */
+    HostCapabilityBroker m_capabilityBroker; /**< shot.host.capabilities：跨插件借能力表 */
     HostListCatalog m_listCatalog;      /**< shot.host.plugin_lists 服务 + lists.* 协议 */
     HostPluginRegistry m_pluginRegistry;/**< shot.host.plugin_registry 服务 */
-    CapturePipeline m_capturePipeline;  /**< 采集 → 处理 → 保存流水线 */
     bool m_quitRequested = false;       /**< 是否收到 app.quit；只由 main 线程读写 */
     bool m_quitSubscribed = false;      /**< 是否已订阅 app.quit；析构时据此退订 */
     bool m_listsSubscribed = false;     /**< 是否已订阅 lists.*；与 app.quit 共用 user */

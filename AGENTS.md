@@ -5,7 +5,8 @@
 > `STYLE.md` 管"代码长什么样"，`AGENTS.md` 管"怎么干活、怎么验收、别踩哪些坑"。
 >
 > 上一任负责人（AI）的上下文快满了，这份是交接。当前基线：`main` 分支、
-> 契约 **ABI 2.0**、13 个插件工程、9 份设计文档。
+> **版本 0.2.0**、契约 **ABI 2.1**、14 个插件工程；截图流水线已插件化
+> （`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`）。
 
 ---
 
@@ -18,10 +19,10 @@
 | 宿主产物 | `build\Windows\bin\Plugin-shot.exe`，插件在 `build\Windows\bin\plugins\*.dll`；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
 | 配置文件 | `%LOCALAPPDATA%\plugin-shot\config.json` |
 | 日志 | `%LOCALAPPDATA%\plugin-shot\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
-| CLI | `--capture` 截一张存盘后退出 / `--settings` 打开设置页后常驻 / `--test-plugin <dll>` 离线插件自检 / `--help` |
-| 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
+| CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
+| 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugin-shot-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
 | 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/Plugin-shot-<版本>-win64.zip` |
-| 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.0**） |
+| 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.1**） |
 
 最小验证（本机路径见 §8）：
 
@@ -46,10 +47,11 @@ include/            宿主与契约头
   shot_plugin_helpers/ 插件侧 C++ 封装（每类一个头，汇总头只 include）
   PluginInstances/   宿主侧插件包装（ImageProcessor / ScreenCapture / ImageSaver / UIProvider / LibProvider）
   hostRuntime.h      宿主编排（生命周期锁 + tick）
+  hostCapabilityBroker.h 通用能力代理（shot.host.capabilities：按 interface id 枚举已加载提供者）
   hostListCatalog.h  通用列表服务实现
-  capturePipeline.h  采集流水线（worker 线程）
 src/                宿主实现 + main.cpp
-plugins/            13 个插件工程，各自独立 CMakeLists + metadata.json
+plugins/            14 个插件工程，各自独立 CMakeLists + metadata.json
+  capture_pipeline   截图流水线插件（id `capture.pipeline`；Generic，role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
   example_processor  一 DLL 两插件（image_processor）+ 贡献一条托盘命令
   opencv_provider    lib_provider（把 OpenCV 带进进程）
   screen_capture     shot.screen_capture（Windows GDI 多屏；Linux Wayland portal + PipeWire / X11 XShmGetImage + XFixes，均已真机验证，Linux 单显示器）
@@ -66,7 +68,7 @@ plugins/            13 个插件工程，各自独立 CMakeLists + metadata.json
 document/           设计文档（改代码必须同步，见 §4）；插件作者入口是 AUTHORING.md / PLUGIN_TEST.md
 cmake/              构建规则（ShotPlugin.cmake / ValidatePluginMeta.cmake / export_sdk.cmake / package_sdk.cmake …）
 tools/verify/       真机验证脚本（带构建锁的 build 包装 + e2e 冒烟，见 tools/verify/README.md）
-tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provider）+ 两个一句话 demo
+tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline/）+ 两个一句话 demo
                     （watermark/archive）+ new_plugin.cmake 脚手架 + 第三方许可证
 tools/package/      宿主便携包打包脚本（dist/）
 skills/plugin-shot-dev/   DSH 技能正文（下载 SDK→写插件→编译→自检→安装）
@@ -102,7 +104,7 @@ STYLE.md            ★ 代码风格与工程约定（硬约定）
                                     shot.lib_provider / shot.ui_provider
 ```
 
-**五类宿主服务**（插件用 `host->query_interface(host_context, id, 1)` 取）：
+**六类宿主服务**（插件用 `host->query_interface(host_context, id, 1)` 取）：
 
 | 服务 id | 作用 |
 | --- | --- |
@@ -110,6 +112,7 @@ STYLE.md            ★ 代码风格与工程约定（硬约定）
 | `shot.host.event_bus` | 进程内主题发布/订阅（**跨线程通信的唯一方式**） |
 | `shot.host.plugin_lists` | **通用列表服务**：按 list id 返回 JSON 快照（只读） |
 | `shot.host.plugin_registry` | 已安装插件清单 + 异步启停（热卸载） |
+| `shot.host.capabilities` | **通用能力代理**（ABI 2.1）：按 interface id 枚举加载顺序里实现了它的插件，返回能力表；宿主不解释表内容（流水线插件靠它取能力） |
 | `shot.host.board_msg` | 旧广播接口（保留，新代码用事件总线） |
 
 **两条最重要的设计原则**（违反会被 review 打回）：
@@ -123,13 +126,18 @@ STYLE.md            ★ 代码风格与工程约定（硬约定）
    需要通知其它线程/插件时发事件，订阅回调只在宿主 main 线程执行。宿主不硬编码任何
    插件的能力细节。
 
-**采集流水线**（`Host::CapturePipeline`，详见 [`document/CAPTURE.md`](document/CAPTURE.md)）：
+**采集流水线**（0.2.0 起是插件 `plugins/capture_pipeline`，详见
+[`document/CAPTURE.md`](document/CAPTURE.md) 与 [`document/PIPELINE.md`](document/PIPELINE.md)）：
 
 ```text
-capture.request（事件，main 线程入队） → worker 线程：
-   screen_capture 抓整屏 → 按 region 裁剪 → 所有 image_processor 依次处理 → image_saver 落盘
+capture.request（事件，插件在 main 线程只入队） → 插件 worker 线程：
+   经 broker 取 screen_capture 抓整屏 → 按 region 裁剪 → 所有 image_processor 依次处理
+   → broker 取 image_saver 落盘
    → 发布 capture.done {path,width,height,processors} / capture.failed {stage,reason}
 ```
+
+**宿主不再订阅 `capture.request`、不再有 `Host::CapturePipeline`**；`--capture` 等别名由插件
+通过 `cli_command_list` 贡献，宿主只保留通用 `--publish/--expect/--fail`（见 §0 CLI）。
 
 `capture.request` 负载三态（**别改**）：
 
@@ -145,7 +153,8 @@ capture.request（事件，main 线程入队） → worker 线程：
   `include/plugin_api/*.h`（basics / interfaces / 各能力 / host_services / module / abi_layout）。
   改契约 = 改对应子头，**不要**把内容塞回汇总头；子头之间用 `#include "plugin_api/xxx.h"`。
 - 契约头 **只追加**：末尾加字段、加新 interface id + 新结构体；
-  永不重排/改类型/删字段。破坏性变更才涨 `SHOT_ABI_MAJOR`（当前 2）。
+  永不重排/改类型/删字段。破坏性变更才涨 `SHOT_ABI_MAJOR`（当前 2）；追加能力涨
+  `SHOT_ABI_MINOR`（当前 1）。
 - 每个跨边界结构体第一个字段是 `struct_size`；读取前用 `SHOT_HAS_FIELD`。
 - `abi_minor`：追加能力时 +1；`cmake/ValidatePluginMeta.cmake` 要求
   **metadata.abimajor == 头文件 major** 且 **minor ≤ 头文件 minor**。
@@ -202,7 +211,8 @@ shot::EventBus(host).publish("lists.add", R"json({
 点击时托盘只 `publish(item.event, item.data)`。插件卸载时宿主自动清掉它的贡献。
 条目的 `label` 可以写文本 key（推荐用命令 id 作 key），宿主会把列表级 owner 注入每条
 条目，托盘按 `display(owner,label)` 用 `i18n_list` 解析（`document/I18N.md`）；写中文
-字面量的老插件照常显示。
+字面量的老插件照常显示。**core 预置项自 0.2.0 起只剩「打开设置」「退出」两条**，截图/区域
+截屏两条由 `plugins/capture_pipeline` 自己贡献，别再往宿主里加截图语义的托盘项。
 
 ### 5.3 给功能加热键 = 贡献 hotkey_list 条目，不要自己注册
 
@@ -233,11 +243,13 @@ shot::EventBus(host).publish("lists.add", R"json({
 
 ### 5.4 新增一类 UI 数据（新 list）
 
-1. 在 `document/LISTS.md` §5.7 登记新 list id + JSON schema；
+1. 在 `document/LISTS.md` §5.8 登记新 list id + JSON schema；
 2. 提供方用 `lists.add` 注册、变化时（数据变化后由宿主）发 `lists.changed`；
 3. 消费方读 `shot::PluginLists(host).json("<list id>")`；
 4. 需要写值就定义 `lists.update` 语义并在宿主 `HostListCatalog` 里实现对应分支
    （**只允许宿主 main 线程处理**）。
+5. 需要命令行入口就贡献 `cli_command_list` 条目（`document/LISTS.md` §5.7），**不要**改
+   宿主 CLI；`--settings` / `--quit` / `--publish` / `--test-plugin` / `--help` 是保留名。
 
 ### 5.5 新建一个插件
 
@@ -276,9 +288,13 @@ join。`host.shutdown` 事件要先响应。
 面向第三方/用户/AI 的标准流程（细节见 [`document/AUTHORING.md`](document/AUTHORING.md)）：
 
 1. 拿到 SDK：`bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<ver>-win64.zip`
-   （核心包；用 OpenCV 再解压 `-opencv.zip` 的 `opencv/` 到 SDK 根）；
+   （核心包；用 OpenCV 再解压 `-opencv.zip` 的 `opencv/` 到 SDK 根；写流水线再加解压
+   `plugin-shot-pipeline-sdk-<ver>-win64.zip` 的 `pipeline/` 到 SDK 根）；
 2. 用 SDK 自带脚手架：`cmake -DTEMPLATE=generic -DDEST=<工程目录> -DPLUGIN_ID=<作者.功能> ... -P <SDK>/tools/new_plugin.cmake`
-   （模板：`generic` / `image_processor` / `image_saver` / `lib_provider`；`demos/` 里有两个完整示例）；
+   （核心模板：`generic` / `image_processor` / `image_saver` / `lib_provider`；
+   流水线模板 `pipeline_host` 在 **pipeline 叠加包**里（`<SDK>/pipeline/templates/pipeline_host/`），
+   解压叠加包后传 `-DTEMPLATES_DIR="<SDK>/pipeline/templates"`（或直接把模板绝对路径传给
+   `-DTEMPLATE`）；`demos/` 里有两个完整示例）；
 3. 构建：`cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK>` + `cmake --build build`；
    SDK 自带 nlohmann/stb（`third_party/include`），**不要** `find_package` 或装 vcpkg；
 4. 自检：`Plugin-shot.exe --test-plugin build/bin/plugins/<target>.dll --json-out report.json`
@@ -296,6 +312,20 @@ join。`host.shutdown` 事件要先响应。
 2. 检查要"能行动"：FAIL 的 detail 必须写清是哪个文件/哪个字段/期望什么；
 3. UI 类、需要交互桌面的检查默认 SKIP，不要在无头环境里判 FAIL；
 4. 加完用 `tools/verify/smoke_plugin_test.ps1` + 一个故意写坏的示例 DLL 回归。
+
+### 5.10 新增一条流水线（消耗其它插件能力，不改宿主）
+
+截图流水线是第一个样板（`plugins/capture_pipeline`），完整步骤/伪代码/常见错误见
+[`document/PIPELINE.md`](document/PIPELINE.md) §5、§7。要点：
+
+1. 新插件包，metadata 写 `role: "pipeline_host"`、`consumes: [<要消费的 interface id>...]`、
+   `interfaces: []`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`；
+2. worker 线程里用 `shot.host.capabilities` 的 `count/get` 取提供者表，**每次执行重新取**；
+3. 订阅自己的入口主题（不要复用 `capture.request`），发布自己的结果主题（不要冒用
+   `capture.failed` 的 stage 语义）；回调只入队，执行放 worker；
+4. 入口用 `cli_command_list` / `tray_command_list` / `hotkey_list` 贡献，**不要改宿主 CLI**；
+5. `consumes` 会让宿主做三件事：提供者先加载、禁用提供者被拒绝（`plugin.error.required_by`）、
+   退出/卸载时消费者先于提供者销毁——这是流水线执行安全的前提。
 
 ---
 
@@ -331,10 +361,10 @@ Ninja 目录时必须串行；锁目录 `build/.build-lock` 里写 PID，能自�
 | 脚本 | 验证内容 |
 | --- | --- |
 | `build.sh` / `build.bat` / `run.bat` / `common.ps1` | 构建包装、脚本运行器与公共辅助函数（不是独立用例） |
-| `smoke_capture.ps1` | `--capture`：exit 0、日志有 `Capture saved:`、落盘尺寸 = 物理虚拟桌面 |
-| `smoke_cursor_capture.ps1` | 抓屏合成鼠标光标：光标两个位置各截一张，比对对应区域像素差异且尺寸 = 物理虚拟桌面 |
+| `smoke_capture.ps1` | `--publish capture.request --expect capture.done --fail capture.failed`：exit 0、解析 stdout 的 `capture.done` JSON 取 `path` / `width` / `height`，再校验 PNG 落盘且尺寸 = 物理虚拟桌面 |
+| `smoke_cursor_capture.ps1` | 抓屏合成鼠标光标：光标两个位置各截一张（`--capture` 别名），比对对应区域像素差异且尺寸 = 物理虚拟桌面 |
 | `smoke_settings.ps1` | `--settings`：设置窗口出现、能截到画面、日志有"设置窗口已显示"、无 error（窗口查找语言无关） |
-| `e2e_hotkey_capture.ps1` | 常驻 + 配置里的截屏热键 → 采集落盘（hotkey + 流水线 + 保存） |
+| `e2e_hotkey_capture.ps1` | 常驻 + 配置里的截屏热键 → 采集落盘（hotkey + capture.pipeline + 保存；日志锚点 `已保存`） |
 | `e2e_clipboard.ps1` | 截图后系统剪贴板里有一张图（CF_DIB） |
 | `smoke_settings_i18n.ps1` | 多语言：`core/language=en-US` / `zh-CN` 两次启动设置页，标题/截图/日志锚点（`界面语言 = <tag>`），备份恢复 config |
 | `smoke_i18n_translator.ps1` | 外部语言包：翻译插件扫描官方/用户目录，`@language/` 与 `target` 条目、用户包优先级、坏包只 WARN（与翻译插件同期新增） |
@@ -395,8 +425,8 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     **UTF-8 + BOM + CRLF**；`.bat` 只写英文注释。
 12. **GDI 截屏对 layered/透明窗口不可靠**：用截图验证覆盖层效果时，"看着没变"可能是抓取问题而不是
     没渲染，优先看日志（`region_selector` 会打印"已截取覆盖层背景"）。
-13. **`--capture` 一次性模式**必须在退出前 `dispatchEvents()` 一轮，否则剪贴板/通知类订阅者收不到
-    `capture.done`（已修，勿回退）。
+13. **`--publish` / 别名的一次性模式**必须在退出前 `dispatchEvents()` 一轮，否则剪贴板/通知类
+    订阅者收不到 `capture.done`；旧 `--capture` 的这条行为已由通用 CLI 继承，勿回退。
 14. **config.json 会被多个宿主进程整文件覆盖**：并行跑宿主时测试配置会被互相踩，验证脚本要
     备份/恢复，测完确保 `plugins.disabled` 等恢复原值。
 15. **PowerShell 执行策略会拒跑"新建目录"里的脚本**：本机 `RemoteSigned`，但仓库里新建的
@@ -442,9 +472,23 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 25. **Release 是窗口子系统，别把 subsystem 改回 console**：`CMakeLists.txt` 的
     `if(WIN32 AND BUILD_RELEASE)` 段设置 `WIN32_EXECUTABLE TRUE` + `/ENTRY:mainCRTStartup` +
     `SHOT_GUI_SUBSYSTEM`，Release 双击启动才不弹控制台；Debug 仍是控制台子系统（调试 /
-    看日志用 Debug）。Release 从终端带参数启动（`--capture` / `--test-plugin` / `--help` /
-    `--settings`）依赖 `src/main.cpp` 顶部的 `AttachConsole(ATTACH_PARENT_PROCESS)` 分支附着
-    父控制台才有命令行输出。改 CMake 前先看这两处，否则控制台窗口会回来。
+    看日志用 Debug）。Release 从终端带参数启动（`--publish` / `--capture` 别名 / `--test-plugin` /
+    `--help` / `--settings`）依赖 `src/main.cpp` 顶部的 `AttachConsole(ATTACH_PARENT_PROCESS)`
+    分支附着父控制台才有命令行输出。改 CMake 前先看这两处，否则控制台窗口会回来。
+26. **`consumes` 只影响顺序/保护，不是权限**：broker `shot.host.capabilities` 不校验调用方
+    是否声明过 `consumes`，也不校验返回表是否完整（缺函数指针的表由消费方 `SHOT_HAS_FIELD`
+    自己判）。把 `consumes` 当权限或安全边界会写出错误假设；同进程插件本来就完全互信。
+27. **流水线执行期间**不能靠插件自己"持锁"防止提供者被卸载：宿主按**逆加载顺序**销毁实例
+    （消费者先死、提供者后死），`capture.pipeline.destroy` 里 `join` 自己的 worker 是保证
+    当前这张图走完的关键。改 `PluginManager::unloadAll` 的销毁顺序前先读
+    [`document/PIPELINE.md`](document/PIPELINE.md) §3.3。
+28. **别名是插件贡献的**：`--capture` / `--capture-region` / `--long-capture` 等来自
+    `cli_command_list`，插件被禁用/卸载后这些参数变成"未知参数 exit 2"。排错先看
+    `capture.pipeline` 是否加载、`cli_command_list` 快照里有没有该 id；**不要**因为"脚本里
+    写死了 --capture"就把它加回宿主 CLI。
+29. **宿主不再有内置流水线**：`src/` / `include/`（`plugin_api` 契约头除外）里不应出现
+    `capturePipeline` / 截图编排 / `--capture` 实现；`git grep` 到就说明改错了位置。
+    新增截图相关行为改 `plugins/capture_pipeline`，新流水线改新插件（PIPELINE.md §5）。
 
 ---
 
@@ -496,6 +540,12 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
    或加 SEH/子进程看门狗；当前局限已写进 `document/PLUGIN_TEST.md` §7。
 2.5 **DSH 技能上架**（P2）：`dsh-plugin-shot-dev/` 是本地可安装 bundle；若要进插件市场，
    需要补 `package.json` 元数据、图标、详情页与发布流程（按 DSH 插件规范）。
+2.6 ~~流水线插件化（0.2.0）~~ **已完成**：宿主删除 `Host::CapturePipeline`，新增通用能力
+   代理 `shot.host.capabilities`（ABI 2.1）+ 通用 CLI `--publish/--expect/--fail/--quit`；
+   截图编排搬进第一方插件 `plugins/capture_pipeline`（`role: pipeline_host`，`consumes` 三类
+   能力，贡献 `--capture` 等别名与托盘两条命令）；metadata 追加 `role`/`consumes`（加载顺序、
+   禁用保护 `plugin.error.required_by`、逆序卸载、`plugin_list` 展示）；新增 pipeline SDK
+   叠加包与 `document/PIPELINE.md`。回归：三平台构建 + 集成 e2e（见 CHANGELOG 0.2.0）。
 3. **跨屏框选**（`region_selector` TODO）：现在只覆盖鼠标所在显示器，跨屏选择被夹在当前屏。
 4. ~~光标合成~~ **已完成**：`plugins/screen_capture` 可选 `include_cursor`（默认开），
    `GetCursorInfo` + `DrawIconEx` 合成；`tools/verify/smoke_cursor_capture.ps1` 用两处光标
@@ -506,7 +556,9 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 7. ~~主循环 16ms 轮询~~ **已完成**：main 循环改为事件驱动阻塞等待
    （`HostServices::waitForActivity()` + `requestMainThreadWork()` 唤醒，1s 仅兜底），
    见 `src/main.cpp` 与 `document/EVENT_BUS.md` §3。
-8. **录屏能力**：契约里留了 TODO（新 interface id + 结构体），尚未实现。
+8. **录屏能力**：0.2.0 起不再需要改宿主——录屏应当是一条新流水线插件（订阅自己的入口主题、
+   用 broker 消费 `shot.screen_capture`、发布自己的结果主题，见 `document/PIPELINE.md` §5）；
+   目前尚未实现。
 9. 产品向可选：另存为/上传入口、设置页搜索、配置导入导出。
 
 ---
@@ -528,6 +580,8 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 
 - [ ] 读过 [`STYLE.md`](STYLE.md) 与本文档
 - [ ] `bash tools/verify/build.sh` 能 exit 0（没有就先修构建环境）
-- [ ] 知道配置文件/日志在哪，能跑一次 `Plugin-shot.exe --capture` 并看到落盘
+- [ ] 知道配置文件/日志在哪，能跑一次
+      `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+      （或 `--capture` 别名）并看到落盘
 - [ ] 知道"数据形状不进 ABI"这条铁律，以及 `document/LISTS.md` 在哪
 - [ ] 知道改完代码要同步文档、TODO 只写在代码里、**不自动 push**

@@ -249,6 +249,71 @@ typedef struct ShotHostPluginListsV1 {
     int32_t (*list_json)(void* ctx, const char* list_id, char* buf, uint32_t buf_size);
 } ShotHostPluginListsV1;
 
+// ============================================================================
+//  宿主服务：能力代理  "shot.host.capabilities"
+// ============================================================================
+
+/**
+ * @brief 一个"借来的能力"：能力表 + 调用它必须传的 self（提供者实例指针）。
+ *
+ * 契约里所有能力函数表的第一个参数都是 self（插件 `create()` 返回的实例指针），
+ * 而跨插件拿到的只有 `query_interface` 的返回值，拿不到对方的实例。broker 因此
+ * 把两者一起交出来：`table` 转型成对应能力的结构体，`self` 原样作为第一个参数。
+ *
+ * @note 由宿主（broker）填；调用方只填 struct_size，读取前按 struct_size 判断
+ *       对方给的结构够不够长（`SHOT_HAS_FIELD` 的同一套规则）。
+ * @note 有效期：提供者被禁用/卸载后立即失效；`owner` 字符串只保证到下一次
+ *       broker 调用前有效，调用方必须立即拷走。表内容宿主不解释。
+ */
+typedef struct ShotHostCapabilityV1 {
+    uint32_t struct_size;   /**< = sizeof(ShotHostCapabilityV1)；调用方填 */
+    uint32_t version;       /**< 包装结构版本，当前为 1；宿主填 */
+    void* self;             /**< 提供者实例指针；宿主填，调用能力时原样传第一个参数 */
+    const void* table;      /**< 提供者 query_interface(iface_id, min_version) 的返回；宿主填 */
+    const char* owner;      /**< 提供者插件 id；有效期到下一次 broker 调用，立即拷贝 */
+} ShotHostCapabilityV1;
+
+/**
+ * @brief 宿主能力代理函数表，对应 SHOT_HOST_IFACE_CAPABILITIES、版本 1。
+ *
+ * 通用"借能力"入口：宿主把"已加载且真实实现了某个接口"的实例按加载顺序排成
+ * 一份快照，`count` 取个数、`get` 取第 index 个（表 + self + owner）。宿主完全
+ * 不解释能力表内容，所以流水线/组合类插件可以只依赖本服务和接口 id 就完成编排。
+ *
+ * @note 所有函数都可能在插件的任意线程上被调用，宿主实现负责线程安全。
+ * @note 不做调用方身份校验：同进程插件本就可以做任何事；元数据里的 `consumes`
+ *       只是声明式依赖（影响加载顺序与禁用保护），不是权限控制。
+ * @warning 返回/填出的指针只在提供者加载期间有效。消费方必须自己保证"借到之后
+ *          提供者不会被卸载"，或者在提供者消失后重新 count/get 一次。
+ */
+typedef struct ShotHostCapabilitiesV1 {
+    uint32_t struct_size;   /**< = sizeof(ShotHostCapabilitiesV1)；宿主填 */
+    uint32_t version;       /**< 函数表版本，当前为 1 */
+
+    /**
+     * @brief 某接口当前有几个"已加载且真实实现了该接口"的提供者。
+     * @param[in] ctx         原样回传 host_context。
+     * @param[in] iface_id    能力 id，如 SHOT_IFACE_IMAGE_PROCESSOR；不能为 NULL/空串。
+     * @param[in] min_version 请求的能力表版本（传 1）；提供者返回 NULL 即不算提供者。
+     * @return 提供者个数；参数非法或没有提供者时返回 0。
+     */
+    uint32_t (*count)(void* ctx, const char* iface_id, uint32_t min_version);
+
+    /**
+     * @brief 取第 index 个提供者的能力表 + self + owner。
+     * @param[in]  ctx         原样回传 host_context。
+     * @param[in]  iface_id    能力 id；不能为 NULL/空串。
+     * @param[in]  min_version 请求的能力表版本（传 1）。
+     * @param[in]  index       0 .. count(iface_id, min_version)-1，按宿主加载顺序。
+     * @param[out] out         调用方填好 struct_size；成功时宿主填其余字段。
+     * @return 0 = 成功；1 = out 的 struct_size 太短（不能写字段）；负数 = 无提供者、
+     *         index 越界或参数非法。
+     * @note *out.owner 指向宿主内部字符串，下一次 broker 调用后可能失效，立即拷贝。
+     */
+    int32_t (*get)(void* ctx, const char* iface_id, uint32_t min_version, uint32_t index,
+                   ShotHostCapabilityV1* out);
+} ShotHostCapabilitiesV1;
+
 /**
  * @brief 宿主 → 插件的服务表：插件拿它回调宿主的一切。
  *

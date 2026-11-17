@@ -30,7 +30,7 @@ set(PROJECT_COPYRIGHT             "Copyright (C) 2026 Plugin-shot contributors")
 
 # --- 版本号 --------------------------------------------------
 set(PROJECT_VERSION_MAJOR         0)
-set(PROJECT_VERSION_MINOR         1)
+set(PROJECT_VERSION_MINOR         2)
 set(PROJECT_VERSION_PATCH         0)
 set(PROJECT_VERSION_BUILD         0)      # 构建号，会被 build_number.txt 覆盖
 
@@ -704,6 +704,8 @@ set(SDK_OUTPUT_DIR    "${CMAKE_SOURCE_DIR}/sdk")
 #          适用于不需要 OpenCV 的发布或 CI 裁剪。
 # 注意：这是【导出】开关，不影响宿主自身从 vcpkg 使用 OpenCV。
 option(SHOT_SDK_WITH_OPENCV "导出离线 SDK 时附带可选 OpenCV 叠加包（sdk/opencv/）" ON)
+# Pipeline SDK 叠加包（sdk/pipeline/）没有独立开关：流水线插件是本版本的核心能力，
+# 每次导出都带上；缺失时 export_sdk 只 WARN、package_sdk 的门禁会拒绝打包。
 set(PLUGIN_SDK_TOOLS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/plugin_sdk")
 set(SDK_PACKAGE_DIR      "${CMAKE_SOURCE_DIR}/dist")
 
@@ -772,6 +774,7 @@ if(WIN32)
             "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV}"
             "-DPLUGIN_TEMPLATES_DIR=${PLUGIN_SDK_TOOLS_DIR}/templates"
             "-DPLUGIN_DEMOS_DIR=${PLUGIN_SDK_TOOLS_DIR}/demos"
+            "-DPIPELINE_SDK_DIR=${PLUGIN_SDK_TOOLS_DIR}/pipeline"
             "-DSKILL_DIR=${CMAKE_CURRENT_SOURCE_DIR}/skills/plugin-shot-dev"
             "-DLICENSES_DIR=${PLUGIN_SDK_TOOLS_DIR}/licenses"
             "-DNEW_PLUGIN_SCRIPT=${PLUGIN_SDK_TOOLS_DIR}/new_plugin.cmake"
@@ -782,7 +785,9 @@ if(WIN32)
 
     # ---- SDK 打包（手动 target：cmake --build <dir> --target package_sdk）----
     # 前置 export_sdk：先导出 sdk/，再 stage 成"单根目录 + zip + sha256"的发布资产。
-    # 产物在 dist/（gitignored）：核心包 zip + 可选 OpenCV 叠加包 zip，各带 .zip.sha256。
+    # 产物在 dist/（gitignored）：核心包 zip + 可选 OpenCV 叠加包 zip + Pipeline SDK
+    # 叠加包 zip，各带 .zip.sha256。WITH_OPENCV / WITH_PIPELINE 由 export 产出的
+    # manifest 标记决定（本 target 不再重复传开关，避免两处开关不一致）。
     add_custom_target(package_sdk
         COMMAND ${CMAKE_COMMAND}
             "-DSDK_OUTPUT_DIR=${SDK_OUTPUT_DIR}"
@@ -793,7 +798,7 @@ if(WIN32)
             "-DCMAKE_COMMAND=${CMAKE_COMMAND}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_sdk.cmake"
         DEPENDS export_sdk
-        COMMENT "打包离线 SDK：核心包 + 可选 OpenCV 叠加包（zip + sha256）"
+        COMMENT "打包离线 SDK：核心包 + 可选 OpenCV 叠加包 + Pipeline 叠加包（zip + sha256）"
         VERBATIM
     )
 else()

@@ -39,8 +39,6 @@ namespace {
 // 会剩一个"宿主"。
 const std::vector<Host::I18n::CoreText> kDisplayTexts = {
     {"core.owner_name", {{"zh-CN", "宿主"}, {"en-US", "Host"}}},
-    {"capture.request", {{"zh-CN", "截屏"}, {"en-US", "Capture"}}},
-    {"region.capture", {{"zh-CN", "区域截屏"}, {"en-US", "Region capture"}}},
     {"settings.open", {{"zh-CN", "打开设置"}, {"en-US", "Open settings"}}},
     {"app.quit", {{"zh-CN", "退出"}, {"en-US", "Quit"}}},
     {"config.language.label", {{"zh-CN", "界面语言"}, {"en-US", "Language"}}},
@@ -97,15 +95,7 @@ const std::vector<Host::I18n::CoreText> kMessages = {
     {"plugin.error.dependency_enable_failed", {{"zh-CN", "依赖 {0} 启用失败：{1}"}, {"en-US", "Failed to enable dependency {0}: {1}"}}},
     {"plugin.state.not_loaded", {{"zh-CN", "未加载"}, {"en-US", "Not loaded"}}},
     {"plugin.state.disabled", {{"zh-CN", "已在配置中禁用"}, {"en-US", "Disabled in configuration"}}},
-    {"capture.error.host_shutting_down", {{"zh-CN", "宿主正在退出，请求被丢弃"}, {"en-US", "Host is shutting down; request dropped"}}},
-    {"capture.error.no_capture_plugin", {{"zh-CN", "没有可用的屏幕采集插件"}, {"en-US", "No screen capture plugin available"}}},
-    {"capture.error.describe_failed", {{"zh-CN", "describe 失败（返回 {0}）"}, {"en-US", "describe failed (returned {0})"}}},
-    {"capture.error.invalid_size", {{"zh-CN", "describe 返回的尺寸非法（{0}x{1}）"}, {"en-US", "describe returned an invalid size ({0}x{1})"}}},
-    {"capture.error.unsupported_pixel_format", {{"zh-CN", "不支持的像素格式（{0}）"}, {"en-US", "Unsupported pixel format ({0})"}}},
-    {"capture.error.too_large", {{"zh-CN", "采集尺寸过大（{0} 字节）"}, {"en-US", "Capture size too large ({0} bytes)"}}},
-    {"capture.error.capture_failed", {{"zh-CN", "capture 失败（返回 {0}）"}, {"en-US", "capture failed (returned {0})"}}},
-    {"capture.error.no_saver_plugin", {{"zh-CN", "没有可用的图像保存插件"}, {"en-US", "No image saver plugin available"}}},
-    {"capture.error.save_failed", {{"zh-CN", "save 失败（返回 {0}）"}, {"en-US", "save failed (returned {0})"}}},
+
     {"list.error.bad_payload", {{"zh-CN", "负载不是合法 JSON 对象"}, {"en-US", "Payload is not a valid JSON object"}}},
     {"list.error.update_only_config", {{"zh-CN", "lists.update 只支持 config_list"}, {"en-US", "lists.update only supports config_list"}}},
     {"list.error.commit_only_config", {{"zh-CN", "lists.commit 只支持 config_list"}, {"en-US", "lists.commit only supports config_list"}}},
@@ -394,8 +384,8 @@ std::string I18n::Message::localized() const {
     if (m_id.empty()) {
         return {};
     }
-    // 先在锁内拷一份语言标签（language() 返回拷贝），再查静态表：本函数可能在
-    // 采集 worker 线程调用（capture.failed.reason），不能直接读宿主状态。
+    // 先在锁内拷一份语言标签（language() 返回拷贝），再查静态表：本函数可能被
+    // 插件的 worker 线程调用（日志/失败原因），不能直接读宿主状态。
     const I18n& i18n = I18n::instance();
     const std::string language = i18n.language();
     return substitutePlaceholders(i18n.textIn(language, m_id.c_str()), m_args);

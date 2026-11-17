@@ -39,9 +39,11 @@ $anchorEn = Wait-LogPattern "界面语言 = en-US" 10
 Check "日志锚点：界面语言 = en-US" ($null -ne $anchorEn) ([string]$anchorEn)
 # i18n_list 必须真的生成并通知；托盘菜单 label 必须按 owner+key 解析成英文
 # （这条同时锁住"宿主给 tray_command_list 条目注入 owner"的回归点）。
+# 0.2.0 起「截屏」托盘项由 capture.pipeline 贡献，label key = tray.capture.fullscreen，
+# 英文译文是 "Capture screen"（旧锚点 [Capture→capture.request] 已过期）。
 $i18nChangedEn = Wait-LogPattern "发布 lists.changed: list=i18n_list" 10 $markEn
 Check "i18n_list 已重建并发布 lists.changed" ($null -ne $i18nChangedEn) ([string]$i18nChangedEn)
-$trayMenuEn = Wait-LogPattern "[Capture→capture.request]" 10 $markEn
+$trayMenuEn = Wait-LogPattern "[Capture screen→capture.request]" 10 $markEn
 Check "托盘菜单 label 已解析成英文" ($null -ne $trayMenuEn) ([string]$trayMenuEn)
 $errorEn = Get-LogTail 80 | Select-String -Pattern "\[error"
 Check "英文界面近期日志无 error" ($null -eq $errorEn) ([string]$errorEn)

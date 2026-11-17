@@ -12,6 +12,7 @@
 #include <spdlog/spdlog.h>
 
 #include "base.h"
+#include "cliCommand.h"
 #include "config.h"
 #include "hostLogging.h"
 #include "hostRuntime.h"
@@ -27,8 +28,9 @@ namespace {
  * 为什么必须显式声明：屏幕采集插件用 GDI 的 GetSystemMetrics/BitBlt 取虚拟桌面，
  * DPI-unaware 进程拿到的是被 DWM 虚拟化的逻辑坐标（150% 缩放下 3584x1600 会变成
  * 2389x1066），截出来的图尺寸和像素都不对。settings_ui 插件初始化 GLFW 时 GLFW 会
- * 顺手把进程设成 DPI 感知，所以"有设置页就碰巧对、没有设置页就错"——`--capture`、
- * 托盘被禁用、或者以后换掉 UI 插件时都会踩到。宿主必须在任何窗口/采集之前声明。
+ * 顺手把进程设成 DPI 感知，所以"有设置页就碰巧对、没有设置页就错"——`--publish`
+ * 等一次性命令、托盘被禁用、或者以后换掉 UI 插件时都会踩到。宿主必须在任何
+ * 窗口/采集之前声明。
  *
  * 三档回退，全部动态解析：静态导入 SetProcessDpiAwarenessContext 会让老 Windows 在
  * 加载期就找不到符号（整个 exe 起不来），所以宁可 GetProcAddress：
@@ -69,29 +71,13 @@ std::string enableProcessDpiAwareness() {
 }
 #endif
 
-/**
- * @brief 打印命令行用法。
- *
- * 入口文件没有对应头文件，按 STYLE.md §6.7 的例外放在匿名命名空间。
- */
-void printUsage() {
-    std::cout << "用法: Plugin-shot [选项]\n"
-              << "选项:\n"
-              << "  --capture   截取一张屏幕截图并保存，打印路径后退出\n"
-              << "  --settings  打开设置页并继续运行（调试入口）\n"
-              << "  --test-plugin <dll>  插件自检：用真实宿主加载路径离线检查指定插件并退出\n"
-              << "               （详见 document/PLUGIN_TEST.md；--json 输出机器可读结果）\n"
-              << "  --help      显示本用法并退出\n"
-              << "  不带参数    常驻运行（等 capture.request / app.quit 事件）\n";
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
 #ifdef _WIN32
 #if defined(SHOT_GUI_SUBSYSTEM)
     // Release 构建是 Windows 子系统：双击常驻不会弹控制台窗口。
-    // 从终端带参数调用（--capture / --test-plugin / --help）时附着父控制台，
+    // 从终端带参数调用（--publish / --test-plugin / --help）时附着父控制台，
     // 让命令行输出与日志照常可见；双击无参数则不附着，保持完全无窗口。
     //
     // 只在"没有现成 stdout 句柄"时附着：被 cmd 重定向（`> out.txt`）、被
@@ -117,41 +103,22 @@ int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
-    // 命令行开关：--capture 截一张就退出；--settings 打开设置页后继续常驻；
-    // --test-plugin 进入插件自检模式（跑完即退，不常驻）。
-    bool captureCommand = false;
-    bool settingsCommand = false;
-    bool testPluginCommand = false;
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
-        if (arg == "--capture") {
-            captureCommand = true;
-        } else if (arg == "--settings") {
-            settingsCommand = true;
-        } else if (arg == "--help" || arg == "-h") {
-            printUsage();
-            return 0;
-        } else if (arg == "--test-plugin" || arg.rfind("--test-plugin=", 0) == 0) {
-            // 自检模式：命中后其余参数（--json / --json-out / --timeout-ms / …）全部
-            // 交给 Host::runPluginTest 解析；这里不能继续按普通模式扫描，否则会把
-            // 自检参数当成未知参数。
-            testPluginCommand = true;
-            break;
-        } else {
-            std::cerr << "未知参数: " << arg << "\n";
-            printUsage();
-            return 2;
-        }
+
+    // 命令行解析：宿主只认通用原语（--publish / --quit / --settings / 插件别名），
+    // 不硬编码任何业务主题；纯文本解析，不碰宿主。
+    // 自检模式必须在 core::getAppPath()/getDataPath() 之前分流：runPluginTest 内部
+    // 先把 PLUGIN_SHOT_DATA_DIR 指向临时目录再解析 dataPath，隔离才生效。
+    const Host::CliOptions cli = Host::CliCommand::parse(argc, argv);
+    if (cli.mode == Host::CliMode::Help) {
+        Host::CliCommand::printUsage(std::cout);
+        return 0;
     }
-    if (testPluginCommand) {
-        if (captureCommand || settingsCommand) {
-            std::cerr << "--test-plugin 不能与 --capture / --settings 同时使用\n";
-            printUsage();
-            return 2;
-        }
-        // 自检模式必须在 core::getAppPath()/getDataPath() 之前进入：runPluginTest
-        // 内部先把 PLUGIN_SHOT_DATA_DIR 指向临时目录，再解析 dataPath 并初始化日志，
-        // 这样整个自检过程都不会读写用户真实数据目录。它也不会进入下面的常驻循环。
+    if (cli.mode == Host::CliMode::Error) {
+        std::cerr << cli.error << "\n";
+        Host::CliCommand::printUsage(std::cerr);
+        return 2;
+    }
+    if (cli.mode == Host::CliMode::TestPlugin) {
         return Host::runPluginTest(argc, argv);
     }
 
@@ -162,6 +129,15 @@ int main(int argc, char** argv) {
     std::filesystem::create_directories(core::dataPath, ec);
 
     Host::Logging::init();
+    // --publish 与插件别名是"机器可读"模式：stdout 只留事件 payload。spdlog 的控制台
+    // sink 也写 stdout，所以日志系统一初始化就关掉它（否则插件加载日志会污染 JSON）；
+    // 日志照常进 host.log，命令行错误另打 stderr。--settings/常驻/--test-plugin 不受
+    // 影响（自检的 --json 有自己的控制台处理）。
+    const bool machineReadable =
+        cli.mode == Host::CliMode::Publish || cli.mode == Host::CliMode::Alias;
+    if (machineReadable) {
+        Host::Logging::setConsoleEnabled(false);
+    }
     spdlog::info("Starting host application...");
     if (!dpiAwareness.empty()) {
         // 是否真的声明成功要能从日志里查：截图尺寸不对时第一眼就看这一行。
@@ -170,40 +146,81 @@ int main(int argc, char** argv) {
     if (ec) {
         spdlog::warn("Cannot create data directory {}: {}", core::dataPath, ec.message());
     }
-    if (captureCommand && settingsCommand) {
-        spdlog::warn("同时给出 --capture 与 --settings，按 --capture 处理（忽略 --settings）");
-    }
 
     // 配置文件在插件加载之前读：插件加载阶段要读 plugins.disabled，配置目录
     // 在 init 里还会把已存值灌回插件。
-    core::Config::getInstance().init(core::dataPath + "/config.json");
+    core::Config& config = core::Config::getInstance();
+    config.init(core::dataPath + "/config.json");
+    // 机器可读模式：stdout 只留事件 payload。只调 Logging::setConsoleEnabled(false) 不够：
+    // HostRuntime::init 会把 core/debug.console 回灌给宿主（缺省 1）并重新打开控制台 sink。
+    // 这里先把内存值压成 0，让回灌本身保持关闭；init 结束后再还原用户原值（不改变落盘配置）。
+    bool consoleConfigPresent = false;
+    std::string consoleConfigValue;
+    if (machineReadable) {
+        consoleConfigPresent = config.contains("core/debug.console");
+        if (consoleConfigPresent) {
+            consoleConfigValue = config.get("core/debug.console").getOriginalValue();
+        }
+        config.set("core/debug.console", core::ConfigItem("0"));
+    }
 
     int exitCode = 0;
     {
         Host::HostRuntime runtime;
-        if (!runtime.init("./plugins")) {
+        const bool runtimeReady = runtime.init("./plugins");
+        if (machineReadable) {
+            // 还原用户原来的 core/debug.console（只改内存，落盘时仍是用户设置）。init 已
+            // 按 0 把控制台 sink 关掉，这里改配置值不会重新打开它。
+            config.set("core/debug.console",
+                       core::ConfigItem(consoleConfigPresent ? consoleConfigValue
+                                                            : std::string("1")));
+        }
+        if (!runtimeReady) {
             spdlog::critical("Failed to initialize host runtime from ./plugins");
+            // 机器可读模式下控制台日志是关的：初始化失败必须额外打 stderr，否则用户
+            // 只看到一个退出码。
+            std::cerr << "宿主初始化失败：无法从 ./plugins 加载插件（详见 host.log）\n";
             exitCode = 1;
-        } else if (captureCommand) {
-            // --capture：提交一次采集并同步等 worker 完成，打印最终路径后退出。
-            // 抓屏/处理/编码都在 CapturePipeline 的工作线程上跑，main 线程只等结果；
-            // 失败（含请求队列满被丢弃）一律返回非 0。
-            std::string savedPath;
-            const bool captured = runtime.capturePipeline().captureOnce(&savedPath);
-            // 一次性模式也必须派发本轮事件：capture.done / capture.failed 是 worker
-            // 发布到事件总线的（publish 只入队），剪贴板/通知等订阅者要等 dispatch
-            // 才会被回调。这里在 main 线程、且不持生命周期锁，派发是安全的；漏掉这
-            // 一步就会出现"文件已落盘，但 --capture 时剪贴板拿不到图"。
+        } else if (cli.mode == Host::CliMode::Quit) {
+            // --quit：publish app.quit + dispatch 一轮。HostRuntime 的订阅者据此置退出
+            // 标志，插件的退出回调也在这轮分发里跑完；不需要进常驻主循环。
+            Host::CliJob quitJob;
+            quitJob.event = "app.quit";
+            exitCode = Host::CliCommand::runJob(runtime, quitJob);
+        } else if (cli.mode == Host::CliMode::Publish) {
+            // 通用发布/等待：订阅 expect/fail → publish → 主循环，命中即打印负载退出。
+            exitCode = Host::CliCommand::runJob(runtime, cli.job);
+        } else if (cli.mode == Host::CliMode::Alias) {
+            // 插件在 create() 里 publish 的 lists.add 还排在事件总线上：先派发一轮
+            // （再 tick 让宿主 flush 列表变化），cli_command_list 快照才存在。
             Host::HostServices::dispatchEvents();
-            if (captured) {
-                spdlog::info("Capture saved: {}", savedPath);
+            runtime.tick();
+
+            Host::CliJob job;
+            std::string aliasError;
+            const Host::CliAliasLookup lookup =
+                Host::CliCommand::resolveAlias(cli.aliasName, job, aliasError);
+            if (lookup == Host::CliAliasLookup::Found) {
+                if (cli.timeoutOverrideMs > 0) {
+                    job.timeoutMs = cli.timeoutOverrideMs;
+                }
+                exitCode = Host::CliCommand::runJob(runtime, job);
+            } else if (lookup == Host::CliAliasLookup::Error) {
+                spdlog::error("解析命令别名 --{} 失败: {}", cli.aliasName, aliasError);
+                std::cerr << aliasError << "\n";
+                Host::CliCommand::printUsage(std::cerr);
+                exitCode = 2;
             } else {
-                spdlog::error("Capture failed: 没有落盘，原因见上面的 capture.failed 日志");
-                exitCode = 1;
+                spdlog::warn("未知命令别名 --{}（cli_command_list 里没有该 id）", cli.aliasName);
+                std::cerr << "未知参数/别名: --" << cli.aliasName
+                          << "（宿主没有这个选项，cli_command_list 里也没有该命令）\n";
+                Host::CliCommand::printUsage(std::cerr);
+                exitCode = 2;
             }
         } else {
-            // 入口兜底：托盘是常驻模式的默认入口，但它允许被用户禁用/加载失败。
-            // 那种情况下自动打开设置页，否则下次启动既没有托盘、也找不到设置页。
+            // 常驻模式（不带参数 / --settings）：托盘是默认入口，但它允许被用户
+            // 禁用/加载失败。那种情况下自动打开设置页，否则下次启动既没有托盘、
+            // 也找不到设置页。
             bool trayFound = false;
             bool trayLoaded = false;
             uint32_t trayState = 0;
@@ -221,9 +238,9 @@ int main(int argc, char** argv) {
             }
             // --settings 与"托盘兜底"都只需要一次 settings.open；托盘正常时 --settings
             // 仍然照旧生效。
-            if (settingsCommand || !trayLoaded) {
+            if (cli.mode == Host::CliMode::Settings || !trayLoaded) {
                 if (Host::HostServices::eventBusPublish(nullptr, "settings.open", nullptr, 0) == 0) {
-                    if (settingsCommand && trayLoaded) {
+                    if (cli.mode == Host::CliMode::Settings && trayLoaded) {
                         spdlog::info("Published settings.open (--settings)");
                     } else {
                         spdlog::info("Published settings.open (tray fallback)");

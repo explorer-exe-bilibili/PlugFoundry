@@ -1,6 +1,6 @@
 # Linux 编译手册
 
-本文是 **Plugin-shot 0.1.0 在 Linux 上从源码编译到运行** 的完整步骤，面向 Ubuntu 24.04 / 26，
+本文是 **Plugin-shot 0.2.0 在 Linux 上从源码编译到运行** 的完整步骤，面向 Ubuntu 24.04 / 26，
 其它发行版只需要替换包名。Windows 构建见根 [README](../README.md) 的「构建」。
 
 > **为什么不提供 Linux 预编译包**：Linux 的 `Plugin-shot` 与全部 `.so` 直接链接构建机上的
@@ -46,7 +46,8 @@ cmake --build build/Linux
 # 4) 运行（必须在 bin/ 下启动，插件目录是相对路径 ./plugins）
 cd build/Linux/bin
 ./Plugin-shot --help
-./Plugin-shot --capture
+# 截一张：0.2.0 通用 CLI（命中 capture.done 打印 JSON 后退出；--capture 是插件别名）
+./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed
 ```
 
 首次 configure 会以 vcpkg 清单模式安装 OpenCV、spdlog、nlohmann-json、GLFW、ImGui、
@@ -193,7 +194,7 @@ cmake --build build/Linux --target export_sdk
 
 ```text
 build/Linux/bin/Plugin-shot          # 宿主
-build/Linux/bin/plugins/*.so         # 12 个插件（long_capture 仅 Windows）
+build/Linux/bin/plugins/*.so         # 13 个插件（long_capture 仅 Windows）
 build/Linux/bin/files/lang/          # 官方语言包（含 zh-TW）
 ```
 
@@ -205,7 +206,9 @@ build/Linux/bin/files/lang/          # 官方语言包（含 zh-TW）
 cd build/Linux/bin
 
 ./Plugin-shot --help       # 打印用法，退出码 0（无头环境也能跑）
-./Plugin-shot --capture    # 截一张、打印路径后退出
+# 截一张、打印 capture.done 的 JSON 后退出（--capture 是 capture.pipeline 插件贡献的别名）
+./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed
+./Plugin-shot --quit       # 让正在常驻的宿主退出
 ./Plugin-shot --settings   # 打开设置页后常驻（调试入口）
 ./Plugin-shot              # 托盘常驻
 ```
@@ -221,8 +224,9 @@ cd build/Linux/bin
 | 日志 | `~/.plugin-shot/logs/host.log` |
 | 截图 | XDG 图片目录（`$XDG_PICTURES_DIR` → `user-dirs.dirs` → `$HOME/Pictures`；中文桌面通常是 `~/图片`） |
 
-`--capture` 成功时日志有 `Capture saved: <path>`，退出码 0；采集/保存失败退出码 1，
-未知参数 2。插件加载失败不会让宿主崩溃，但对应功能会缺失，先看 `host.log` 里的
+`--publish ... --expect capture.done` 成功时 stdout 打印 `capture.done` JSON（`path` / `width` /
+`height`），退出码 0；采集/保存失败或超时退出码 1，未知参数/未知别名 2。插件加载失败不会让
+宿主崩溃，但对应功能会缺失，先看 `host.log` 里的
 `Successfully loaded module` / `plugin.error.*`。
 
 ---
@@ -318,8 +322,8 @@ Categories=Graphics;Utility;
 | configure 报 `libportal` / `libpipewire` 找不到 | 装 `libportal-dev`、`libpipewire-0.3-dev`、`libspa-0.2-dev` |
 | `cannot find -lXcomposite` | 装 `libxcomposite-dev`（X11 框选背景快照，可选） |
 | `GLIBC_2.xx not found` / `dlopen` 失败 | 在目标发行版重新编译；不要跨发行版复制 `.so` |
-| `--capture` 在 WSL / 无头环境失败 | 没有真实的 X11/Wayland 会话；`--help` 可用，截图请用桌面会话 |
-| Wayland 下 `--capture` 没弹授权框 / 超时 | 确认 `xdg-desktop-portal` 与 `xdg-desktop-portal-gnome` 在运行：`systemctl --user status xdg-desktop-portal`；看日志里的 portal 进度 |
+| `--publish ... --expect capture.done` 在 WSL / 无头环境失败 | 没有真实的 X11/Wayland 会话；`--help` 可用，截图请用桌面会话 |
+| Wayland 下采集没弹授权框 / 超时 | 确认 `xdg-desktop-portal` 与 `xdg-desktop-portal-gnome` 在运行：`systemctl --user status xdg-desktop-portal`；看日志里 `[capture.pipeline]` / portal 进度 |
 | Wayland 下热键没反应 | 预期行为；用 `session_control` 的 D-Bus + 桌面自定义快捷键 |
 | 托盘图标不显示 | 装/启用 `gnome-shell-extension-appindicator`；确认 `org.kde.StatusNotifierWatcher` 存在 |
 | 通知不显示 | 装 `libnotify-bin` 用 `notify-send` 自测；确认通知服务存在 |
@@ -339,11 +343,11 @@ cd build/Linux/bin
 # 1) 宿主能启动（无头也可以）
 ./Plugin-shot --help; echo "exit=$?"
 
-# 2) 桌面会话里截一张
-./Plugin-shot --capture; echo "exit=$?"
+# 2) 桌面会话里截一张（--capture 是插件别名，等价于下面的通用形式）
+./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed; echo "exit=$?"
 
 # 3) 看日志关键行
-grep -E "Host runtime ready|Capture saved|Successfully loaded module" \
+grep -E "Host runtime ready|\[capture.pipeline\] 已保存|Successfully loaded module" \
   ~/.plugin-shot/logs/host.log | tail -20
 
 # 4) 确认插件都在

@@ -39,18 +39,23 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 
 ### Download
 
-[**Plugin-shot 0.1.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/Plugin-shot/releases/latest) ·
+[**Plugin-shot 0.2.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/Plugin-shot/releases/latest) ·
 [Changelog](CHANGELOG.md)
 
 | Asset | Purpose |
 | --- | --- |
-| `Plugin-shot-0.1.0-win64.zip` (~6.5 MB) | Windows x64 portable: unzip and run `Plugin-shot.exe` |
-| `plugin-shot-sdk-0.1.0-win64.zip` (~0.9 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
-| `plugin-shot-sdk-0.1.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
+| `Plugin-shot-0.2.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `Plugin-shot.exe` |
+| `plugin-shot-sdk-0.2.0-win64.zip` (~0.9 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
+| `plugin-shot-sdk-0.2.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
+| `plugin-shot-pipeline-sdk-0.2.0-win64.zip` | Optional pipeline overlay (new in 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
 
-> The 0.1.0 assets were rebuilt after the first release package exposed a batch of issues; the current assets are the **fixed build** (`--help` / `--capture` / `--test-plugin` re-checked). SHA-256 is on the Release page.
+> **0.2.0 is a breaking release**: the host no longer contains the screenshot pipeline,
+> `--capture` becomes a plugin-contributed alias, and the host gains a generic capability broker
+> `shot.host.capabilities` plus generic CLI `--publish/--expect/--fail/--quit` (ABI 2.1; old 2.0
+> plugins still load). See [CHANGELOG.md](CHANGELOG.md). The 0.1.0 release assets remain
+> downloadable from the Releases history.
 
-Every zip has a matching `.sha256`. 0.1.0 ships a **prebuilt Windows package only**; the **Linux core
+Every zip has a matching `.sha256`. 0.2.0 ships a **prebuilt Windows package only**; the **Linux core
 path is verified on real hardware** under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor),
 and is built from source via [Build](#build) (step-by-step: [Linux build manual](document/BUILD_LINUX.md)).
 macOS is not verified yet — see [Platforms](#platforms).
@@ -87,9 +92,15 @@ The **host** (currently built as `Plugin-shot.exe`) is responsible for:
 - wrapping instances into C++ objects and indexing them by `PluginType`: plugins that declare no
   named capability but are present in metadata are loaded as `Generic`; plugin objects are
   destroyed by the plugin itself, the host never `delete`s them
-- running the capture pipeline on a **dedicated worker thread** (bounded queue, drop + warn when
-  full) so grabbing/encoding never blocks event dispatch; region captures are cropped by the host
-  from the full-screen grab in physical pixels
+- exposing a generic capability broker, **`shot.host.capabilities`** (ABI 2.1): it enumerates the
+  already-loaded plugins that really implement an interface id, in load order, and **does not
+  interpret the tables**; the consumer decides which provider to use and how to orchestrate
+- **containing no pipeline at all**: screenshot orchestration lives in the `plugins/capture_pipeline`
+  plugin; adding a recording/burst/OCR pipeline takes a plugin + metadata (`role` / `consumes`) and
+  zero host changes (see [`document/PIPELINE.md`](document/PIPELINE.md))
+- exposing only **generic** CLI entries: `--settings` / `--quit` / `--publish/--expect/--fail` /
+  `--test-plugin` / `--help`; business commands such as `--capture` are contributed by plugins via
+  `cli_command_list`
 - enabling/disabling plugins at run time: disabling is a **hot unload** (destroy instances → unsubscribe
   from the event bus → `FreeLibrary`), enabling reloads the DLL and feeds the stored configuration back
 - aggregating UI data contributed by plugins into read-only JSON snapshots keyed by **list id**
@@ -109,36 +120,38 @@ current main line.
 | Capability query `query_interface("shot.image_processor", 1)` | ✅ working |
 | Screen capture `shot.screen_capture` (`plugins/screen_capture`, GDI over the virtual desktop in **physical pixels**; optional mouse-cursor compositing via the `include_cursor` config item, on by default; mixed-DPI dual-screen 3584x1600 verified; Wayland uses portal ScreenCast + PipeWire; Linux X11 uses `XShmGetImage` first with `XGetImage` fallback plus XFixes cursor compositing; both Linux paths are now verified on real hardware: portal ScreenCast full screen on Ubuntu 26 Wayland and single-monitor capture on Ubuntu 24.04 X11) | ✅ working (Windows / Linux single-monitor; `document/CAPTURE.md`) |
 | Image saving `shot.image_saver` (`plugins/image_saver`, PNG/JPEG plus four config items) | ✅ working (`document/CAPTURE.md`) |
-| Capture → process → save pipeline (**worker thread + bounded queue of 4 + lifecycle lock for the whole run**; `capture.request` / `capture.done` / `capture.failed`) | ✅ working (`document/CAPTURE.md`) |
+| Capture → process → save pipeline (**since 0.2.0 a plugin, `plugins/capture_pipeline`**: worker thread + bounded queue of 4, uses `shot.host.capabilities` to resolve the capture/process/save capabilities; `capture.request` / `capture.done` / `capture.failed` topics and payloads unchanged) | ✅ working (Windows / Linux; `document/CAPTURE.md`, [`document/PIPELINE.md`](document/PIPELINE.md)) |
+| Generic capability broker `shot.host.capabilities` (ABI 2.1: enumerates the plugins that really implement an interface id, in load order, and returns their capability tables; the host does not interpret them) | ✅ working (`document/PIPELINE.md`) |
 | Host main loop (event-driven **blocking wait**, no 16 ms polling; `publish` / `post_to_host` / plugin enable-disable requests wake it) | ✅ working (`document/EVENT_BUS.md` §3) |
-| Region capture (`capture.request` with a valid `region`: the host grabs the full screen and crops it in physical virtual-desktop pixels, clamped; `plugins/region_selector` selection overlay with hover-to-pick-window + click-to-capture-the-window + smooth hover animation; the no-region selection-trigger request is ignored by the pipeline and never captured; full overlay on Windows and Linux X11, portal-snapshot + drag plan B on Wayland (after hiding it polls `glfwPollEvents` before encoding, and cropping/PNG encoding/disk writes run on a worker thread; the portal wait is 30 s with a progress line every 5 s; the X11 path also polls after hiding); verified on real hardware on Windows / Linux (X11 and Wayland), single-monitor) | ✅ working (Windows / Linux single-monitor; `document/CAPTURE.md` §3.1) |
+| Region capture (`capture.request` with a valid `region`: `capture.pipeline` grabs the full screen and crops it in physical virtual-desktop pixels, clamped; `plugins/region_selector` selection overlay with hover-to-pick-window + click-to-capture-the-window + smooth hover animation; the no-region selection-trigger request is ignored by the pipeline and never captured; full overlay on Windows and Linux X11, portal-snapshot + drag plan B on Wayland (after hiding it polls `glfwPollEvents` before encoding, and cropping/PNG encoding/disk writes run on a worker thread; the portal wait is 30 s with a progress line every 5 s; the X11 path also polls after hiding); verified on real hardware on Windows / Linux (X11 and Wayland), single-monitor) | ✅ working (Windows / Linux single-monitor; `document/CAPTURE.md` §2) |
 | Generic plugin type `PluginType::Generic` (only `shot.configurable` + subscriptions in `create`; loaded only when metadata declares it) | ✅ working (`document/SETTINGS.md` §3.3) |
 | Host event bus `shot.host.event_bus` (topic publish / subscribe) | ✅ working (`document/EVENT_BUS.md`) |
-| Generic list service `shot.host.plugin_lists` (JSON snapshot per list id: `config_list` / `tray_command_list` / `hotkey_list` / `i18n_source_list` / `i18n_list`) | ✅ working (`document/LISTS.md`) |
+| Generic list service `shot.host.plugin_lists` (JSON snapshot per list id: `config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list`) | ✅ working (`document/LISTS.md`) |
 | List event protocol `lists.*` (`add` / `remove` / `update` / `commit` / `updated` / `changed`, event-driven writes) | ✅ working (`document/LISTS.md`) |
 | Host plugin registry `shot.host.plugin_registry` (enable/disable, hot unload) | ✅ working (`document/SETTINGS.md`) |
 | Runtime provider `shot.lib_provider` (`PluginType::Lib`) | ✅ working (`plugins/opencv_provider` brings OpenCV into the process) |
 | UI provider `shot.ui_provider` (windows/tray/hotkeys/overlay owned by the plugin itself) | ✅ working (`plugins/settings_ui`, `plugins/tray`, `plugins/hotkey`, `plugins/region_selector`) |
 | Plugin configuration `shot.configurable` (plugin declares; the host aggregates into `config_list`, event-driven writes / persistence / feed-back) | ✅ working (`document/SETTINGS.md`) |
 | Settings window plugin `plugins/settings_ui` (reads `config_list`; ImGui + GLFW + OpenGL3, descriptor-driven; dual-screen 150%+100% DPI verified) | ✅ working (cross-platform; verified on Windows / Linux) |
-| Tray entry `plugins/tray` (menu driven by `tray_command_list`: four core items + plugin contributions; Windows uses the Win32 tray, icon defaults to the host's named resource `IDI_ICON1` and `icon` accepts a `.ico`; Linux uses StatusNotifierItem + `com.canonical.dbusmenu` over GDBus / system `gio-2.0`, icon comes from the desktop theme, verified on real hardware in the Ubuntu top bar (icon/menu work)) | ✅ working (Windows / Linux) |
+| Tray entry `plugins/tray` (menu driven by `tray_command_list`: two core items + plugin contributions — `capture.pipeline` contributes capture / region capture; Windows uses the Win32 tray, icon defaults to the host's named resource `IDI_ICON1` and `icon` accepts a `.ico`; Linux uses StatusNotifierItem + `com.canonical.dbusmenu` over GDBus / system `gio-2.0`, icon comes from the desktop theme, verified on real hardware in the Ubuntu top bar (icon/menu work)) | ✅ working (Windows / Linux) |
 | Notification plugin `plugins/notify` (success/failure balloons via a hidden placeholder icon; config items `enabled` / `show_on_success` / `show_on_error` / `sound`; Linux uses libnotify, verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Clipboard plugin `plugins/clipboard` (subscribes to `capture.done` → CF_DIB / optional CF_HDROP; config items `enabled` / `also_file_drop`; Linux uses an X11 selection (direct on X11 / through XWayland on Wayland), verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Global hotkey plugin `plugins/hotkey` (**list-driven**: feature plugins add entries to the contributory `hotkey_list`, and `hotkey.main` only reads the snapshot and registers them; built-in `capture` / `region` / `settings` → `capture.request` / `settings.open`, defaults Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O; the settings window records a combo with the `options="hotkey"` control and stores it as `hotkey.main/<id>`; conflicts are first-wins in list order and later ones WARN; Windows uses `RegisterHotKey`; Linux uses X11 `XGrabKey` (lock-modifier variants, `BadAccess` conflict WARN, self-pipe event loop, suspend/resume), verified on real hardware on Ubuntu 24.04 (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O all trigger); pure Wayland (no X11 display) degrades at run time to exposing the list and config items without registering, pointing at `session_control` with a WARN) | ✅ working (Windows; Linux X11) |
 | Linux session-control plugin `plugins/session_control` (exposes `org.pluginshot.Control` on the session bus; `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` map to existing events; Wayland has no global-hotkey API, so the desktop's custom shortcut runs `gdbus call`; config item `enabled`; Linux only) | ✅ working (Linux): D-Bus triggering verified on real hardware under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland); see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
-| Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online, Enter to save; config item `max_height`; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save) and it publishes a single `capture.done` only on save; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
-| Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §2.1) |
+| Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online, Enter to save; config item `max_height`; contributes the `--long-capture` alias since 0.2.0; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save) and it publishes a single `capture.done` only on save; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
+| Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §5.1) |
 | Settings-window DPI (dual-screen 150%+100%: live rescale while dragging across monitors, geometry clamped to the target screen's DPI, non-accumulating; other DPI mixes / 3+ screens unverified) | ✅ working (`document/SETTINGS.md` §6.1) |
-| Command line `--capture` (worker thread + one dispatch round before exit) / `--settings` / `--test-plugin <dll>` (plugin self-test) / `--help` | ✅ working |
+| Command line (generic since 0.2.0): `--publish <topic> [--data/--expect/--fail/--timeout-ms]` to publish and wait for a result, `--quit`, `--settings`, `--test-plugin <dll>` (plugin self-test), `--help`; `--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` are **plugin-contributed aliases** | ✅ working (zero screenshot knowledge in the host; see `document/CAPTURE.md` §7 and [`document/PIPELINE.md`](document/PIPELINE.md) §2) |
 | GitHub Actions cross-platform CI (Linux/macOS/Windows matrix + vcpkg cache + presets + `--help` smoke) | ✅ all three jobs pass in the 2026-11-14 run (Linux on ubuntu-24.04); CI only runs the `--help` smoke, so see Platform for real availability |
 | Host settings (`core` pseudo-plugin: UI language / log level / console / file log / theme color) | ✅ working |
 | Plugin metadata appended to the DLL tail (`metadata.json`, CMake only) | ✅ working (the host reads it before loading: prefilter + dependency topological sort) |
 | Build-time metadata validation (unique ids / registered interfaces / abi matches the header / dependency syntax) | ✅ working (`cmake/ValidatePluginMeta.cmake`) |
 | Plugin-level dependencies (`requires` / `provides` with version ranges, `core` = the host) | ✅ working (`document/METADATA.md`) |
+| Plugin metadata `role` / `consumes` (added in 0.2.0: declares the "pipeline host" role and which interface ids the plugin consumes at run time; the host uses it for load ordering, disable protection and reverse unload order) | ✅ working (`document/METADATA.md` §4.4, [`document/PIPELINE.md`](document/PIPELINE.md) §3) |
 | Dependency-driven load order (topological sort; an unsatisfied plugin is skipped on its own) | ✅ working |
 | Shared plugin build rules (`shot_add_plugin()`) | ✅ working (host and offline SDK share one module) |
 | i18n / multilingual UI (`core/language` = `auto` or a language-catalog tag; plugins contribute `i18n_source_list`, the host merges it into the read-only `i18n_list`; external packs in `files/lang/` and `%LOCALAPPDATA%\plugin-shot\langs\`; settings window and tray resolve `display(owner,key) ?? key`, literal labels from old plugins keep working) | ✅ working (`document/I18N.md`; 27 built-in tags, only zh-CN / en-US ship translations; external-pack protocol ready, translator plugin `plugins/translator` included (off by default); verified on real hardware on Windows / Linux: the official zh-TW pack loads and the UI/tray follow; dynamic font atlas plus Segoe UI/Arial merge, RTL and Korean/Thai/Arabic glyphs not done) |
-| Offline plugin SDK (`export_sdk` / `package_sdk` targets: core package + optional OpenCV overlay, with manifest, `contract_sha256`, templates, demos and the skill) | ✅ working ([`document/README_SDK.md`](document/README_SDK.md); release assets in `dist/`) |
+| Offline plugin SDK (`export_sdk` / `package_sdk` targets: core package + optional OpenCV overlay + optional pipeline overlay, with manifest, `contract_sha256`, templates, demos and the skill) | ✅ working ([`document/README_SDK.md`](document/README_SDK.md); release assets in `dist/`) |
 | Offline plugin self-test `--test-plugin <dll>` (real host loading path + isolated data dir + PASS/FAIL/SKIP JSON) | ✅ working ([`document/PLUGIN_TEST.md`](document/PLUGIN_TEST.md); verified on Windows, built/run on Linux WSL) |
 | Plugin authoring docs and a "one-sentence plugin" skill ([`document/AUTHORING.md`](document/AUTHORING.md), `skills/plugin-shot-dev/`, DSH bundle `dsh-plugin-shot-dev/`) | ✅ working (two demos: timestamp watermark / archive by date) |
 
@@ -170,12 +183,13 @@ current main line.
 │   ├── pluginManager.h       # plugin scanning, dependency order, loading and hot unload (incl. Generic fallback)
 │   ├── hostServices.h        # host service tables: logging, config, event bus, list service, plugin registry
 │   ├── hostListCatalog.h     # generic list catalog: generates config_list + implements the lists.* protocol
-│   ├── hostRuntime.h         # host wiring: PluginManager + list catalog + registry + capture pipeline + lifecycle lock
-│   ├── capturePipeline.h     # capture pipeline: worker thread + bounded queue + region cropping
+│   ├── hostRuntime.h         # host wiring: PluginManager + list catalog + registry + capability broker + lifecycle lock
+│   ├── hostCapabilityBroker.h # generic capability broker: enumerates loaded providers per interface id (shot.host.capabilities)
 │   ├── config.h              # core::Config: JSON configuration file
 │   └── PluginInstances/      # host-side wrappers (base / ImageProcessor / LibProvider / ScreenCapture / ImageSaver; Generic uses base)
 ├── src/                      # host implementation and entry point
 ├── plugins/                  # every subdirectory is a standalone plugin project
+│   ├── capture_pipeline/     # screenshot pipeline plugin (Generic; role=pipeline_host, consumes capture/process/save; contributes --capture aliases and two tray commands)
 │   ├── example_processor/    # complete example: one DLL, two plugins, both configurable (needs OpenCV)
 │   ├── opencv_provider/      # a valid package with zero capabilities (brings OpenCV into the process)
 │   ├── screen_capture/       # screen capture: Windows GDI physical pixels; Linux Wayland portal + PipeWire / X11 XShmGetImage (both verified on real hardware; Linux single-monitor)
@@ -192,13 +206,14 @@ current main line.
 ├── document/
 │   ├── AUTHORING.md          # ★ single source of truth for plugin authoring: zero → installed (offline SDK, no host source)
 │   ├── PLUGIN_TEST.md        # `--test-plugin` self-test: checks, JSON, exit codes, limits
-│   ├── README_SDK.md         # offline SDK: two packages, layout, build, ABI, self-test, troubleshooting
+│   ├── README_SDK.md         # offline SDK: core + OpenCV/pipeline overlays, layout, build, ABI, self-test, troubleshooting
 │   ├── SDK_DOCS.md           # repo docs → SDK docs mapping and drift prevention
 │   ├── PLATFORMS.md          # cross-platform capability matrix: per-plugin status, limits, gaps and CI state
 │   ├── ABI_POLICY.md         # append-only rules and the interface id registry (Chinese)
 │   ├── SETTINGS.md           # settings window: config_list, event-driven writes/commit, Generic, DPI, plugin enable/disable and hot unload (Chinese)
 │   ├── LISTS.md              # generic lists + event-driven design: list id registry, lists.* protocol, refresh timing (Chinese)
-│   ├── CAPTURE.md            # capture pipeline: worker thread, region capture, capture.* events and --capture (Chinese)
+│   ├── CAPTURE.md            # capture pipeline plugin: worker thread, region three-state, capture.* events and CLI aliases (Chinese)
+│   ├── PIPELINE.md           # generic pipelines: capability broker, role/consumes, adding a pipeline with zero host changes (Chinese)
 │   ├── EVENT_BUS.md          # host event bus: topics, threading, lifetime (Chinese)
 │   ├── I18N.md               # i18n protocol: language catalog, external packs, the two i18n lists, fallback chain, fonts and limits (Chinese)
 │   └── METADATA.md           # metadata.json fields, authority rules, what stays out (Chinese)
@@ -207,16 +222,16 @@ current main line.
 │   ├── AppendPluginMeta.cmake  # appends metadata.json to the DLL tail
 │   ├── prune_output_dir.cmake  # prunes output dirs (no pdb/ilk/exp/lib)
 │   ├── export_sdk.cmake        # exports the core SDK + optional OpenCV overlay (with manifest)
-│   ├── package_sdk.cmake       # zips the SDK and writes sha256 (two release assets)
+│   ├── package_sdk.cmake       # zips the SDK and writes sha256 (three release assets since 0.2.0: core / opencv / pipeline)
 │   └── ...                     # runtime dependency layout, pre-link kill
 ├── tools/
 │   ├── verify/                 # on-device verification: build wrapper with a build lock + capture/settings/hotkey/clipboard/self-test e2e
-│   ├── plugin_sdk/             # SDK templates (generic/image_processor/image_saver/lib_provider),
+│   ├── plugin_sdk/             # SDK templates (generic/image_processor/image_saver/lib_provider + pipeline),
 │   │                           # two one-sentence demos (watermark/archive), new_plugin.cmake, third-party licenses
 │   └── package/                # host portable package script (dist/)
 ├── skills/plugin-shot-dev/     # DSH skill: download SDK → write plugin → build → self-test → install (SKILL.md + references)
 ├── dsh-plugin-shot-dev/        # installable DeepSeek Harness plugin bundle carrying that skill
-└── sdk/                    # offline SDK produced by export_sdk (not committed, see .gitignore; includes opencv/ overlay)
+└── sdk/                    # offline SDK produced by export_sdk (not committed, see .gitignore; includes opencv/ and pipeline/ overlays)
 ```
 
 ## Build
@@ -232,7 +247,7 @@ cmake --build build/Windows
 
 # export the offline SDK (contract headers, build modules, docs, templates, demos, skill)
 cmake --build build/Windows --target export_sdk
-# package the two SDK release assets (core + optional OpenCV overlay, zip + sha256) into dist/
+# package the three SDK release assets (core + optional OpenCV overlay + optional pipeline overlay, zip + sha256) into dist/
 cmake --build build/Windows --target package_sdk
 
 # or use the CMake presets (the same path CI and cross-platform builds use; output in build/<platform>/)
@@ -271,7 +286,7 @@ availability. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 for the p
 **Cross-platform status**: Linux has been verified locally under WSL2 (Ubuntu 24.04.5 LTS /
 GCC 13.3.0 / x86_64 / vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release): configure +
 build passed (**0 warnings**), producing `build/Linux/bin/Plugin-shot` and 12 `.so` files
-(13 plugin projects minus the Windows-only `long_capture`; including the Linux
+(14 plugin projects minus the Windows-only `long_capture`; including the Linux
 implementations of `screen_capture` / `region_selector` / `session_control` /
 `clipboard` / `notify` / `tray`, plus `hotkey` with its X11 branch); `--help` exits 0.
 **On-device verification**: the core chain now runs on real hardware under Ubuntu 24.04 (X11)
@@ -294,8 +309,12 @@ across distributions, and do not copy newer artifacts back to an older distribut
 
 ```bash
 cd build/Windows/bin && ./Plugin-shot.exe            # no arguments: tray-resident
-cd build/Windows/bin && ./Plugin-shot.exe --capture  # capture once, print the path, exit
+# capture once, print the capture.done JSON (path/width/height), exit (0.2.0 generic CLI)
+cd build/Windows/bin && ./Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+cd build/Windows/bin && ./Plugin-shot.exe --capture  # equivalent alias (contributed by capture.pipeline)
+cd build/Windows/bin && ./Plugin-shot.exe --capture-region  # region selection (alias)
 cd build/Windows/bin && ./Plugin-shot.exe --settings # open settings, then stay resident (debug)
+cd build/Windows/bin && ./Plugin-shot.exe --quit     # ask a resident host to exit
 cd build/Windows/bin && ./Plugin-shot.exe --test-plugin plugins/clipboard.dll --json-out report.json  # plugin self-test
 cd build/Windows/bin && ./Plugin-shot.exe --help     # print usage
 ```
@@ -305,16 +324,17 @@ The plugin directory is resolved as the relative path `./plugins`, so **launch f
 **Console behavior**: `Release` builds use the Windows GUI subsystem, so double-clicking
 `Plugin-shot.exe` opens no console window; `Debug` builds keep the console subsystem (handy for
 logs and breakpoints in a terminal). When a `Release` build is started from a terminal with
-arguments (`--capture` / `--test-plugin` / `--help` / `--settings`), the host calls
+arguments (`--publish` / `--capture` / `--test-plugin` / `--help` / `--settings`), the host calls
 `AttachConsole(ATTACH_PARENT_PROCESS)` to attach to the parent console, so command-line output
 stays visible; launched by double-click without arguments it stays completely windowless.
 
 Without arguments the host does not open the settings window on its own while the tray is loaded:
-the tray menu (capture / region capture / open settings / quit) publishes `capture.request`
-(empty) / `capture.request` (payload `{"mode":"region"}`) / `settings.open` / `app.quit`;
+the tray menu (capture / region capture / open settings / quit) consists of two commands contributed
+by `capture.pipeline` plus two core commands, publishing `capture.request` (empty) /
+`capture.request` (payload `{"mode":"region"}`) / `settings.open` / `app.quit`;
 "region capture" opens the `plugins/region_selector` overlay, which then publishes a request
-with a `region`, and the host crops it in physical virtual-desktop pixels
-(see `document/CAPTURE.md` §3.1). The selection-trigger request itself is **not captured**
+with a `region`, and **the `capture.pipeline` plugin** crops it in physical virtual-desktop pixels
+(see `document/CAPTURE.md` §2). The selection-trigger request itself is **not captured**
 (the pipeline ignores it: no grab, no file, no extra full-screen screenshot). If `tray.main`
 is not loaded (disabled or failed), startup publishes `settings.open` automatically as a
 fallback entry point.
@@ -334,10 +354,16 @@ config items but registers nothing (run-time downgrade) and users should use the
 `plugins/session_control` D-Bus entry / desktop custom shortcuts instead (D-Bus triggering
 verified on real hardware on Ubuntu 26).
 
-`--capture` logs `Capture saved: <path>` and exits 0 on success; it exits 1 on failure
-(capture/save failure, missing plugin, full request queue) and 2 on unknown arguments. The
-one-shot mode dispatches one event round before exiting, so subscribers such as the clipboard
-and notification plugins also see the `capture.done` of this run (`document/CAPTURE.md` §6).
+**0.2.0 one-shot capture CLI change**: the host keeps only the generic
+`--publish <topic> [--data <json>] [--expect <topic[,topic]>] [--fail <topic[,topic]>]
+[--timeout-ms N]` (on an expected topic it prints that event's payload as one line on stdout and
+exits `0`; failure topic or timeout exits `1`; unknown argument / unknown alias exits `2`; default
+timeout 60 s). `--capture` / `--capture-region` / `--region` / `--window` are **aliases contributed
+by `capture.pipeline`** through `cli_command_list`, and `--long-capture` comes from `long_capture` —
+after disabling the corresponding plugin those arguments are simply unknown (exit `2`). The
+one-shot mode dispatches events before exiting, so subscribers such as the clipboard and
+notification plugins also see the `capture.done` of this run (`document/CAPTURE.md` §7 and
+[`document/PIPELINE.md`](document/PIPELINE.md)).
 
 `--test-plugin <dll>` is the **plugin self-test mode**: it loads the DLL through the real host
 loading/validation path (`HostRuntime`) inside an isolated data directory (never touching the
@@ -356,7 +382,7 @@ keyed as `<owner>/<id>`, matching the `owner` / `id` of a `config_list` entry).
 | Multi-monitor capture | Virtual desktop in **physical pixels**; mixed-DPI dual-screen (150% 2560x1600 + 100% 1024x768) measured as `3584x1600`; negative origin (secondary left/above) **not verified on real hardware** |
 | Capture-thread DPI | `plugins/screen_capture` raises the calling thread to PMv2 for each `describe`/`capture` call and restores it afterwards; does not depend on the host process declaration |
 | Settings-window DPI | Dual-screen 150%+100% verified: live rescale while dragging across monitors (non-accumulating), geometry restored and clamped to the **target** monitor's DPI (frame included); other DPI mixes (125% / 200%), 3+ screens and negative origin **unverified** |
-| Region coordinates | Physical virtual-desktop pixels, origin = top-left of the virtual desktop, clamped (see `document/CAPTURE.md` §3.1) |
+| Region coordinates | Physical virtual-desktop pixels, origin = top-left of the virtual desktop, clamped (see `document/CAPTURE.md` §2) |
 
 ### Output layout (hard constraints)
 
@@ -413,28 +439,49 @@ know the contents in advance, and `plugins[]` in `metadata.json` maps index for 
 | interface id | Struct | Purpose |
 | --- | --- | --- |
 | `shot.image_processor` | `ShotImageProcessorV1` | processes one image: `process(self, ShotImage*)`, 0 means success |
-| `shot.screen_capture` | `ShotScreenCaptureV1` | screen capture: `describe` reports the virtual-desktop geometry (**physical pixels**, multi-monitor combined), `capture` writes BGRA8 pixels into the host-allocated `ShotImage`; region captures are cropped by the host from the full-screen grab, see `document/CAPTURE.md` |
+| `shot.screen_capture` | `ShotScreenCaptureV1` | screen capture: `describe` reports the virtual-desktop geometry (**physical pixels**, multi-monitor combined), `capture` writes BGRA8 pixels into the allocated `ShotImage`; region captures are cropped by the pipeline plugin from the full-screen grab, see `document/CAPTURE.md` |
 | `shot.image_saver` | `ShotImageSaverV1` | image saving: writes a `ShotImage` to disk and returns the final path; format/quality/directory come from the plugin's config items; see `document/CAPTURE.md` |
 | `shot.configurable` | `ShotConfigurableV1` | declares and reads/writes configuration items, see below |
 | `shot.lib_provider` | `ShotLibProviderV1` | says "I am a runtime provider" and reports library name/version; the host registers it as `PluginType::Lib` |
 | `shot.ui_provider` | `ShotUIProviderV1` | the plugin creates and owns its window/tray; the host only calls `init` / `deinit` / `post_to_plugin` |
+| `shot.host.capabilities` | `ShotHostCapabilitiesV1` | **host service** (ABI 2.1): generic capability broker; enumerates the loaded plugins that implement an interface id, in load order, and returns their tables; pipeline plugins use it to resolve capture/process/save capabilities |
 | `shot.host.event_bus` | `ShotHostEventBusV1` | **host service**: in-process topic publish/subscribe |
 | `shot.host.config` | `ShotHostConfigV1` | **host service**: host config read/write (legacy; new code uses `plugin_lists`' `config_list`) |
 | `shot.host.board_msg` | `ShotHostBoardEventV1` | **host service**: legacy broadcast queue (new code uses event_bus) |
 | `shot.host.plugin_lists` | `ShotHostPluginListsV1` | **host service**: generic lists, returns a read-only JSON snapshot per list id (`config_list` / `tray_command_list`), see `document/LISTS.md` |
 | `shot.host.plugin_registry` | `ShotHostPluginRegistryV1` | **host service**: installed plugin states and asynchronous enable/disable |
 
-Current contract version `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 0`: 2.0 removed the old config
+Current contract version `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 1`: 2.0 removed the old config
 catalog service and replaced it with the generic list service `shot.host.plugin_lists` (list data is
-a JSON snapshot; registration, value writes and committing all go through `lists.*` events).
-Removing a published service is a breaking change, hence major 2;
+a JSON snapshot; registration, value writes and committing all go through `lists.*` events);
+2.1 only **appends** `shot.host.capabilities` (the capability broker) and the optional metadata
+fields `role` / `consumes`. Removing a published service is a breaking change, hence major 2;
 **since 2.0 a new kind of UI/host data no longer changes the ABI** — a new list id + JSON schema is enough.
+**Old ABI 2.0 plugin binaries still load** (same major; a smaller minor only means they cannot reach
+the new service).
 
 The capability callbacks of `shot.screen_capture` / `shot.image_processor` / `shot.image_saver`
-run on the capture pipeline's **worker thread** (one image at a time, serial), while
-`shot.configurable`'s `set_config` still runs on the main thread. A plugin that shares state
-between capability callbacks and configuration must synchronise it itself (see
-`document/CAPTURE.md` §7).
+run on the **pipeline plugin's** worker thread (`plugins/capture_pipeline`, one image at a time,
+serial), while `shot.configurable`'s `set_config` still runs on the main thread. A plugin that
+shares state between capability callbacks and configuration must synchronise it itself (see
+`document/CAPTURE.md` §8).
+
+### Pipeline plugins (0.2.0)
+
+The screenshot pipeline itself is the plugin `plugins/capture_pipeline` (`PluginType::Generic`;
+metadata `role: "pipeline_host"`, `consumes: ["shot.screen_capture", "shot.image_processor",
+"shot.image_saver"]`, `interfaces: []`): it subscribes to `capture.request`, runs its own worker
+thread, resolves the three capability tables through `shot.host.capabilities`, grabs the full
+screen, crops, processes, saves, and finally publishes `capture.done` / `capture.failed`. The host
+no longer subscribes to `capture.request` and contains no screenshot orchestration code.
+
+- **Adding a pipeline (recording / burst / OCR / …) takes one plugin.** Steps and pseudocode are in
+  [`document/PIPELINE.md`](document/PIPELINE.md) §5; the host needs zero changes.
+- `consumes` drives load order (providers load first), disable protection (a loaded provider cannot
+  be disabled first) and unload order (consumers are destroyed before providers). See
+  [`document/METADATA.md`](document/METADATA.md) §4.4.
+- Third-party capabilities use an author prefix (e.g. `acme.recorder`) and **must not use `shot.*`**;
+  the broker neither interprets tables nor authenticates callers (same-process trust model).
 
 ### Pure subscriber / pure configuration plugins (Generic)
 
@@ -660,19 +707,20 @@ redirection, metadata appending and output pruning; in SDK mode it also adds
 ### Release packaging
 
 ```bash
-# the two SDK zips (core + optional OpenCV overlay) -> dist/
+# the three SDK zips (core + optional OpenCV overlay + optional pipeline overlay) -> dist/
 bash tools/verify/build.sh --target package_sdk
 # host portable zip -> dist/Plugin-shot-<version>-win64.zip (needs a Release build first)
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.2.0
 ```
 
 ## Platforms
 
-> **0.1.0 release scope**: the prebuilt package is **Windows 10/11 x64** (host + offline plugin SDK:
-> core package and optional OpenCV overlay); the **Linux core chain (Ubuntu 24.04 X11 / Ubuntu 26
-> Wayland, single monitor) is verified on real hardware** and built from source — no prebuilt Linux
-> package/SDK is provided in this version. macOS is not verified. This section records the state of
-> the repository code and real-hardware verification.
+> **0.2.0 release scope**: the prebuilt package is **Windows 10/11 x64** (host + offline plugin SDK:
+> core package, optional OpenCV overlay, optional pipeline overlay); the **Linux core chain
+> (Ubuntu 24.04 X11 / Ubuntu 26 Wayland, single monitor) is verified on real hardware** and built
+> from source — no prebuilt Linux package/SDK is provided in this version. macOS is not verified.
+> The 0.1.0 release assets remain. This section records the state of the repository code and
+> real-hardware verification.
 
 Windows is the primary development and verification platform (MSVC + vcpkg `x64-windows`). On Linux
 the **default target is Wayland** (this round's environment: Ubuntu 26 / Wayland session), with X11
@@ -689,7 +737,9 @@ language packs and the tray. Each plugin's `CMakeLists.txt` selects its platform
 with `XGetImage` fallback and XFixes cursor compositing), `region_selector` (Windows overlay /
 Wayland portal snapshot + drag selection / X11 GLFW borderless overlay + XComposite background
 snapshot), `clipboard` (Windows CF_DIB / Linux X11 selection), `notify` (Windows Shell balloons /
-Linux libnotify) and `tray` (Windows Win32 tray / Linux StatusNotifierItem + `com.canonical.dbusmenu`).
+Linux libnotify) and `tray` (Windows Win32 tray / Linux StatusNotifierItem + `com.canonical.dbusmenu`);
+`capture_pipeline` (the screenshot pipeline plugin added in 0.2.0) uses only `plugin_api.h` +
+`shot_plugin_helpers.h` + the standard library, so one implementation serves all platforms.
 `long_capture` (Win32 foreground window + HUD; full interaction verified on real hardware: pick
 window → scroll → HUD → save) builds on Windows only; `session_control` is Linux-only, with D-Bus
 triggering verified on real hardware on Ubuntu 24 / 26. **`hotkey` is the exception**: Windows
@@ -710,7 +760,7 @@ only build/verification conclusions — do not read it as "supported everywhere"
 
 | Platform | Status |
 | --- | --- |
-| Windows (MSVC x64) | ✅ primary development and verification platform (incl. mixed-DPI dual screen, plugin enable/disable, capture/save/notify/clipboard/hotkey/region selection); all 8 e2e/smoke scripts green this round; this round additionally confirmed region-selection snapping to windows / taskbar / screen corners with correct captured-window size, the full long-capture interaction (pick window → scroll → HUD → save), notification click behaviour and the short app name, and loading of the official zh-TW language pack; long capture ships but is disabled by default in the plugin list (experimental) |
+| Windows (MSVC x64) | ✅ primary development and verification platform (incl. mixed-DPI dual screen, plugin enable/disable, capture/save/notify/clipboard/hotkey/region selection); all 8 e2e/smoke scripts green this round; this round additionally confirmed region-selection snapping to windows / taskbar / screen corners with correct captured-window size, the full long-capture interaction (pick window → scroll → HUD → save), notification click behaviour and the short app name, and loading of the official zh-TW language pack; 0.2.0 moves capture orchestration into the `plugins/capture_pipeline` plugin and replaces the CLI with generic `--publish` + plugin aliases; long capture ships but is disabled by default in the plugin list (experimental) |
 | Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), producing `Plugin-shot` and 12 `.so` files (`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray` (SNI) / `hotkey` (with its X11 branch) / `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator`); `--help` exits 0; real-hardware verification is covered by the next two rows. `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
 | Linux (Wayland, default target) | ✅ verified (Ubuntu 26 real hardware, single monitor): portal ScreenCast full-screen capture (incl. the system permission dialog); the portal-snapshot + drag-selection plan B (the overlay disappears immediately after confirming, no "application not responding", save + clipboard; polls `glfwPollEvents` after hiding, encodes on a worker thread); the `session_control` D-Bus trigger; the X11-selection clipboard (through XWayland); libnotify notifications; the settings window (tabs / plugin page / enum i18n); language-pack switching; the tray (SNI + dbusmenu, top-bar icon/menu work). Remaining: hover-to-pick-window is a protocol limitation (not provided), multi-monitor / HiDPI stitching is not implemented. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux (X11, second priority) | ✅ verified (Ubuntu 24.04 real hardware, single monitor / single X screen): full-screen capture (Ctrl+Alt+S / D-Bus); `XGrabKey` hotkeys (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O); the selection overlay (XComposite background snapshot, no more grey mask, overlay above the top bar/dock, hover-to-pick-window, top bar/dock and screen-corner snapping = full screen, click-to-capture-window, drag selection, Esc to cancel, save + clipboard after confirming); libnotify notifications (title/body, correct app name, click to open); clipboard; settings window; language packs; D-Bus triggering; the tray (top-bar icon/menu). Remaining: multi-monitor / multi X screen / negative origin unverified. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |

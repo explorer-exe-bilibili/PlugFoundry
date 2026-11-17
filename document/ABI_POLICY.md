@@ -23,7 +23,7 @@ include guard）；插件源码照旧只写 `#include "plugin_api.h"`，子头�
 | `plugin_api/ui_provider.h` | `ShotEvent` 与 `shot.ui_provider` 函数表 |
 | `plugin_api/screen_capture.h` | `ShotCaptureInfo` 与 `shot.screen_capture` 函数表 |
 | `plugin_api/image_saver.h` | `shot.image_saver` 函数表 |
-| `plugin_api/host_services.h` | `ShotHostServices` 与五个宿主服务结构体（config / board_msg / event_bus / plugin_lists / plugin_registry，含 `ShotPluginStatus` 与 `SHOT_PLUGIN_STATE_*`） |
+| `plugin_api/host_services.h` | `ShotHostServices` 与六个宿主服务结构体（config / board_msg / event_bus / plugin_lists / plugin_registry / capabilities，含 `ShotPluginStatus`、`SHOT_PLUGIN_STATE_*` 与能力代理包装结构 `ShotHostCapabilityV1`） |
 | `plugin_api/module.h` | `ShotModule` 与唯一导出 `shot_module_entry()` |
 | `plugin_api/abi_layout.h` | 全部 `static_assert` 布局锚点（§6 的机器可读副本），汇总头里**最后** include |
 
@@ -41,10 +41,17 @@ include guard）；插件源码照旧只写 `#include "plugin_api.h"`，子头�
 宿主的判定：`abi_major` 必须相等；`abi_minor` 大于宿主时照常加载，但只会请求
 宿主自己认识的接口版本（插件必须能在"较老的宿主"上降级运行）。
 
-当前版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 0`：2.0 删除了 `shot.host.plugin_config`
-（配置目录），改为通用列表服务 `shot.host.plugin_lists`：列表数据是 JSON 快照，注册、写值、
-提交全部走 `lists.*` 事件（见 `document/LISTS.md`）。删除已发布的服务属于破坏性变更，所以
-major 涨到 2。**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：新 list id + JSON schema 即可。
+当前版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 1`。
+
+2.1 追加了宿主能力代理 `shot.host.capabilities`（`ShotHostCapabilitiesV1` +
+`ShotHostCapabilityV1`）：插件可以枚举并借用其它插件的能力表与实例指针，截图流水线
+因此从宿主搬到 `plugins/capture_pipeline`，宿主不再内置采集编排（见 §4.2、
+`document/CAPTURE.md`）。仍为纯追加：老插件不认识该服务，安静降级。
+
+2.0 删除了 `shot.host.plugin_config`（配置目录），改为通用列表服务
+`shot.host.plugin_lists`：列表数据是 JSON 快照，注册、写值、提交全部走 `lists.*` 事件
+（见 `document/LISTS.md`）。删除已发布的服务属于破坏性变更，所以 major 涨到 2。
+**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：新 list id + JSON schema 即可。
 
 ## 2. 只追加规则（违反任意一条都是破坏 ABI）
 
@@ -68,6 +75,7 @@ major 涨到 2。**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：�
 | 纯订阅者 / 纯配置项插件（没有具名能力） | 有 metadata 声明即可按 `PluginType::Generic` 加载；订阅在 `create`、退订在 `destroy`（见 `document/SETTINGS.md` §3.3） | 不需要 |
 | 一种新能力 | 新 interface id + 新结构体 + 在 `query_interface` 里回答它 | 不需要 |
 | 给 UI/宿主提供一种新数据（菜单项、配置项、目标列表…） | 新 list id + JSON schema + `lists.add` 事件（见 `document/LISTS.md`），**不新增 ABI 结构体** | 不需要 |
+| 插件想消费另一个插件的能力（流水线 / 组合） | metadata 声明 `consumes` + 运行期通过 `shot.host.capabilities` 借 `{self, table, owner}`；插件之间不直接互调 | 不需要 |
 | 给已有能力加一个可选操作 | 该结构体**末尾**追加一个函数指针字段 | 不需要 |
 | 改已有字段的类型 / 含义 | 出 `...V2` 结构体，旧结构体永久冻结 | 不需要（但 minor 要涨） |
 | 改导出符号本身 | —— | **必须涨** |
@@ -89,8 +97,49 @@ major 涨到 2。**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：�
 | `shot.host.event_bus` | `ShotHostEventBusV1` | 1 | 宿主提供的进程内主题发布/订阅（通配、深拷贝、main 线程分发），见 `document/EVENT_BUS.md` |
 | `shot.host.plugin_lists` | `ShotHostPluginListsV1` | 1 | 宿主提供的通用列表服务：按 list id 返回 JSON 快照（`config_list` / `tray_command_list` …）；注册/写值/提交走 `lists.*` 事件，见 `document/LISTS.md` |
 | `shot.host.plugin_registry` | `ShotHostPluginRegistryV1` | 1 | 宿主提供的插件注册表：已安装插件状态（已加载/禁用/失败）+ 异步启停（热卸载），见 `document/SETTINGS.md` |
+| `shot.host.capabilities` | `ShotHostCapabilitiesV1`（`get` 填 `ShotHostCapabilityV1`） | 1 | 宿主提供的能力代理：按接口 id 枚举「已加载且真实实现了该接口」的提供者，借出 `{self, table, owner}`；供流水线/组合类插件使用，见 §4.2 |
 
-命名约定：全小写，`shot.` 前缀，多词用下划线分隔。第三方扩展用自己的前缀（例如 `acme.sharpen`）。
+### 4.1 命名空间规则
+
+- `shot.*` 是**宿主契约保留命名空间**，只由契约头定义。metadata 里声明 `shot.*`
+  时构建期要求它真实存在（拼错会被 `cmake/ValidatePluginMeta.cmake` 拒绝）；
+  插件不得发明 `shot.xxx`。
+- 第三方能力用 **`<vendor>.<domain>.*`**（如 `acme.recorder.frame_source`）：
+  构建期只校验格式 `^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$`，且不允许占用 `shot.`
+  前缀。这类 id 不进契约头，结构体由提供方与消费方自行约定；broker 一视同仁
+  （只透传 `query_interface` 的结果，不解释表内容）。
+- 命名约定：全小写，点分隔，多词段用下划线分隔（`shot.screen_capture`、`acme.sharpen`）。
+
+### 4.2 能力代理（`shot.host.capabilities`）语义
+
+- `count(iface_id, 1)` 返回"已加载且 `query_interface(iface_id, min_version)` 返回非 NULL"
+  的提供者个数（按宿主加载顺序）；`get(iface_id, 1, index, &out)` 填充
+  `ShotHostCapabilityV1{struct_size, version, self, table, owner}`。
+  成功返回 0；`out->struct_size` 太短返回 1；越界/无提供者/参数非法返回负数。
+- `table` 是提供者的能力表（消费方转型成对应的 `...V1` 结构体）；`self` 是提供者的
+  实例指针（`create()` 的返回值），必须原样作为能力函数的第一个参数。宿主不解释
+  表内容、也不代替调用——判定提供者只看插件自己的 `query_interface`。
+- **有效期**：`table` / `self` 只在提供者加载期间有效；`owner` 只保证到下一次 broker
+  调用前有效，调用方必须立即拷贝。提供者被禁用/卸载后在途指针立刻作废，消费方要能
+  重新 `count`/`get`。
+- 任意线程可调。不做调用方身份校验：同进程插件本就可以做任何事；`consumes` 是
+  声明与展示，不是权限控制。
+
+### 4.3 metadata `role` / `consumes`（schema 1 可选字段）
+
+- `plugins[].role`：可选字符串，已知值 `pipeline_host`（声明"我会代理消费其它插件
+  能力"）；空/缺省合法，格式 `^[a-z][a-z0-9_.-]*$`。
+- `plugins[].consumes`：可选接口 id 数组（id 规则同 §4.1），声明"我的功能依赖这些
+  能力"。宿主用它：
+  1. **加载顺序**：所有 metadata `interfaces` 含该接口的插件排在消费者之前（提供者
+     先加载；多个提供者全部加边）。没有提供者**不阻塞加载**——`consumes` 不是硬依赖。
+  2. **禁用保护**：提供者的接口被某个已加载插件的 `consumes` 命中时，拒绝单独禁用
+     该提供者（复用 `plugin.error.required_by`）。
+  3. **卸载顺序**：`PluginManager::unloadAll()` 按逆加载顺序销毁实例，保证消费者先于
+     提供者析构；UI 的 `host.shutdown` / `deinit` 通知顺序不变。
+  4. **展示**：`plugin_list` 每个条目带 `role`（空串=无）与 `consumes`（数组）。
+- 与 `requires` 的区别：`requires` 是加载期硬依赖（提供者缺失/版本不满足 → 插件
+  加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、禁用保护与展示）。
 
 ## 5. 配置 key 约定
 
@@ -124,6 +173,8 @@ major 涨到 2。**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：�
 | `ShotPluginStatus` | 56 | `id`=8, `state`=40, `reason`=48 |
 | `ShotHostPluginRegistryV1` | 40 | `installed_count`=8, `set_enabled`=32 |
 | `ShotHostPluginListsV1` | 32 | `list_count`=8, `list_id`=16, `list_json`=24 |
+| `ShotHostCapabilityV1` | 32 | `self`=8, `table`=16, `owner`=24 |
+| `ShotHostCapabilitiesV1` | 24 | `count`=8, `get`=16 |
 | `ShotHostConfigV1` | 32 | `get_config`=8, `set_config`=16, `save_config`=24 |
 | `ShotHostBoardEventV1` | 16 | `broadcast_event`=8 |
 | `ShotModule` | 64 | `destroy`=48, `query_interface`=56 |
@@ -141,4 +192,6 @@ major 涨到 2。**从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：�
 - [ ] `plugin_api/abi_layout.h` 的 `static_assert` 与上面的布局表同步更新了？
 - [ ] `abi_minor`（或 major）按规则递增了？
 - [ ] 新增的 id / key 登记进本文档了？
+- [ ] 涉及跨插件借用能力时，metadata 是否声明了 `consumes`，且按 §4.2 的
+      `self` 传递与有效期语义使用？
 - [ ] `document/README_SDK.md` 里的约定与实现一致？

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 1 },
+  "plugins": [
+    {
+      "id": "{{PLUGIN_ID}}",
+      "name": "{{PLUGIN_NAME}}",
+      "version": "{{VERSION}}",
+      "description": "{{PLUGIN_DESCRIPTION}}",
+      "role": "pipeline_host",
+      "consumes": ["{{PLUGIN_ID}}.worker"],
+      "interfaces": [],
+      "requires": ["core>=0.2.0"],
+      "provides": []
+    }
+  ]
+}

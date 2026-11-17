@@ -22,22 +22,25 @@ description: Use when the user wants to add a feature to Plugin-shot (the plugin
 | 加托盘菜单项或"功能热键" | 在插件 `create` 里发 `lists.add`（`tray_command_list` / `hotkey_list`） | `generic` 片段 |
 | 加设置项（自动出现在设置页） | `shot.configurable` | 任意模板 |
 | 把 OpenCV 等运行库带进进程 | `shot.lib_provider` | `lib_provider` |
+| 新增一条流水线（录屏/连拍/批处理/OCR 编排） | `role: "pipeline_host"` + `consumes` + 能力代理 `shot.host.capabilities`（pipeline 叠加包，0.2.0 起） | `pipeline_host` |
 | 自定义窗口/覆盖层/托盘、替换抓屏 | `shot.ui_provider` / `shot.screen_capture` | 无模板，默认劝退 |
 
 **做不了 / 要改宿主源码的**（不要写代码，按话术向用户解释）：
 
 | 需求 | 结论 |
 | --- | --- |
-| 录屏/动图/多帧 | ❌ 契约当前只支持单帧采集 |
+| 录屏/动图/多帧 | ⚠️ 0.2.0 起可以写成一条新的**流水线插件**（`pipeline_host` 模板 + `shot.host.capabilities`，循环调用 `shot.screen_capture` 自取帧），但帧率/编码/交互/性能都要自己实现，不是"一句话"；不要向用户承诺"已支持录屏" |
 | OCR / 人脸识别 / 标注编辑器 | ❌ 需要模型或重型 UI，离线 SDK 不含；属于定制 |
 | 上传到图床/网盘 | ⚠️ 能写但不"一句话"：需要地址/凭据/重试策略，且以用户权限联网 |
-| 改采集/区域/多屏/热键注册逻辑、新增能力/改 ABI | ❌ 必须改宿主源码并重编宿主 |
+| 改采集/区域/多屏/热键注册逻辑、新增能力/改 ABI | ❌ 必须改宿主源码并重编宿主（流水线编排除外：那只是一个插件） |
 
 拿不准先读 [能力决策表](references/capability-decision.md)（含事件 payload 与边界话术）。
 需求含糊（存到哪？要不要界面？）只问**阻塞性**问题，最多 2 个；其余给默认值并在交付说明写清。
 
 成功标准（全部满足才算完成）：编译 exit 0；`--test-plugin` 无 FAIL；DLL 只导出
-`shot_module_entry`；宿主 `--capture` 冒烟 exit 0 且能看到插件效果；交付说明含安装/验证/卸载/限制。
+`shot_module_entry`；宿主冒烟 exit 0 且能看到插件效果（0.2.0 用
+`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`，
+插件齐全时也可用 `--capture` 别名）；交付说明含安装/验证/卸载/限制。
 
 ## 1. 环境检查（不通过就停）
 
@@ -60,7 +63,8 @@ ninja --version            # 或 cmake --build 自动调用的 Ninja
 # Windows: %PLUGIN_SHOT_SDK%          Linux/macOS: $PLUGIN_SHOT_SDK
 # 缓存目录: Windows %USERPROFILE%\.plugin-shot-sdk\<ver>\   Linux ~/.plugin-shot-sdk/<ver>/
 # 资产: plugin-shot-sdk-<ver>-win64.zip (+ .sha256)
-#       plugin-shot-sdk-<ver>-win64-opencv.zip (+ .sha256)  ← 只有用 OpenCV 才要
+#       plugin-shot-sdk-<ver>-win64-opencv.zip (+ .sha256)      ← 只有用 OpenCV 才要
+#       plugin-shot-pipeline-sdk-<ver>-win64.zip (+ .sha256)    ← 只有写流水线插件才要
 # URL:  https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64.zip
 ```
 
@@ -72,6 +76,8 @@ ninja --version            # 或 cmake --build 自动调用的 Ninja
    `include/ third_party/ cmake/ docs/ tools/ README.md manifest.json`。
 4. 需要 OpenCV 时：把 `plugin-shot-sdk-<ver>-win64-opencv.zip` **解压到核心 SDK 根**
    （与 `include/` 同级出现 `opencv/`），`ShotPlugin.cmake` 会自动补头/库路径。
+   需要写**流水线插件**时：把 `plugin-shot-pipeline-sdk-<ver>-win64.zip` 解压到核心 SDK 根
+   （得到 `pipeline/`：说明 + `pipeline_host` 模板），用 `-DTEMPLATE=pipeline_host` 生成工程。
 5. 解压到缓存目录，不要污染用户工程。下载/校验/离线回退的完整阶梯见
    [SDK 获取](references/sdk-acquire.md)。
 
@@ -88,7 +94,8 @@ cmake -DTEMPLATE=generic \
       -P "<SDK>/tools/new_plugin.cmake"
 ```
 
-- `TEMPLATE` ∈ `generic` / `image_processor` / `image_saver` / `lib_provider`；
+- `TEMPLATE` ∈ `generic` / `image_processor` / `image_saver` / `lib_provider` /
+  `pipeline_host`（最后这个来自 pipeline 叠加包）；
   `DEST` 必须不存在或为空（覆盖要 `-DFORCE=ON`）。
 - 占位符 `{{TARGET}} {{PLUGIN_ID}} {{PLUGIN_NAME}} {{PLUGIN_DESCRIPTION}} {{VERSION}} {{OWNER}}`
   由脚手架替换；`PLUGIN_ID` 含 `.` 时目标名自动变成下划线（`acme_timestamp`）。
@@ -99,7 +106,7 @@ cmake -DTEMPLATE=generic \
 
 | 文件 | 改什么 |
 | --- | --- |
-| `metadata.json` | `plugins[]` 顺序 = `create(index)` 顺序；`id/name/version`；`interfaces` 与 `query_interface` 实际回答一致；`requires` 写 `core>=<host_min>`，用 OpenCV 才加 `opencv>=4.12` |
+| `metadata.json` | `plugins[]` 顺序 = `create(index)` 顺序；`id/name/version`；`interfaces` 与 `query_interface` 实际回答一致；`requires` 写 `core>=<host_min>`，用 OpenCV 才加 `opencv>=4.12`；**流水线插件**再写 `role: "pipeline_host"` 与 `consumes: [<消费的接口 id>...]`（影响加载顺序/禁用保护/卸载顺序，见 SDK `docs/PIPELINE.md`） |
 | `src/plugin_entry.cpp` | **唯一导出 `shot_module_entry`**：模块表、能力目录、`create/destroy`；ABI 胶水只放这里 |
 | `src/*.cpp` | 业务实现；图像按 `stride` 逐行写 `width*channels` 字节，不碰结构体字段 |
 | `src/lang_tables.cpp` | 每语言一张单行 JSON（`@meta` 必填）；至少 `plugin.name` / `plugin.description` / `config.<key>.label` / `.tooltip` |
@@ -162,7 +169,7 @@ cmake --build build -j
 | LNK2019 `shot_module_entry` | 导出宏/`extern "C"` 丢失、定义了 `SCREENSHOT_HOST_EXPORTS` | 照模板恢复 |
 | metadata 校验失败 | id 重复、`interfaces` 拼错、abi 不匹配、`requires` 语法 | 按报错改 metadata，不改契约 |
 | 宿主没加载 | ABI major 不符、无 metadata、依赖缺失、架构不对 | 看 `host.log` 里 `plugin.error.*` / 失败原因行 |
-| 加载了但没效果 | 主题拼错、订阅晚于发布、返回非 0、路径不可写 | 加 `shot::Logger` 日志；用 `--capture` 单次复现 |
+| 加载了但没效果 | 主题拼错、订阅晚于发布、返回非 0、路径不可写 | 加 `shot::Logger` 日志；用 `--publish capture.request --expect capture.done --fail capture.failed`（或 `--capture` 别名）单次复现 |
 | 宿主崩溃 | 像素越界、异常跨边界、UI 窗口类未注销 | 立即移除该 DLL；按排错章节修 |
 
 ## 8. 安装到真实宿主（可选，先征得同意）
@@ -170,7 +177,9 @@ cmake --build build -j
 1. 备份目标 `plugins/`（只新增；必须覆盖同名 DLL 时先备份原文件）。
 2. 复制 DLL 到**宿主 exe 所在目录的 `plugins/`**（不是 `bin/`；不要带任何 `opencv_*.dll`
    等基础依赖 DLL）。
-3. 从宿主目录启动并冒烟：`Plugin-shot.exe --capture` → exit 0，日志有 `Capture saved:`。
+3. 从宿主目录启动并冒烟：`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+   → exit 0，stdout 打印 `capture.done` JSON（`path`/`width`/`height`），日志有
+   `[capture.pipeline] 已保存`（插件齐全时 `--capture` 别名等价）。
 4. 验收：`%LOCALAPPDATA%\plugin-shot\logs\host.log` 出现插件 id 与效果；`--settings` 能看到
    插件与配置项；新插件默认启用（只有 `plugins.disabled` 里的才禁用）。
 5. 卸载：关闭宿主 → 删除该 DLL → 重启（必要时清理 `config.json` 里该插件的配置项）。
@@ -198,6 +207,9 @@ cmake --build build -j
 - [Authoring 速查](references/authoring.md) — 骨架/metadata/config/i18n/lists/线程
 - [构建与自检](references/build-and-test.md) — 命令、错误分类、`--test-plugin` 输出
 - [交付](references/deliver.md) — 安装/验证/卸载、交付模板、风险提示
+- **流水线插件（0.2.0+）**：SDK 叠加包 `plugin-shot-pipeline-sdk-<ver>-win64.zip` 的
+  `pipeline/README.md` 与模板 `pipeline/templates/pipeline_host/`；宿主侧完整说明见 SDK
+  `docs/PIPELINE.md`（能力代理 `shot.host.capabilities`、`role`/`consumes`、录屏伪代码、常见错误）。
 
 技能来源与安装：本文件随 Plugin-shot 仓库与离线 SDK 分发（仓库 `skills/plugin-shot-dev/`，SDK
 `skill/plugin-shot-dev/`）。推荐安装方式是装仓库里的 DSH 插件 bundle **`dsh-plugin-shot-dev/`**

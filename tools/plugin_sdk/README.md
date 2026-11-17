@@ -2,8 +2,9 @@
 
 > 这份文件给**维护者**看：`tools/plugin_sdk/` 是离线插件 SDK 的"内容源"，会被
 > `cmake/export_sdk.cmake` 原样导出到 `<SDK>/templates/`、`<SDK>/demos/` 与
-> `<SDK>/tools/new_plugin.cmake`。插件作者看的是导出后的 `<SDK>/README.md` 与
-> `<SDK>/docs/AUTHORING.md`，**不是**本文件。
+> `<SDK>/tools/new_plugin.cmake`；其中 `pipeline/` 单独导出成 **Pipeline SDK 叠加包**
+> （`<SDK>/pipeline/`，再打成 `plugin-shot-pipeline-sdk-<版本>-win64.zip`）。
+> 插件作者看的是导出后的 `<SDK>/README.md` 与 `<SDK>/docs/AUTHORING.md`，**不是**本文件。
 
 ## 1. 目录
 
@@ -14,6 +15,10 @@ tools/plugin_sdk/
 │   ├── image_processor/    #   shot.image_processor + configurable（反色示例）
 │   ├── image_saver/        #   shot.image_saver + configurable（PNG/JPEG/BMP，用内置 stb）
 │   └── lib_provider/       #   shot.lib_provider（带库插件的最小骨架）
+├── pipeline/               # Pipeline SDK 叠加包（流水线插件专用，单独打 zip）
+│   ├── README.md           #   叠加包说明：broker / role / consumes / 与核心 SDK 的关系
+│   └── templates/
+│       └── pipeline_host/  #   最小流水线插件模板（事件订阅 + broker 取表 + worker 线程）
 ├── demos/                  # 一句话需求 demo：完整、可直接编译、不依赖 OpenCV
 │   ├── watermark/          #   "每次截图后，在图片右下角加上拍摄时间水印。"
 │   └── archive/            #   "截图保存后自动按日期归档到「年-月-日」文件夹。"
@@ -21,14 +26,15 @@ tools/plugin_sdk/
 └── new_plugin.cmake        # 脚手架：拷模板 + 替换占位符（SDK 线维护）
 ```
 
-模板与 demo 的区别：
+三类内容的区别：
 
-| | 模板（templates/） | demo（demos/） |
-| --- | --- | --- |
-| 定位 | 骨架：作者要改名字/配置/文案 | 成品：一个真实的一句话说需求 |
-| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 |
-| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） |
-| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` |
+| | 模板（templates/） | demo（demos/） | 流水线模板（pipeline/templates/） |
+| --- | --- | --- | --- |
+| 定位 | 骨架：作者要改名字/配置/文案 | 成品：一个真实的一句话说需求 | 骨架：一条"宿主不知道"的流水线 |
+| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 | 有（同一套占位符） |
+| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） | 由 `new_plugin.cmake` 生成 |
+| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` | ✅ 单独 zip 的 `<SDK>/pipeline/templates/` |
+| metadata 特点 | 具名能力 + `requires` | 同左 | `role: pipeline_host` + `consumes`、`interfaces: []` |
 
 ## 2. 占位符
 
@@ -71,6 +77,8 @@ cmake --build D:\work\acme_foo\build
 ```
 
 可用模板：`generic` / `image_processor` / `image_saver` / `lib_provider`。
+流水线插件用 Pipeline 叠加包里的 `pipeline_host` 模板（不在核心 SDK 的 `templates/`，
+脚手架要加 `-DTEMPLATES_DIR=<SDK>/pipeline/templates`，见 `pipeline/README.md`）。
 
 产物（`shot_add_plugin()` 的默认布局）：
 
@@ -160,6 +168,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 | "换个保存格式 / 目录 / 文件名规则" | `templates/image_saver/` | `shot.image_saver` + `shot.configurable` |
 | "只订阅事件、加配置项、给托盘加命令" | `templates/generic/` | `shot.configurable` + `capture.done` + `tray_command_list` |
 | "我这个插件只是把某个库带进进程" | `templates/lib_provider/` | `shot.lib_provider` + metadata `provides` |
+| "新增一条流水线（录屏/连拍/OCR…），宿主零改动" | `pipeline/templates/pipeline_host/` | `shot.host.capabilities` broker + `role: pipeline_host` + `consumes` + 事件总线 + worker 线程 |
 
 更多示例（屏幕采集、UI 提供者、OpenCV 叠加包）见 SDK `docs/AUTHORING.md`。
 
@@ -180,6 +189,19 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 产物都在 `<build>/bin/plugins/*.dll`，metadata 已贴尾（构建日志里的
 `AppendPluginMeta: 已贴元数据`）。
 
+2026-11-17 追加 **Pipeline SDK 叠加包**验证（最终资产是
+`dist/plugin-shot-pipeline-sdk-0.2.0-win64.zip`）：
+
+- 解压核心包 `plugin-shot-sdk-0.2.0-win64.zip` + 把 pipeline zip 里的 `pipeline/`
+  放进 SDK 根，用 `new_plugin.cmake -DTEMPLATE=pipeline_host
+  -DTEMPLATES_DIR=<SDK>/pipeline/templates` 生成 `acme_pipeline`；
+- MSVC 19.51 + CMake 4.4.0-rc1 + Ninja Release 构建 **exit 0**（`BUILD_OK`）；
+- `ValidatePluginMeta` 通过（abi 2.1 / 1 个插件），metadata（`role: pipeline_host`、
+  `consumes`、`requires: core>=0.2.0`）已贴到 DLL 尾部；产物
+  `build/bin/plugins/acme_pipeline.dll` 127949 字节。
+- 该次验证只覆盖离线编译（宿主二进制由 Lead 在集成阶段构建），`--test-plugin` 由
+  Lead 在 0.2.0 宿主集成后统一跑。
+
 ## 9. 已知限制
 
 - **模板/ demo 只覆盖"核心包"能编译的东西**：`shot.screen_capture`、`shot.ui_provider`
@@ -198,5 +220,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 - [ ] 改了模板/ demo 的 CMakeLists 路径约定后，同步改本文件 §3 与各 README 的构建命令
 - [ ] 改了占位符集合后，同步改 `new_plugin.cmake` 与本文件 §2
 - [ ] 新增模板/ demo 后，同步改本文件 §1、§7 与 `cmake/export_sdk.cmake` 的导出门禁
-- [ ] 每次改完至少用 SDK zip 跑一次 §8 的六工程编译 + 两个 demo 自检
+- [ ] 改了 `pipeline/` 后，同步改 `document/README_SDK.md` §6.5、`document/SDK_DOCS.md`
+      映射表与 `cmake/package_sdk.cmake` 的 Pipeline 门禁，并重跑 `package_sdk` 验证第三个 zip
+- [ ] 每次改完至少用 SDK zip 跑一次 §8 的六工程编译 + 两个 demo 自检 + pipeline 模板离线编译
 - [ ] 未完成项写成代码里的 `// TODO:`，不要写在本文件

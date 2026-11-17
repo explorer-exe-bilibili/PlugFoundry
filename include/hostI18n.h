@@ -21,7 +21,7 @@
 //      都匹配不到时回退 en-US；
 //    · 宿主自己的文案表：托盘命令 label、配置项 label/tooltip、ENUM 候选的原生
 //      显示名，以及宿主产生、被消费方原样展示的动态文案（注册表 reason、
-//      capture.failed.reason 等）；
+//      插件失败原因等）；
 //    · 语言表选择：给定"标签 -> 文本"的映射，按 完全匹配 -> 该语言的 fallback
 //      -> 主语言族 -> 默认 en-US -> en 语言族 -> 第一条非空文本 的顺序挑一条；
 //      回退链只有 selectText / pickFromTexts 这一份实现，插件侧
@@ -89,7 +89,7 @@ public:
      * 不需要改宿主代码。顺序只在"回退链上所有语言都没有"时作为第一条兜底。
      */
     struct CoreText {
-        const char* id;                 /**< 文本 id，如 "capture.request" / "config.language.label" */
+        const char* id;                 /**< 文本 id，如 "settings.open" / "config.language.label" */
         std::vector<LanguageText> texts;/**< 语言标签 -> 文本（至少一项） */
     };
 

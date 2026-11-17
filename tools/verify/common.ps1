@@ -119,20 +119,89 @@ function Stop-Host {
     Start-Sleep -Milliseconds 700
 }
 
-function Start-Host([string[]]$Arguments = @(), [int]$WarmupSeconds = 5) {
+# 把参数数组拼成 Windows 命令行字符串（只用于 ProcessStartInfo.Arguments）。
+# 规则与 CRT 解析一致：含空格/制表符/引号时整体加引号；引号前的反斜杠成对加倍；
+# 结尾反斜杠也要加倍（否则会把结束引号转义掉）。本仓库脚本的参数都是简单开关/主题，
+# 这里保守处理路径参数里的空格与反斜杠。
+function Convert-HostArgumentsToString([string[]]$Arguments) {
+    $parts = New-Object System.Collections.ArrayList
+    foreach ($raw in @($Arguments)) {
+        $text = [string]$raw
+        if ($text.Length -eq 0) {
+            [void]$parts.Add('""')
+            continue
+        }
+        if ($text -match '[\s"]') {
+            $escaped = $text -replace '(\\*)"', '$1$1\"'
+            $escaped = $escaped -replace '(\\+)$', '$1$1'
+            [void]$parts.Add('"' + $escaped + '"')
+        } else {
+            [void]$parts.Add($text)
+        }
+    }
+    return ($parts -join ' ')
+}
+
+# 启动宿主。返回真实的 System.Diagnostics.Process：
+#   · 调用方仍可用 $process.WaitForExit(<ms>) / $process.ExitCode / $process.HasExited；
+#   · 不用 Start-Process -PassThru —— PowerShell 5.1 在重定向输出时返回的包装对象
+#     会丢 ExitCode（实测为空），脚本据此断言会误判。
+# -StandardOutputPath：重定向 stdout 到内存（异步读，防管道满死锁），宿主退出后调用
+#   Complete-HostStandardOutput 落盘；--publish 的机器可读输出就是 stdout 那一行 JSON。
+function Start-Host([string[]]$Arguments = @(), [int]$WarmupSeconds = 5, [string]$StandardOutputPath = "") {
     if (-not (Test-Path $script:HostExe)) {
         throw "找不到宿主：$script:HostExe（先跑 tools/verify/build.sh）"
     }
-    # Start-Process 不接受"空数组"作为 -ArgumentList：无参数时不要传这个键。
-    $startArgs = @{
-        FilePath = $script:HostExe
-        WorkingDirectory = (Split-Path $script:HostExe)
-        PassThru = $true
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $script:HostExe
+    $startInfo.WorkingDirectory = (Split-Path $script:HostExe)
+    $startInfo.UseShellExecute = $false
+    # 重定向模式（机器可读）不弹控制台；普通模式保持旧行为（Debug 构建的控制台窗口），
+    # 避免影响依赖窗口/焦点的 e2e 脚本。
+    $startInfo.CreateNoWindow = ($StandardOutputPath -ne "")
+    if ($Arguments -and @($Arguments).Count -gt 0) {
+        $startInfo.Arguments = Convert-HostArgumentsToString $Arguments
     }
-    if ($Arguments -and @($Arguments).Count -gt 0) { $startArgs["ArgumentList"] = $Arguments }
-    $process = Start-Process @startArgs
+    if ($StandardOutputPath) {
+        Remove-Item $StandardOutputPath -Force -ErrorAction SilentlyContinue
+        $startInfo.RedirectStandardOutput = $true
+    }
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    if (-not $process.Start()) {
+        throw "启动宿主失败：$script:HostExe"
+    }
+    if ($StandardOutputPath) {
+        # 必须在 WaitForExit 之前开始异步读：等进程退出后再 ReadToEnd，输出超过管道
+        # 缓冲（默认 4K/64K）时双方会互等。
+        $readTask = $process.StandardOutput.ReadToEndAsync()
+        Add-Member -InputObject $process -NotePropertyName DshStdoutTask -NotePropertyValue $readTask -Force
+        Add-Member -InputObject $process -NotePropertyName DshStdoutPath -NotePropertyValue $StandardOutputPath -Force
+    }
     Start-Sleep -Seconds $WarmupSeconds
     return $process
+}
+
+# 等待 Start-Host 的异步 stdout 读取完成并写入 -StandardOutputPath 指定的文件。
+# 调用时机：确认宿主已退出（WaitForExit 返回 true）之后；未退出就杀进程的路径也可以调用，
+# 这里最多等 5 秒，读不到就留空文件，由脚本的断言给出可读失败信息。
+function Complete-HostStandardOutput($Process) {
+    if ($null -eq $Process) { return }
+    $taskProperty = $Process.PSObject.Properties['DshStdoutTask']
+    $pathProperty = $Process.PSObject.Properties['DshStdoutPath']
+    if ($null -eq $taskProperty -or $null -eq $pathProperty) { return }
+    $task = $taskProperty.Value
+    $path = [string]$pathProperty.Value
+    $text = ""
+    try {
+        if ($task.Wait(5000) -and $task.Status -eq [System.Threading.Tasks.TaskStatus]::RanToCompletion) {
+            $text = [string]$task.Result
+        }
+    } catch {
+        $text = ""
+    }
+    $encoding = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($path, $text, $encoding)
 }
 
 # 按窗口类名/标题找顶层窗口（GLFW 在 Win32 上的类名固定是 GLFW30）。

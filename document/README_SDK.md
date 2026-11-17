@@ -12,17 +12,18 @@
 ## 0. 30 秒上手
 
 ```bat
-:: 1) 解压核心包（例：C:\sdk\plugin-shot-sdk-0.1.0-win64\）
+:: 1) 解压核心包（例：C:\sdk\plugin-shot-sdk-0.2.0-win64\）
 :: 2) 需要 OpenCV 的插件才叠加：把 opencv 包里的 opencv\ 整个放进核心 SDK 根
+::    写"流水线插件"再叠加 Pipeline SDK：把 pipeline 包里的 pipeline\ 放进核心 SDK 根
 :: 3) 从模板生成一个插件工程
 "D:\src\cmake\bin\cmake.exe" -DTEMPLATE=generic ^
     -DDEST=%USERPROFILE%\src\acme_foo ^
     -DPLUGIN_ID=acme.foo -DPLUGIN_NAME="ACME Foo" ^
-    -P C:\sdk\plugin-shot-sdk-0.1.0-win64\tools\new_plugin.cmake
+    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
 
 :: 4) 构建（Release；Debug 换 -DCMAKE_BUILD_TYPE=Debug）
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.1.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
 
 :: 5) 产物：acme_foo\build\bin\plugins\acme_foo.dll
@@ -32,46 +33,51 @@
 
 ---
 
-## 1. 两个发布包：核心包 + 可选 OpenCV 叠加包
+## 1. 三个发布包：核心包 + 可选 OpenCV / Pipeline 叠加包
 
-SDK 从 v2 起拆成两个可独立下载的 zip（同一版本、同一次发布）：
+SDK 拆成三个可独立下载的 zip（同一版本、同一次发布）：
 
 | 包 | 文件 | 内容 | 什么时候需要 |
 | --- | --- | --- | --- |
 | **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 0.8 MB） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
 | **OpenCV 叠加包** | `plugin-shot-sdk-<版本>-<平台>-opencv.zip`（约 13 MB） | `opencv/` 目录：OpenCV 4.12 头 + 白名单导入库（Release/Debug）+ 运行时 DLL（Release/Debug） | 插件源码里 `#include <opencv2/...>` 或链接 `opencv_*` 时 |
+| **Pipeline SDK 叠加包** | `plugin-shot-pipeline-sdk-<版本>-<平台>.zip`（约 30 KB） | `pipeline/` 目录：pipeline_host 模板 + 流水线 SDK 说明 | 要写**流水线插件**（`role: "pipeline_host"`，通过 broker 编排其它插件）时 |
 
-拆包的原因：大多数插件根本不需要 OpenCV，不应该被迫下载全部 56 MB 的 OpenCV 头/库/DLL。
-核心包只保证"契约 + 构建 + 模板"可用；OpenCV 是**可选叠加**，不叠加时 `ShotPlugin.cmake`
-连 `opencv/` 都不会看。
+拆包的原因：大多数插件根本不需要 OpenCV，也不写流水线，不应该被迫下载全部 56 MB 的
+OpenCV 头/库/DLL、或带着自己用不到的模板。核心包只保证"契约 + 构建 + 模板"可用；
+OpenCV 与 Pipeline SDK 都是**可选叠加**，不叠加时 `ShotPlugin.cmake` 连 `opencv/`、
+`pipeline/` 都不会看。
 
-本 SDK 版本：**sdk_version = 0.1.0**，契约 **ABI 2.0**（`major=2` / `minor=0`），
-宿主最低版本 **0.1.0**。这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
+本 SDK 版本：**sdk_version = 0.2.0**，契约 **ABI 2.1**（`major=2` / `minor=1`，
+比 2.0 追加了 `shot.host.capabilities` 能力代理），宿主最低版本 **0.2.0**。
+这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
 
 ---
 
 ## 2. 下载与校验
 
-发布资产共 4 个文件（每个 zip 配一个 `.zip.sha256`）：
+发布资产共 6 个文件（每个 zip 配一个 `.zip.sha256`）：
 
 ```text
-plugin-shot-sdk-0.1.0-win64.zip
-plugin-shot-sdk-0.1.0-win64.zip.sha256
-plugin-shot-sdk-0.1.0-win64-opencv.zip
-plugin-shot-sdk-0.1.0-win64-opencv.zip.sha256
+plugin-shot-sdk-0.2.0-win64.zip
+plugin-shot-sdk-0.2.0-win64.zip.sha256
+plugin-shot-sdk-0.2.0-win64-opencv.zip
+plugin-shot-sdk-0.2.0-win64-opencv.zip.sha256
+plugin-shot-pipeline-sdk-0.2.0-win64.zip
+plugin-shot-pipeline-sdk-0.2.0-win64.zip.sha256
 ```
 
 `.zip.sha256` 是标准 `sha256sum` 格式（`<64 位 hex><两个空格><文件名>`），任选一种校验：
 
 ```bat
 :: Windows PowerShell
-Get-FileHash .\plugin-shot-sdk-0.1.0-win64.zip -Algorithm SHA256
+Get-FileHash .\plugin-shot-sdk-0.2.0-win64.zip -Algorithm SHA256
 
 :: Windows cmd（老机器 / 无 PowerShell 7）
-certutil -hashfile plugin-shot-sdk-0.1.0-win64.zip SHA256
+certutil -hashfile plugin-shot-sdk-0.2.0-win64.zip SHA256
 
 :: Git Bash / Linux / macOS
-sha256sum -c plugin-shot-sdk-0.1.0-win64.zip.sha256
+sha256sum -c plugin-shot-sdk-0.2.0-win64.zip.sha256
 ```
 
 拿输出和 `.zip.sha256` 里的第一列比较，一致才解压。
@@ -82,40 +88,47 @@ sha256sum -c plugin-shot-sdk-0.1.0-win64.zip.sha256
 
 ---
 
-## 3. 解压与可选 OpenCV 叠加
+## 3. 解压与可选叠加
 
-两个包都是**单根目录** zip（解压不会把文件撒到当前目录）：
+三个包都是**单根目录** zip（解压不会把文件撒到当前目录）：
 
 ```text
-plugin-shot-sdk-0.1.0-win64\              ← 核心包解压后 = SDK 根目录
-plugin-shot-sdk-0.1.0-win64-opencv\       ← OpenCV 叠加包解压后
+plugin-shot-sdk-0.2.0-win64\              ← 核心包解压后 = SDK 根目录
+plugin-shot-sdk-0.2.0-win64-opencv\       ← OpenCV 叠加包解压后
     opencv\                               ← 只有这一个目录，把它整个移进 SDK 根
     README-OPENCV.txt
+plugin-shot-pipeline-sdk-0.2.0-win64\     ← Pipeline SDK 叠加包解压后
+    pipeline\                             ← 只有这一个目录，把它整个移进 SDK 根
+    README-PIPELINE.txt
 ```
 
 叠加完成后的结构（与核心包自己的目录同级）：
 
 ```text
-plugin-shot-sdk-0.1.0-win64\
-├── manifest.json
+plugin-shot-sdk-0.2.0-win64\
+├── manifest.json                         # "opencv_overlay" / "pipeline_sdk" 标记
 ├── ...
-└── opencv\                               ← 叠加后才有
+├── pipeline\                             ← 叠加 Pipeline SDK 后才有（写流水线插件用）
+│   ├── README.md
+│   └── templates\pipeline_host\
+└── opencv\                               ← 叠加 OpenCV 后才有
     ├── manifest.json
     ├── include\opencv4\...
     ├── lib\*.lib          lib\debug\*.lib
     └── bin\*.dll          bin\debug\*.dll
 ```
 
-`ShotPlugin.cmake` 的 SDK 模式按 **`<SDK>/opencv/manifest.json` 是否存在**判断要不要补
-OpenCV 头/库路径：没叠加的 SDK 构建 OpenCV 插件会直接报 `C1083: opencv2/core.hpp`——
-那说明你确实需要叠加包，不是 SDK 坏了（见 §15 故障排查）。
+两个叠加包互不依赖、可同时叠加。`ShotPlugin.cmake` 的 SDK 模式按
+**`<SDK>/opencv/manifest.json` 是否存在**判断要不要补 OpenCV 头/库路径：没叠加的 SDK
+构建 OpenCV 插件会直接报 `C1083: opencv2/core.hpp`——那说明你确实需要叠加包，不是
+SDK 坏了（见 §15 故障排查）。`pipeline/` 不参与编译路径，只有脚手架/文档会用到它。
 
 ---
 
 ## 4. SDK 目录树（核心包）
 
 ```text
-plugin-shot-sdk-0.1.0-win64/
+plugin-shot-sdk-0.2.0-win64/
 ├── manifest.json                 # 机器可读清单：版本 / ABI / 契约哈希 / 文件哈希（§10）
 ├── README.md                     # 本文档
 ├── LICENSE                       # 宿主许可证（Apache License 2.0 全文）
@@ -142,7 +155,7 @@ plugin-shot-sdk-0.1.0-win64/
 ├── docs/                         # 插件作者文档（§9）
 │   ├── README_SDK.md             #   本文档副本
 │   ├── AUTHORING.md              #   SDK 专用入门手册（建议先读）
-│   ├── METADATA.md  LISTS.md  EVENT_BUS.md  CAPTURE.md
+│   ├── METADATA.md  LISTS.md  EVENT_BUS.md  CAPTURE.md  PIPELINE.md
 │   ├── ABI_POLICY.md  I18N.md  SETTINGS.md  PLATFORMS.md
 ├── templates/                    # 可直接编译的工程模板（§6.4）
 │   ├── generic/  image_processor/  image_saver/  lib_provider/
@@ -151,7 +164,8 @@ plugin-shot-sdk-0.1.0-win64/
 └── tools/
     └── new_plugin.cmake          # 脚手架：模板 + 占位符替换（§6.1）
 
-叠加 OpenCV 后另有一个目录：opencv/（include/lib/bin/manifest.json，见 §3）。
+叠加 OpenCV 后另有一个目录：opencv/（include/lib/bin/manifest.json，见 §3）；
+叠加 Pipeline SDK 后另有：pipeline/（流水线模板与说明，见 §6.5）。
 ```
 
 ---
@@ -201,6 +215,7 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
 | `PLUGIN_DESCRIPTION` | — | 空 | 描述 |
 | `VERSION` | — | `1.0.0` | 插件版本 |
 | `OWNER` | — | 空 | 作者 / 组织 |
+| `TEMPLATES_DIR` | — | 自动探测 | 模板根目录。核心模板不用传（`<SDK>/templates` 会被自动找到）；用 Pipeline 叠加包里的模板时传 `<SDK>/pipeline/templates`（§6.5） |
 | `FORCE` | — | `OFF` | `ON` = 允许写入非空 `DEST` |
 
 脚手架把模板里的占位符 `{{TARGET}}` `{{PLUGIN_ID}}` `{{PLUGIN_NAME}}`
@@ -212,12 +227,12 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
 ```bat
 :: Release
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.1.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
 
 :: Debug（换构建目录，别和 Release 混）
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build-debug ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.1.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build-debug
 ```
 
@@ -262,6 +277,80 @@ SDK 还附带两个**完整示例**（`demos/`，不是模板、没有占位符�
     -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK 根>
 "D:\src\cmake\bin\cmake.exe" --build %TEMP%\wm-build
 ```
+
+### 6.5 Pipeline SDK 叠加包（写流水线插件）
+
+宿主 0.2.0 起把截图流水线从宿主搬成了插件：宿主只保留**通用能力代理（broker，
+`shot.host.capabilities`）**，"订阅事件 → 抓屏 → 处理 → 保存 → 发结果事件"这套编排
+是插件自己的实现。要新增一条流水线（录屏 / 连拍 / OCR / 上传），**不需要改宿主**，
+只需要一个 `role: "pipeline_host"` 的插件 + 它消费的子插件。Pipeline SDK 叠加包就是
+写这类插件的起点：
+
+```text
+plugin-shot-pipeline-sdk-0.2.0-win64\     ← 解压（单根目录）
+    pipeline\                             ← 整个放进核心 SDK 根
+    README-PIPELINE.txt
+```
+
+叠加后 `<SDK>/pipeline/` 里是 `README.md` + `templates/pipeline_host/`（最小流水线插件
+模板：事件订阅 / broker 取表 / worker 线程 + 有界队列 / 结果事件 / destroy 收尾）。
+模板**不在**核心包的 `templates/` 里，所以脚手架要显式给 `-DTEMPLATES_DIR`：
+
+```bat
+:: 1) 从 Pipeline 模板生成工程（注意 TEMPLATES_DIR 指向叠加包）
+"D:\src\cmake\bin\cmake.exe" ^
+    -DTEMPLATE=pipeline_host ^
+    -DTEMPLATES_DIR=C:\sdk\plugin-shot-sdk-0.2.0-win64\pipeline\templates ^
+    -DDEST=%USERPROFILE%\src\acme_pipeline ^
+    -DPLUGIN_ID=acme.pipeline -DPLUGIN_NAME="ACME 流水线" ^
+    -DPLUGIN_DESCRIPTION="演示一条事件驱动的流水线插件" ^
+    -DVERSION=1.0.0 -DOWNER=ACME ^
+    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
+
+:: 2) 构建（与普通插件完全相同；不需要 OpenCV/vcpkg）
+"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
+    -B %USERPROFILE%\src\acme_pipeline\build ^
+    -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+    -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
+
+:: 3) 装进宿主：build\bin\plugins\acme_pipeline.dll -> 宿主 plugins\ 目录
+
+:: 4) 用宿主通用 CLI 触发（宿主 0.2.0+；主题见模板 README）
+Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
+               --data "{\"request_id\":\"r1\",\"value\":3}" ^
+               --expect acme.pipeline.pipeline.done --timeout-ms 10000
+```
+
+写一条新产品级流水线的步骤（模板 `templates/pipeline_host/README.md` §5 有逐项清单）：
+
+1. **声明身份**：`metadata.json` 写 `role: "pipeline_host"`、`interfaces: []`、
+   `consumes: [<你消费的接口 id>...]`、`requires: ["core>=0.2.0"]`；`abi.minor` 至少
+   `1`（`shot.host.capabilities` 是 2.1 新增）。
+2. **定事件契约**：请求/结果/失败三个主题用你自己的插件命名空间（如
+   `acme.pipeline.request/.done/.failed`；`--publish`/`--expect` 直接可用）。
+3. **定义子插件接口**（可选）：跨插件能力用非 `shot.*` 前缀的接口 id（如
+   `acme.recorder.frame_source`），接口头由流水线插件与子插件**共享**；子插件在
+   metadata `interfaces` 声明它，流水线插件在 `consumes` 声明同一个 id —— 宿主会
+   保证子插件先加载、并禁止单独禁用提供者。
+4. **借能力**：运行期 `count` + `get` 枚举提供者，用 `ShotHostCapabilityV1` 里的
+   `table` 转型成接口结构体、`self` 原样作为能力函数第一个参数；**不要缓存**表
+   （子插件可能被热禁用/启用）。
+5. **线程模型**：事件回调只做"拷贝 + 入队"，重活在自己的 worker 线程 + 有界队列；
+   队列满就丢弃并 WARN，绝不阻塞宿主分发线程。
+6. **收尾**：`destroy` 里先退订事件总线、再停线程并 join；顺序错了会踩悬空回调。
+
+与其它两个包的关系：
+
+| 问题 | 答案 |
+| --- | --- |
+| 不叠加 Pipeline SDK 能写普通插件吗？ | 能。核心包完整可用；`pipeline/` 只是流水线模板与文档，不参与编译路径 |
+| 写流水线必须叠加 OpenCV 吗？ | 不必。抓屏/落盘都借子插件（`shot.screen_capture` / `shot.image_saver`）；流水线插件自身只用契约头 + 标准库 + 内置 nlohmann-json |
+| 三个包版本必须一致吗？ | 必须。同一版本发布；`pipeline/` 依赖核心包的 ABI 2.1 契约头与 `tools/new_plugin.cmake` |
+| 老宿主（0.1.x / ABI 2.0）能用吗？ | 不能加载流水线插件（`requires: core>=0.2.0` 会在加载前被预筛），这是预期行为 |
+
+更完整的 broker / `role` / `consumes` / 第三方接口命名空间说明见 `docs/PIPELINE.md`
+与 `<SDK>/pipeline/README.md`。
 
 ---
 
@@ -344,6 +433,7 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | `docs/LISTS.md` | 给宿主/设置页/托盘提供数据：list id + JSON schema + `lists.*` 事件（"数据形状不进 ABI"铁律） |
 | `docs/EVENT_BUS.md` | 事件主题、线程模型（订阅回调只在宿主 main 线程执行） |
 | `docs/CAPTURE.md` | 采集/处理/保存流水线与线程语义；三类能力插件必读 |
+| `docs/PIPELINE.md` | 流水线插件化：`shot.host.capabilities` broker、`role`/`consumes`、第三方接口、"零宿主改动加一条流水线" |
 | `docs/I18N.md` | 多语言：语言表、`i18n_list`、`shot::I18n` |
 | `docs/SETTINGS.md` | `shot.configurable` 在设置页的渲染与应用语义 |
 | `docs/PLATFORMS.md` | 宿主支持矩阵（写平台守卫前先看） |
@@ -357,13 +447,14 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | 字段 | 例 | 含义 |
 | --- | --- | --- |
 | `schema` | `1` | 清单格式版本 |
-| `kind` | `"core"` | `core` = 核心包；`opencv` = 叠加包自己的清单 |
-| `sdk_version` | `"0.1.0"` | SDK 包版本（与宿主版本同步） |
-| `host_min_version` | `"0.1.0"` | 首次携带该 ABI 的宿主版本，插件 README 可据此写要求 |
-| `abi.major` / `abi.minor` | `2` / `0` | 契约头里的 `SHOT_ABI_MAJOR` / `SHOT_ABI_MINOR` |
+| `kind` | `"core"` | `core` = 核心包；`opencv` = OpenCV 叠加包自己的清单（Pipeline 叠加包不含自己的清单，由核心 manifest 的 `pipeline_sdk` 标记） |
+| `sdk_version` | `"0.2.0"` | SDK 包版本（与宿主版本同步） |
+| `host_min_version` | `"0.2.0"` | 首次携带该 ABI 的宿主版本，插件 README 可据此写要求 |
+| `abi.major` / `abi.minor` | `2` / `1` | 契约头里的 `SHOT_ABI_MAJOR` / `SHOT_ABI_MINOR` |
 | `contract_sha256` | 64 位 hex | 契约头整份文本（汇总头 + 全部子头）的 SHA256 |
 | `platform` / `arch` | `win64` / `x64` | 目标平台 |
 | `opencv_overlay` | `true`/`false` | 导出时是否带了 OpenCV 叠加包 |
+| `pipeline_sdk` | `true`/`false` | 导出时是否带了 Pipeline SDK 叠加包（对应第三个 zip） |
 | `generated_at` | `2026-11-14T15:23:56Z` | 导出时间（UTC） |
 | `files[]` | `[{path, sha256}, …]` | 关键文件（include / cmake / third_party / docs / templates / tools …）的相对路径与哈希 |
 
@@ -507,7 +598,7 @@ if errorlevel 1 exit /b 1
 ## 17. 反馈与版本
 
 - 版本 / ABI / 契约哈希以 `<SDK>/manifest.json` 为准；插件 README 建议写上
-  "本插件用 SDK x.y.z（ABI 2.0）构建，需要宿主 ≥ 0.1.0"。
+  "本插件用 SDK x.y.z（ABI 2.1）构建，需要宿主 ≥ 0.2.0"。
 - SDK 内容由宿主的 `cmake/export_sdk.cmake` 生成，**不要手改** SDK 里的
   `include/`、`cmake/`、`manifest.json`（改了就和新包对不上；需要什么能力请提给宿主）。
 - 模板与文档的更新随宿主发布；升级时整体替换 SDK 目录，再重新编译插件。

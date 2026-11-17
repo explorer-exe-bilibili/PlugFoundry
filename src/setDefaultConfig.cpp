@@ -79,8 +79,9 @@ void core::Config::setDefaultConfig() {
     const int schema = hasSchema ? get(kConfigKeySchema).toInt() : 0;
     if (!hasSchema || schema < kConfigSchema) {
         migrateLongCaptureDisabled(*this);
-        // --capture 一次性模式不会走到 HostRuntime::tick()（配置统一落盘点），迁移必须
-        // 当场落盘；否则每次启动 schema 都缺失，迁移反复执行，用户还是看不到禁用生效。
+        // 一次性 CLI 作业（--publish / 插件别名）不会走到 HostRuntime::tick()（配置统一
+        // 落盘点），迁移必须当场落盘；否则每次启动 schema 都缺失，迁移反复执行，用户还是
+        // 看不到禁用生效。
         if (!saveConfigFile()) {
             spdlog::warn("配置迁移已写入内存，但落盘失败；下次启动会重试");
         }

@@ -30,7 +30,9 @@ struct PluginMetaEntry {
     std::string name;                            /**< 界面显示名 */
     std::string version;                         /**< 插件自己的语义化版本 */
     std::string description;                     /**< 一行说明，可为空 */
+    std::string role;                            /**< 可选角色声明（如 "pipeline_host"），空 = 无 */
     std::vector<std::string> interfaces;         /**< 声称实现的能力 id（预筛用） */
+    std::vector<std::string> consumes;           /**< 声明消费的其它插件能力 id（加载顺序/禁用保护用） */
     std::vector<PluginRequirement> requireList;  /**< 不能叫 requires：那是 C++20 关键字 */
     std::vector<std::string> provides;           /**< 向进程提供的名字（不带版本） */
 };

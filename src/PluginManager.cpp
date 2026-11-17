@@ -387,7 +387,7 @@ PluginManager::CreatedPlugin PluginManager::createPlugin(const std::shared_ptr<D
     }
 
     // 五种具名能力都认不出来：可能是"纯订阅者 / 纯配置项"插件（例如 clipboard.main
-    // 只声明 shot.configurable、在 create 里订阅 capture.done）。这类插件没有能力表
+    // 只声明 shot.configurable、在 create 里订阅事件）。这类插件没有能力表
     // 可以包装，但实例、配置项与事件订阅都是有效的：只要 metadata 声明过它，就用
     // 基类包成 Generic 继续加载 —— 注册表照常列 LOADED、列表目录能枚举它的配置项、
     // 启停走同一套生命周期（destroy 里由插件自己退订）。
@@ -496,6 +496,21 @@ bool PluginManager::loadPlugins(const std::string& dir) {
         }
     }
 
+    // ---- 阶段 2b：建"接口 id → 声明实现它的记录"索引 ----
+    // consumes 的拓扑边用它：消费方 A 声明 consumes 里每个接口 I，所有 metadata
+    // interfaces 含 I 的记录都要排在 A 之前。这里只信声明（加载前预筛）；运行期
+    // 是否真的实现了该接口由消费方通过 broker 的 query_interface 判定。
+    // 声明了但没有提供者不算错误：consumes 是声明式依赖，不是硬依赖。
+    std::map<std::string, std::vector<std::size_t>> interfaceProviders;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        if (!records[i].hasMeta) {
+            continue;
+        }
+        for (const std::string& interfaceId : records[i].meta.interfaces) {
+            interfaceProviders[interfaceId].push_back(i);
+        }
+    }
+
     // ---- 阶段 3：拓扑排序（提供者先于依赖者）；无元数据的包排在最后 ----
     std::vector<std::size_t> order;
     std::vector<int> state(records.size(), 0);  // 0=未访问 1=访问中 2=完成
@@ -512,6 +527,19 @@ bool PluginManager::loadPlugins(const std::string& dir) {
                 const auto it = providers.find(requirement.getName());
                 if (it != providers.end() && it->second != index) {
                     visit(it->second);
+                }
+            }
+            // consumes：把提供者排在消费方之前（提供者先加载、后卸载）。多个提供者
+            // 全部加边；没有提供者就跳过——不阻塞加载，也不报错。
+            for (const std::string& consumed : records[index].meta.consumes) {
+                const auto it = interfaceProviders.find(consumed);
+                if (it == interfaceProviders.end()) {
+                    continue;
+                }
+                for (const std::size_t providerIndex : it->second) {
+                    if (providerIndex != index) {
+                        visit(providerIndex);
+                    }
                 }
             }
         }
@@ -766,7 +794,15 @@ void PluginManager::unloadAll() {
             uiProvider->deinit();
         }
     }
-    // 顺序有讲究：先让实例走完自己的 destroy，再 shutdown 模块，最后才放手 DLL。
+    // 实例析构顺序：按【逆加载顺序】。消费者插件用 metadata 的 consumes 声明借用
+    // 提供者的能力，拓扑排序保证它加载在提供者之后；销毁必须反过来，否则提供者
+    // 先死，消费者在自己的 destroy 里还拿着借来的函数表/实例指针。UI 的
+    // host.shutdown / deinit 通知仍按加载顺序（上面那一段），与旧行为一致。
+    //
+    // 顺序有讲究：先让每个实例走完自己的 destroy，再 shutdown 模块，最后才放手 DLL。
+    for (auto it = instances.rbegin(); it != instances.rend(); ++it) {
+        it->reset();  // 放掉最后一个 shared_ptr，触发 module->destroy
+    }
     instances.clear();
     for (auto& [path, entry] : modules) {
         (void)path;
@@ -1063,6 +1099,19 @@ std::string PluginManager::findDependentLocked(const Record& target) const {
         for (const PluginRequirement& requirement : dependent.meta.requireList) {
             for (const std::string& name : provided) {
                 if (requirement.getName() == name) {
+                    return dependent.info.id;
+                }
+            }
+        }
+        // consumes 保护：消费者声明要用的接口，其提供者不允许被单独禁用——消费者
+        // 还加载着的时候把提供者卸掉，下一次 broker 调用就会拿到已销毁的实例。
+        // 跳过自己：一个插件同时实现并消费同一接口不构成自依赖。
+        if (dependent.info.id == target.info.id) {
+            continue;
+        }
+        for (const std::string& consumed : dependent.meta.consumes) {
+            for (const std::string& interfaceId : target.meta.interfaces) {
+                if (consumed == interfaceId) {
                     return dependent.info.id;
                 }
             }

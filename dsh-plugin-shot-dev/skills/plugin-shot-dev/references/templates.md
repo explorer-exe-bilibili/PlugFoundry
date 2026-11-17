@@ -1,6 +1,8 @@
-# 四个模板：选型、占位符、改哪里
+# 五个模板：选型、占位符、改哪里
 
 > SDK `templates/` 由 `tools/new_plugin.cmake` 生成工程；占位符替换后直接可编。
+> `pipeline_host` 模板在**pipeline 叠加包**里（`pipeline/templates/pipeline_host/`，0.2.0+），
+> 解压叠加包后把它的 `templates/` 一起接到脚手架可用的模板目录，或直接 `-DTEMPLATE=<绝对路径>`。
 > 不确定选哪个时先看 [能力决策表](capability-decision.md)。
 
 ## 1. 模板一览
@@ -11,8 +13,9 @@
 | `image_processor` | `shot.image_processor` + `shot.configurable` | 水印/打码/模糊/调色/边框 | `src/*processor*.cpp`（`process()` 实现） |
 | `image_saver` | `shot.image_saver` + `shot.configurable` | 自定义保存格式/目录/命名/质量 | `src/*saver*.cpp`、编码器（stb） |
 | `lib_provider` | `shot.lib_provider` | 把运行库（典型 OpenCV）带进进程 | `src/*provider*.cpp` + `metadata.provides` |
+| `pipeline_host` | 无具名能力（Generic） | 新增一条流水线：订阅自己的入口主题，用 `shot.host.capabilities` 消费其它插件能力，worker 线程执行后发布结果主题 | `metadata.role`/`consumes`、`src/*pipeline*.cpp`、`document/PIPELINE.md` |
 
-四个模板共同点（SDK 保证）：
+五个模板共同点（SDK 保证）：
 
 - 只依赖 `<SDK>/include` 与 `<SDK>/cmake`：`list(APPEND CMAKE_MODULE_PATH <SDK>/cmake)` +
   `include(ShotPlugin)` + `shot_add_plugin(...)`；不需要 vcpkg、不 `find_package(OpenCV)`。
@@ -99,6 +102,19 @@ cmake -DTEMPLATE=image_processor \
 2. `src/*provider*.cpp` 实现 `get_library_name` / `get_library_version`（静态字符串，
    版本用 `CV_VERSION` 之类真实版本，不要写死与 SDK 不一致的值）。
 3. 这只是"把库带进进程"，不实现图像处理；消费者用 `requires: ["opencv>=4.12"]`。
+
+### 4.5 `pipeline_host`（pipeline 叠加包，0.2.0+）
+
+1. `metadata.json`：`interfaces: []`（Generic）、`role: "pipeline_host"`、
+   `consumes: ["<要消费的 interface id>"...]`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`；
+2. `src/plugin_entry.cpp`：`create` 里订阅自己的入口主题、起 worker 线程；
+   `destroy` 里退订 → 置停止 → 丢弃未开始请求 → `join`；
+3. worker 里用 `host->query_interface(host->host_context, SHOT_HOST_IFACE_CAPABILITIES, 1)`
+   取 `ShotHostCapabilitiesV1`，**每次执行**重新 `count`/`get`，调用前 `SHOT_HAS_FIELD` 判空，
+   **不要缓存 `*out_table`**（提供者热卸载后会失效）；
+4. 结果用事件总线发布自己的主题；大对象（像素/帧）写文件，不进总线（64 KiB 上限）；
+5. 入口用 `cli_command_list` / `tray_command_list` / `hotkey_list` 贡献，不要改宿主 CLI；
+   完整说明见叠加包 `pipeline/README.md` 与 SDK `docs/PIPELINE.md`。
 
 ## 5. 模板之外：示例工程
 

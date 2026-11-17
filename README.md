@@ -38,18 +38,22 @@
 
 ### 下载
 
-[**Plugin-shot 0.1.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/Plugin-shot/releases/latest) ·
+[**Plugin-shot 0.2.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/Plugin-shot/releases/latest) ·
 [更新日志](CHANGELOG.md)
 
 | 资产 | 用途 |
 | --- | --- |
-| `Plugin-shot-0.1.0-win64.zip`（约 6.5 MB） | Windows x64 便携版，解压双击 `Plugin-shot.exe` |
-| `plugin-shot-sdk-0.1.0-win64.zip`（约 0.9 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
-| `plugin-shot-sdk-0.1.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
+| `Plugin-shot-0.2.0-win64.zip`（约 7 MB） | Windows x64 便携版，解压双击 `Plugin-shot.exe` |
+| `plugin-shot-sdk-0.2.0-win64.zip`（约 0.9 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
+| `plugin-shot-sdk-0.2.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
+| `plugin-shot-pipeline-sdk-0.2.0-win64.zip` | 可选流水线叠加包（0.2.0 新增）；解压后把 `pipeline/` 放进核心 SDK 根，含 broker 说明与可离线编译的流水线宿主模板 |
 
-> 0.1.0 发布后修复了一批发现在发布包中的问题，当前资产为**修复版**（`--help` / `--capture` / `--test-plugin` 已复测）；SHA-256 见 Release 页。
+> **0.2.0 是 Breaking 版本**：宿主不再内置截图流水线，`--capture` 变成插件贡献的别名，
+> 新增通用能力代理 `shot.host.capabilities` 与通用 CLI `--publish/--expect/--fail/--quit`
+> （ABI 2.1，旧 2.0 插件仍可加载）。详见 [CHANGELOG.md](CHANGELOG.md)。
+> 0.1.0 的发布资产保留在 Releases 历史里，仍可下载。
 
-每个 zip 都有同名 `.sha256`。0.1.0 的**预编译包只提供 Windows**；**Linux 已在 Ubuntu 24.04
+每个 zip 都有同名 `.sha256`。0.2.0 的**预编译包只提供 Windows**；**Linux 已在 Ubuntu 24.04
 （X11）与 Ubuntu 26（Wayland，单显示器）真机验证**，按 [构建](#构建) 从源码编译
 （分步见 [Linux 编译手册](document/BUILD_LINUX.md)）；macOS 尚未验证。详见 [平台](#平台)。
 
@@ -80,10 +84,15 @@
 - 用 `query_interface("shot.image_processor", 1)` 问能力，不认识的能力安静跳过
 - 把实例包装成 C++ 对象，按 `PluginType` 分类索引：五种具名能力之外、但 metadata 声明过的
   纯订阅/纯配置插件按 `Generic` 兜底加载；插件对象由插件自己销毁，宿主绝不 `delete`
-- 采集流水线在**独立工作线程**执行（有界队列，满即丢弃并 warn），抓屏/编码不再阻塞
-  事件分发；区域截图由宿主整屏抓取后按物理像素裁剪
 - 支持运行期启用/禁用插件：禁用即**热卸载**（销毁实例 → 退订事件总线 → `FreeLibrary`），
   重新启用则重新加载 DLL 并回灌已存配置
+- 暴露通用能力代理 **`shot.host.capabilities`**（ABI 2.1）：按 interface id 枚举"加载顺序里
+  真实实现了它的插件"，宿主**不解释表内容**；消费方自己决定取第几个、怎么编排
+- **不内置任何流水线**：截图编排在插件 `plugins/capture_pipeline` 里；新增录屏/连拍/OCR
+  流水线只需插件 + metadata（`role` / `consumes`），宿主零改动（见
+  [`document/PIPELINE.md`](document/PIPELINE.md)）
+- 命令行只保留**通用**入口：`--settings` / `--quit` / `--publish/--expect/--fail` /
+  `--test-plugin` / `--help`；`--capture` 等业务命令由插件通过 `cli_command_list` 贡献
 - 把插件贡献的 UI 数据按 **list id** 聚成只读 JSON 快照（`shot.host.plugin_lists`），
   列表变化用 `lists.changed` 通知；新增数据形状只加 list id + JSON schema，不再改 ABI
 
@@ -99,12 +108,13 @@
 | 能力查询 `query_interface("shot.image_processor", 1)` | ✅ 可用 |
 | 屏幕采集 `shot.screen_capture`（`plugins/screen_capture`，GDI 抓虚拟桌面**物理像素**；可选把鼠标光标合成进截图（`include_cursor` 配置，默认开）；混合 DPI 双屏实测 3584x1600；Wayland 走 portal ScreenCast + PipeWire；Linux X11 用 `XShmGetImage` 优先 / `XGetImage` 回退 + XFixes 光标合成；两条 Linux 分支均已真机验证：Ubuntu 26 Wayland 的 portal ScreenCast 全屏与 Ubuntu 24.04 X11 单显示器采集） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md`） |
 | 图像保存 `shot.image_saver`（`plugins/image_saver`，PNG / JPEG + 四个配置项） | ✅ 可用（`document/CAPTURE.md`） |
-| 采集 → 处理 → 保存流水线（**工作线程 + 有界队列 4 + 整段持生命周期锁**；`capture.request` / `capture.done` / `capture.failed`） | ✅ 可用（`document/CAPTURE.md`） |
+| 采集 → 处理 → 保存流水线（**0.2.0 起是插件 `plugins/capture_pipeline`**：worker 线程 + 有界队列 4，经 `shot.host.capabilities` 取采集/处理/保存能力；`capture.request` / `capture.done` / `capture.failed` 主题与负载不变） | ✅ 可用（Windows / Linux；`document/CAPTURE.md`、[`document/PIPELINE.md`](document/PIPELINE.md)） |
+| 通用能力代理 `shot.host.capabilities`（ABI 2.1：按 interface id 枚举"加载顺序里真实实现了它的插件"，返回能力表；宿主不解释表内容） | ✅ 可用（`document/PIPELINE.md`） |
 | 宿主主循环（事件驱动**阻塞等待**，无 16ms 轮询；`publish` / `post_to_host` / 插件启停都会唤醒） | ✅ 可用（`document/EVENT_BUS.md` §3） |
-| 区域截图（`capture.request` 带合法 `region`，宿主抓整屏后按物理虚拟桌面像素裁剪、越界夹取；`plugins/region_selector` 框选覆盖层；无 region 的框选触发请求由流水线忽略、不采集；Windows / X11 走宿主流水线裁剪，Wayland 由 `region_selector` 自行裁剪并发布 `capture.done`；Windows / Linux（X11、Wayland）均已真机验证） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §3.1） |
+| 区域截图（`capture.request` 带合法 `region`，`capture.pipeline` 抓整屏后按物理虚拟桌面像素裁剪、越界夹取；`plugins/region_selector` 框选覆盖层；无 region 的框选触发请求由流水线忽略、不采集；Wayland 由 `region_selector` 自行裁剪并发布 `capture.done`；Windows / Linux（X11、Wayland）均已真机验证） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §2） |
 | 通用插件类型 `PluginType::Generic`（只声明 `shot.configurable` + `create` 里订阅事件；有 metadata 才兜底加载） | ✅ 可用（`document/SETTINGS.md` §3.3） |
 | 宿主事件总线 `shot.host.event_bus`（主题发布 / 订阅） | ✅ 可用（`document/EVENT_BUS.md`） |
-| 通用列表服务 `shot.host.plugin_lists`（按 list id 返回 JSON 快照：`config_list` / `tray_command_list` / `i18n_source_list` / `i18n_list`） | ✅ 可用（`document/LISTS.md`） |
+| 通用列表服务 `shot.host.plugin_lists`（按 list id 返回 JSON 快照：`config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list`） | ✅ 可用（`document/LISTS.md`） |
 | 列表事件协议 `lists.*`（`add` / `remove` / `update` / `commit` / `updated` / `changed`，事件驱动写值） | ✅ 可用（`document/LISTS.md`） |
 | 宿主插件注册表 `shot.host.plugin_registry`（启停 / 热卸载） | ✅ 可用（`document/SETTINGS.md`） |
 | 运行库提供者 `shot.lib_provider`（`PluginType::Lib`） | ✅ 可用（`plugins/opencv_provider` 把 OpenCV 带进进程） |
@@ -116,21 +126,22 @@
 | 剪贴板插件 `plugins/clipboard`（订阅 `capture.done` → CF_DIB / 可选 CF_HDROP；配置 enabled / also_file_drop；Linux 走 X11 selection（X11 直连 / Wayland 经 XWayland 桥接），已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
 | 全局热键插件 `plugins/hotkey`（**列表驱动**：功能插件向贡献型列表 `hotkey_list` 添加条目，`hotkey.main` 只读快照并注册；内置 `capture` / `region` / `settings` → `capture.request` / `settings.open`，默认 Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O；设置页用 `options="hotkey"` 录入，值存 `hotkey.main/<id>`；冲突按列表顺序先到者生效、后者 WARN；Windows 用 `RegisterHotKey`；Linux 用 X11 `XGrabKey`（锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume），已在 Ubuntu 24.04 真机验证（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O 均可触发）；纯 Wayland（取不到 X11 Display）运行期降级为只提供列表与配置项、不注册，WARN 指向 `session_control`） | ✅ 可用（Windows；Linux X11） |
 | Linux 会话控制插件 `plugins/session_control`（会话总线暴露 `org.pluginshot.Control`；`Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` → 既有事件；Wayland 没有全局热键 API，用桌面「自定义快捷键」执行 `gdbus call` 触发；配置 `enabled`；仅 Linux） | ✅ 可用（Linux）：D-Bus 触发已在 Ubuntu 24.04（X11）/ Ubuntu 26（Wayland）真机验证；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
-| 区域框选覆盖层 `plugins/region_selector`（悬停窗口吸附 + 单击截窗口 + 拖动选区；四角主题色折角与约 100ms 平滑动画；Esc / 右键取消；Wayland 为门户定格图 + 拖选（确认后先 `glfwPollEvents` 再编码，裁剪/PNG 编码/写盘移入工作线程；portal 等待 30s、每 5s 一条进度日志）；Linux X11 为 GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite，不再灰遮罩）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中（隐藏后同样补 `glfwPollEvents`），与 `screen_capture` 的 X11 分支已联调；两条 Linux 分支均已真机验证：Wayland 门户定格图拖选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板）与 X11 单显示器完整交互（悬停吸附、截窗、拖框、Esc、保存+剪贴板）） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §3.1） |
-| 长截图插件 `plugins/long_capture`（手动滚动长截图：先经 `region_selector` 选目标窗口，自带 GDI 采集层连续抓帧 + 行指纹在线拼接 + Enter 保存；配置 `max_height`；Windows P1） | ✅ 可用（Windows）：0.1.0 作为**实验特性**随包分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效；真机已验证完整交互（选窗口 → 滚动 → HUD → 保存），只在保存时发一条 `capture.done`；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
+| 区域框选覆盖层 `plugins/region_selector`（悬停窗口吸附 + 单击截窗口 + 拖动选区；四角主题色折角与约 100ms 平滑动画；Esc / 右键取消；Wayland 为门户定格图 + 拖选（确认后先 `glfwPollEvents` 再编码，裁剪/PNG 编码/写盘移入工作线程；portal 等待 30s、每 5s 一条进度日志）；Linux X11 为 GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite，不再灰遮罩）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中（隐藏后同样补 `glfwPollEvents`），与 `screen_capture` 的 X11 分支已联调；两条 Linux 分支均已真机验证：Wayland 门户定格图拖选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板）与 X11 单显示器完整交互（悬停吸附、截窗、拖框、Esc、保存+剪贴板）） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §2） |
+| 长截图插件 `plugins/long_capture`（手动滚动长截图：先经 `region_selector` 选目标窗口，自带 GDI 采集层连续抓帧 + 行指纹在线拼接 + Enter 保存；配置 `max_height`；0.2.0 起贡献 `--long-capture` 别名；Windows P1） | ✅ 可用（Windows）：0.1.0 作为**实验特性**随包分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效；真机已验证完整交互（选窗口 → 滚动 → HUD → 保存），只在保存时发一条 `capture.done`；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | 主题色（`core/theme_color`，6 个预设 + 任意取色；区域框选边框/折角读它） | ✅ 可用（`document/SETTINGS.md` §5/§6） |
 | 混合 DPI 多显示器采集（物理虚拟桌面 3584x1600；采集线程 DPI 上下文兜底；负 origin 未实机验证） | ✅ 可用（`document/CAPTURE.md` §2.1） |
 | 设置页 DPI（双屏 150%+100%：跨屏拖动重缩放、几何按目标屏 clamp、不累积；其它 DPI 组合/三屏未验证） | ✅ 可用（`document/SETTINGS.md` §6.1） |
-| 命令行 `--capture`（工作线程 + 退出前派发一轮事件）/ `--settings` / `--test-plugin <dll>`（插件自检）/ `--help` | ✅ 可用 |
+| 命令行（0.2.0 通用化）：`--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果、`--quit`、`--settings`、`--test-plugin <dll>`（插件自检）、`--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名** | ✅ 可用（宿主零截图知识；见 `document/CAPTURE.md` §7、[`document/PIPELINE.md`](document/PIPELINE.md) §2） |
 | GitHub Actions 跨平台 CI（Linux/macOS/Windows 矩阵 + vcpkg 缓存 + preset 构建 + `--help` 冒烟） | ✅ 2026-11-14 的 run 三平台 job 全部通过（Linux 用 ubuntu-24.04）；CI 只跑 `--help`，真实平台状态见「平台」与 [`document/PLATFORMS.md`](document/PLATFORMS.md) |
 | 宿主自身设置（`core` 伪插件：界面语言 / 日志级别 / 控制台 / 文件日志 / 主题色） | ✅ 可用 |
 | 插件元数据贴尾（`metadata.json` → DLL 尾部，纯 CMake） | ✅ 可用（宿主加载前读取：预筛 + 依赖拓扑排序） |
 | 元数据构建期校验（id 唯一 / interfaces 已注册 / abi 与头一致 / 依赖语法） | ✅ 可用（`cmake/ValidatePluginMeta.cmake`） |
 | 插件级依赖声明（`requires` / `provides`，带版本区间，`core` 为宿主） | ✅ 可用（`document/METADATA.md`） |
+| 插件元数据 `role` / `consumes`（0.2.0 追加：声明"流水线宿主角色"与"运行时消费哪些接口"，宿主据此排序加载、禁用保护、逆序卸载） | ✅ 可用（`document/METADATA.md` §4.4、[`document/PIPELINE.md`](document/PIPELINE.md) §3） |
 | 依赖驱动加载顺序（拓扑排序，不满足只跳过该插件） | ✅ 可用 |
 | 插件工程公共构建规则（`shot_add_plugin()`） | ✅ 可用（宿主与离线 SDK 共用） |
 | 多语言 i18n（`core/language` = `auto` 或语言目录 tag；`i18n_source_list` 插件贡献 + 宿主合并生成只读 `i18n_list`；外部语言包 `files/lang/` 与 `%LOCALAPPDATA%\plugin-shot\langs\`；设置页/托盘按 `display(owner,key) ?? key` 解析，旧插件字面量零破坏） | ✅ 可用（`document/I18N.md`；内置 27 个标签，仓库内置译文仅 zh-CN / en-US；外部语言包协议已就绪、翻译插件 `plugins/translator` 已加入（默认关）；Windows / Linux 真机已验证语言包加载与切换，官方 zh-TW 包界面/托盘跟随；字体动态图集 + Segoe UI/Arial 补字，RTL 与韩/泰/阿拉伯字形未做） |
-| 离线插件 SDK（`export_sdk` / `package_sdk` 目标：核心包 + 可选 OpenCV 叠加包，含 manifest、`contract_sha256`、模板、demo、技能） | ✅ 可用（`document/README_SDK.md`；发布资产 `dist/`） |
+| 离线插件 SDK（`export_sdk` / `package_sdk` 目标：核心包 + 可选 OpenCV 叠加包 + 可选 pipeline 叠加包，含 manifest、`contract_sha256`、模板、demo、技能） | ✅ 可用（`document/README_SDK.md`；发布资产 `dist/`） |
 | 插件离线自检 `--test-plugin <dll>`（真实宿主加载路径 + 隔离数据目录 + PASS/FAIL/SKIP JSON） | ✅ 可用（`document/PLUGIN_TEST.md`；Windows 真机验证，Linux WSL 验证） |
 | 插件开发文档与"一句话写插件"技能（`document/AUTHORING.md`、`skills/plugin-shot-dev/`、DSH bundle `dsh-plugin-shot-dev/`） | ✅ 可用（两个 demo：截图时间水印 / 按日期归档） |
 
@@ -161,12 +172,13 @@
 │   ├── pluginManager.h       # 插件扫描、依赖排序、加载与热卸载（含 Generic 兜底）
 │   ├── hostServices.h        # 宿主服务表：日志、配置、事件总线、列表服务、插件注册表
 │   ├── hostListCatalog.h     # 通用列表目录：config_list 生成 + lists.* 事件协议
-│   ├── hostRuntime.h         # 宿主编排：PluginManager + 列表目录 + 注册表 + 采集流水线 + 生命周期锁
-│   ├── capturePipeline.h     # 采集流水线：工作线程 + 有界队列 + 区域裁剪
+│   ├── hostRuntime.h         # 宿主编排：PluginManager + 列表目录 + 注册表 + 能力代理 + 生命周期锁
+│   ├── hostCapabilityBroker.h # 通用能力代理：按 interface id 枚举已加载提供者（shot.host.capabilities）
 │   ├── config.h              # core::Config：JSON 配置文件读写
 │   └── PluginInstances/      # 宿主侧插件包装（base / ImageProcessor / LibProvider / ScreenCapture / ImageSaver；Generic 用 base）
 ├── src/                      # 宿主实现与入口
 ├── plugins/                  # 每个子目录都是一个独立插件工程
+│   ├── capture_pipeline/     # 截图流水线插件（Generic；role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
 │   ├── example_processor/    # 完整示例：一个 DLL 两个插件，都带配置项（依赖 OpenCV）
 │   ├── opencv_provider/      # 合法但零能力的插件包（把 OpenCV 带进进程）
 │   ├── screen_capture/       # 屏幕采集：Windows GDI 物理像素；Linux Wayland portal + PipeWire / X11 XShmGetImage（均已真机验证，Linux 单显示器）
@@ -183,13 +195,14 @@
 ├── document/
 │   ├── AUTHORING.md          # ★ 插件开发单一事实源：从零到安装（离线 SDK，不需要宿主源码）
 │   ├── PLUGIN_TEST.md        # `--test-plugin` 自检：检查项、JSON、退出码、局限
-│   ├── README_SDK.md         # 离线 SDK：两个包、目录、构建、ABI、自检、故障排查
+│   ├── README_SDK.md         # 离线 SDK：核心包 + OpenCV/pipeline 叠加包、目录、构建、ABI、自检、故障排查
 │   ├── SDK_DOCS.md           # 仓库文档 → SDK 内文档的映射与防漂移
 │   ├── PLATFORMS.md          # 跨平台能力矩阵：每插件状态、平台限制、缺口与 CI 现状
 │   ├── ABI_POLICY.md         # 只追加规则、interface id 登记表
 │   ├── SETTINGS.md           # 设置页：config_list、事件驱动写值/提交、Generic、DPI、插件启停与热卸载
 │   ├── LISTS.md              # 通用列表与事件驱动：list id 登记、lists.* 协议与刷新时机
-│   ├── CAPTURE.md            # 采集流水线：工作线程、区域截图、capture.* 事件与 --capture
+│   ├── CAPTURE.md            # 采集流水线插件：工作线程、区域三态、capture.* 事件与 CLI 别名
+│   ├── PIPELINE.md           # 通用流水线：能力代理 broker、role/consumes、零宿主改动加一条流水线
 │   ├── EVENT_BUS.md          # 宿主事件总线：主题约定、线程模型、生命周期
 │   ├── I18N.md               # 多语言协议：语言目录、外部语言包、两个 i18n 列表、回退链、字体与限制
 │   └── METADATA.md           # metadata.json 的字段定义、权威规则与不写什么
@@ -198,16 +211,16 @@
 │   ├── AppendPluginMeta.cmake  # 把 metadata.json 贴到 DLL 尾部
 │   ├── prune_output_dir.cmake  # 产物目录剪枝（不留 pdb/ilk/exp/lib/基础依赖 DLL）
 │   ├── export_sdk.cmake        # 导出核心 SDK + 可选 OpenCV 叠加包（含 manifest）
-│   ├── package_sdk.cmake       # 把 SDK 打成 zip + sha256（两个发布资产）
+│   ├── package_sdk.cmake       # 把 SDK 打成 zip + sha256（0.2.0 起三个发布资产：core / opencv / pipeline）
 │   └── ...                     # 运行时依赖布局、链接前杀进程
 ├── tools/
 │   ├── verify/                 # 真机验证：带构建锁的 build 包装 + capture/settings/热键/剪贴板/自检 e2e
-│   ├── plugin_sdk/             # SDK 模板（generic/image_processor/image_saver/lib_provider）、
+│   ├── plugin_sdk/             # SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline）、
 │   │                           # 两个一句话 demo（watermark/archive）、new_plugin.cmake 脚手架、第三方许可证
 │   └── package/                # 宿主便携包打包脚本（dist/）
 ├── skills/plugin-shot-dev/     # DSH 技能：下载 SDK → 写插件 → 编译 → 自检 → 安装（SKILL.md + references）
 ├── dsh-plugin-shot-dev/        # 可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
-└── sdk/                    # export_sdk 生成的离线 SDK（不入库，见 .gitignore；含 opencv/ 叠加包）
+└── sdk/                    # export_sdk 生成的离线 SDK（不入库，见 .gitignore；含 opencv/、pipeline/ 叠加包）
 
 ## 构建
 
@@ -255,7 +268,7 @@ ubuntu-24.04）；CI 只证明构建与 `--help` 冒烟，不代表真实桌面�
 
 **跨平台可编译性现状**：Linux 已在 WSL2 实测（Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 /
 vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release）：configure + build 通过
-（**0 warning**），产出 `build/Linux/bin/Plugin-shot` 与 12 个 `.so`（13 个插件工程除去仅 Windows
+（**0 warning**），产出 `build/Linux/bin/Plugin-shot` 与 13 个 `.so`（14 个插件工程除去仅 Windows
 的 `long_capture`；含 Linux 实现的
 `screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray`，
 以及带 X11 分支的 `hotkey`）；`--help` 退出码 0。**真机验证**：Ubuntu 24.04（X11）与
@@ -278,8 +291,12 @@ Linux 的分步编译手册（依赖包、vcpkg、Wayland/X11 差异、运行、
 
 ```bash
 cd build/Windows/bin && ./Plugin-shot.exe            # 不带参数：托盘常驻
-cd build/Windows/bin && ./Plugin-shot.exe --capture  # 截一张、打印路径后退出
+# 截一张、打印 capture.done 的 JSON（path/width/height）后退出（0.2.0 通用 CLI）
+cd build/Windows/bin && ./Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+cd build/Windows/bin && ./Plugin-shot.exe --capture  # 等价别名（由 capture.pipeline 插件贡献）
+cd build/Windows/bin && ./Plugin-shot.exe --capture-region  # 区域框选（别名）
 cd build/Windows/bin && ./Plugin-shot.exe --settings # 打开设置页后继续常驻（调试入口）
+cd build/Windows/bin && ./Plugin-shot.exe --quit     # 让正在常驻的宿主退出
 cd build/Windows/bin && ./Plugin-shot.exe --test-plugin plugins/clipboard.dll --json-out report.json  # 插件自检
 cd build/Windows/bin && ./Plugin-shot.exe --help     # 打印用法
 ```
@@ -288,17 +305,18 @@ cd build/Windows/bin && ./Plugin-shot.exe --help     # 打印用法
 
 **控制台行为**：`Release` 构建为窗口子系统，双击 `Plugin-shot.exe` 启动时不弹控制台窗口；
 `Debug` 构建保留控制台子系统（方便在终端看日志与断点调试）。`Release` 从终端带参数运行
-（`--capture` / `--test-plugin` / `--help` / `--settings`）时，宿主会
+（`--publish` / `--capture` / `--test-plugin` / `--help` / `--settings`）时，宿主会
 `AttachConsole(ATTACH_PARENT_PROCESS)` 附着父控制台，命令行输出照常可见；双击无参数常驻则
 完全无窗口。
 
 不带参数启动后宿主不会主动打开设置页（托盘正常时）：托盘菜单「截屏 / 区域截屏 / 打开设置 /
-退出」分别发布 `capture.request`（空负载）/ `capture.request`（负载
-`{"mode":"region"}`）/ `settings.open` / `app.quit`；「区域截屏」由
-`plugins/region_selector` 弹出框选覆盖层，用户确认后它再发一条带 `region` 的请求，宿主按
-物理虚拟桌面像素裁剪（见 `document/CAPTURE.md` §3.1）。框选触发请求本身**不会采集**
-（流水线直接忽略，不落盘，不会再额外存一张全屏图）。若 `tray.main` 未加载（被禁用或
-加载失败），启动会自动发布 `settings.open` 兜底。
+退出」由 `capture.pipeline` 插件的两条命令 + core 两条命令组成，分别发布
+`capture.request`（空负载）/ `capture.request`（负载 `{"mode":"region"}`）/
+`settings.open` / `app.quit`；「区域截屏」由 `plugins/region_selector` 弹出框选覆盖层，
+用户确认后它再发一条带 `region` 的请求，**`capture.pipeline` 插件**按物理虚拟桌面像素裁剪
+（见 `document/CAPTURE.md` §2）。框选触发请求本身**不会采集**（流水线直接忽略，不落盘，
+不会再额外存一张全屏图）。若 `tray.main` 未加载（被禁用或加载失败），启动会自动发布
+`settings.open` 兜底。
 
 截图默认保存到 `%USERPROFILE%\Pictures`，文件名模板 `shot_%Y%m%d_%H%M%S`、默认 PNG；
 目录/格式/质量/文件名都是 `plugins/image_saver` 的配置项，可在设置页修改。截屏结果由
@@ -311,9 +329,14 @@ cd build/Windows/bin && ./Plugin-shot.exe --help     # 打印用法
 （运行期降级），改用 `plugins/session_control` 的 D-Bus 入口 / 桌面自定义快捷键（D-Bus 触发已在
 Ubuntu 26 真机验证）。
 
-`--capture` 成功时日志打印 `Capture saved: <path>`、退出码 `0`；失败（采集/保存/插件缺失/
-请求队列满）退出码 `1`，未知参数 `2`。一次性模式在退出前会**派发一轮事件**，所以剪贴板/
-通知这类订阅者同样能收到本次 `capture.done`（详见 `document/CAPTURE.md` §6）。
+**0.2.0 的一次性采集 CLI 变化**：宿主只保留通用 `--publish <topic> [--data <json>]
+[--expect <topic[,topic]>] [--fail <topic[,topic]>] [--timeout-ms N]`（命中 expect 时把该事件
+payload 原样打印一行、退出码 `0`；fail 或超时 `1`；未知参数/未知别名 `2`，默认超时 60s）。
+`--capture` / `--capture-region` / `--region` / `--window` 是 `capture.pipeline` 通过
+`cli_command_list` 贡献的**别名**，`--long-capture` 由 `long_capture` 贡献——禁用对应插件后
+这些参数就是"未知参数"（退出码 `2`）。一次性模式在退出前会**派发事件**，所以剪贴板/通知这类
+订阅者同样能收到本次 `capture.done`（详见 `document/CAPTURE.md` §7 与
+[`document/PIPELINE.md`](document/PIPELINE.md)）。
 
 `--test-plugin <dll>` 是**插件自检模式**：它用真实的插件加载/校验路径（`HostRuntime`）把被测
 DLL 装进一个隔离数据目录（不读写用户配置与日志），跑加载、能力、配置、列表/i18n 与事件检查，
@@ -333,7 +356,7 @@ DLL 装进一个隔离数据目录（不读写用户配置与日志），跑加�
 | 多显示器采集 | 虚拟桌面**物理像素**，本机混合 DPI 双屏（150% 2560x1600 + 100% 1024x768）实测 `3584x1600`；负 origin（副屏在左/上）**未实机验证** |
 | 采集线程 DPI | `plugins/screen_capture` 每次 `describe`/`capture` 临时提升调用线程到 PMv2、返回前恢复，不依赖宿主进程声明 |
 | 设置页 DPI | 双屏 150%+100% 已验证：跨屏拖动自动重缩放（不累积）、几何恢复按**目标显示器** DPI clamp（含标题栏/边框）；其它 DPI 组合（125% / 200%）、三屏及以上、负 origin **未验证** |
-| 区域坐标 | 物理虚拟桌面像素，原点 = 虚拟桌面左上角；越界夹取（详见 `document/CAPTURE.md` §3.1） |
+| 区域坐标 | 物理虚拟桌面像素，原点 = 虚拟桌面左上角；越界夹取（详见 `document/CAPTURE.md` §2） |
 
 ### 产物布局（硬约束）
 
@@ -396,20 +419,39 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 | `shot.configurable` | `ShotConfigurableV1` | 声明并读写配置项，见下 |
 | `shot.lib_provider` | `ShotLibProviderV1` | 声明"我是运行库提供者"，报告库名与版本；宿主按 `PluginType::Lib` 登记 |
 | `shot.ui_provider` | `ShotUIProviderV1` | 窗口/托盘由插件自己创建，宿主只调 `init` / `deinit` / `post_to_plugin` |
+| `shot.host.capabilities` | `ShotHostCapabilitiesV1` | **宿主服务**（ABI 2.1）：通用能力代理，按 interface id 枚举"加载顺序里真实实现了它的插件"并返回能力表；流水线插件靠它取采集/处理/保存能力 |
 | `shot.host.event_bus` | `ShotHostEventBusV1` | **宿主服务**：进程内主题发布/订阅 |
 | `shot.host.config` | `ShotHostConfigV1` | **宿主服务**：宿主配置读写（旧接口；新代码用 `plugin_lists` 的 `config_list`） |
 | `shot.host.board_msg` | `ShotHostBoardEventV1` | **宿主服务**：旧版广播队列（新代码用 event_bus） |
 | `shot.host.plugin_lists` | `ShotHostPluginListsV1` | **宿主服务**：通用列表，按 list id 返回只读 JSON 快照（`config_list` / `tray_command_list` / `hotkey_list`），见 `document/LISTS.md` |
 | `shot.host.plugin_registry` | `ShotHostPluginRegistryV1` | **宿主服务**：已安装插件状态与异步启停 |
 
-当前契约版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 0`：2.0 删除了旧的配置目录服务，
+当前契约版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 1`：2.0 删除了旧的配置目录服务，
 改为通用列表服务 `shot.host.plugin_lists`（列表数据是 JSON 快照，注册/写值/提交全部走
-`lists.*` 事件）。删除已发布的服务属于破坏性变更，所以 major 涨到 2；
+`lists.*` 事件）；2.1 只**追加**了 `shot.host.capabilities`（能力代理）与元数据可选字段
+`role` / `consumes`。删除已发布的服务属于破坏性变更，所以 major 涨到 2；
 **从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：新 list id + JSON schema 即可。
+**旧 ABI 2.0 插件二进制仍可加载**（major 相同，minor 偏小只意味着拿不到新服务）。
 
-`shot.screen_capture` / `shot.image_processor` / `shot.image_saver` 的能力回调在采集流水线的
-**工作线程**上执行（一次一张、串行），`shot.configurable` 的 `set_config` 仍在 main 线程。
-插件如果让能力回调与配置共享状态，必须自己做同步（线程模型见 `document/CAPTURE.md` §7）。
+`shot.screen_capture` / `shot.image_processor` / `shot.image_saver` 的能力回调在**流水线插件**
+（`plugins/capture_pipeline`）的 worker 线程上执行（一次一张、串行），`shot.configurable` 的
+`set_config` 仍在 main 线程。插件如果让能力回调与配置共享状态，必须自己做同步
+（线程模型见 `document/CAPTURE.md` §8）。
+
+### 流水线插件（0.2.0）
+
+截图流水线本身是插件 `plugins/capture_pipeline`（`PluginType::Generic`，metadata
+`role: "pipeline_host"`、`consumes: ["shot.screen_capture", "shot.image_processor",
+"shot.image_saver"]`、`interfaces: []`）：它订阅 `capture.request`、自建 worker 线程，
+用 `shot.host.capabilities` 取三类能力表，抓整屏后裁剪、处理、保存，再发布
+`capture.done` / `capture.failed`。宿主不再订阅 `capture.request`，也没有任何截图编排代码。
+
+- **新增一条流水线 = 一个插件**（录屏/连拍/OCR……），步骤与伪代码见
+  [`document/PIPELINE.md`](document/PIPELINE.md) §5；宿主零改动。
+- `consumes` 决定加载顺序（提供者先加载）、禁用保护（已加载的提供者不能先被禁用）与
+  卸载顺序（消费者先销毁、提供者后销毁）。见 [`document/METADATA.md`](document/METADATA.md) §4.4。
+- 第三方能力用作者前缀（如 `acme.recorder`），**不要占用 `shot.*`**；broker 不解释表内容，
+  也不做调用方身份校验（同进程信任模型）。
 
 ### 纯订阅者 / 纯配置项插件（Generic）
 
@@ -611,18 +653,18 @@ shot_add_plugin(acme_tools
 ### 打包发布物料
 
 ```bash
-# SDK 两个 zip（核心包 + 可选 OpenCV 叠加包）→ dist/
+# SDK 三个 zip（核心包 + 可选 OpenCV 叠加包 + 可选 pipeline 叠加包）→ dist/
 bash tools/verify/build.sh --target package_sdk
 # 宿主便携包 → dist/Plugin-shot-<版本>-win64.zip（需要先做 Release 构建）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.2.0
 ```
 
 ## 平台
 
-> **0.1.0 发布口径**：预编译包提供 **Windows 10/11 x64** 宿主 + **离线插件 SDK**（核心包与
-> 可选 OpenCV 叠加包）；**Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，单显示器）核心链路
-> 已真机验证**，本版本仍只提供源码构建，不提供 Linux 预编译包/SDK；macOS 未验证。
-> 下面记录的是仓库代码与真机验证状态。
+> **0.2.0 发布口径**：预编译包提供 **Windows 10/11 x64** 宿主 + **离线插件 SDK**（核心包、
+> 可选 OpenCV 叠加包、可选 pipeline 叠加包）；**Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，
+> 单显示器）核心链路已真机验证**，本版本仍只提供源码构建，不提供 Linux 预编译包/SDK；macOS
+> 未验证。0.1.0 的发布资产保留。下面记录的是仓库代码与真机验证状态。
 
 Windows 是主要开发与验证平台（MSVC + vcpkg `x64-windows`）。Linux 的**默认目标是 Wayland**
 （本轮实测环境：Ubuntu 26 / Wayland 会话），X11 保留为**第二优先**并已在 Ubuntu 24.04 / X11
@@ -636,7 +678,8 @@ Linux Wayland portal + PipeWire / Linux X11 `XShmGetImage` 优先 + `XGetImage` 
 光标合成）、`region_selector`（Windows 覆盖层 / Wayland 门户定格图 + 拖选 / X11 GLFW 无边框
 覆盖层 + XComposite 背景快照）、`clipboard`（Windows CF_DIB / Linux X11 selection）、
 `notify`（Windows Shell 通知 / Linux libnotify）、`tray`（Windows Win32 托盘 / Linux
-StatusNotifierItem + `com.canonical.dbusmenu`）。
+StatusNotifierItem + `com.canonical.dbusmenu`）；`capture_pipeline`（0.2.0 新增的截图流水线插件）
+只用 `plugin_api.h` + `shot_plugin_helpers.h` + 标准库，三平台同一份实现、不写平台代码；
 `long_capture`（Win32 前台窗口 + HUD，真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）只在
 Windows 构建；`session_control` 反过来只在 Linux 构建，D-Bus 触发已在 Ubuntu 24 / 26 真机验证。
 **`hotkey` 是例外**：Windows 编译 `RegisterHotKey` 实现，Linux 编译 X11 `XGrabKey` 实现
@@ -654,7 +697,7 @@ macOS 全部（CI 的 macOS job 已能通过 configure/build，但没有真机�
 
 | 平台 | 状态 |
 | --- | --- |
-| Windows（MSVC x64） | ✅ 主要开发与验证平台（含双屏混合 DPI、插件启停、采集/保存/通知/剪贴板/热键/区域框选；本轮 8 个 e2e/冒烟脚本全绿）；本轮新增确认区域截图悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸、长截图完整交互（选窗口 → 滚动 → HUD → 保存）、通知点击行为与应用名短名、官方 zh-TW 语言包加载；长截图随包分发但默认在插件列表里禁用（实验特性） |
+| Windows（MSVC x64） | ✅ 主要开发与验证平台（含双屏混合 DPI、插件启停、采集/保存/通知/剪贴板/热键/区域框选；本轮 8 个 e2e/冒烟脚本全绿）；本轮新增确认区域截图悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸、长截图完整交互（选窗口 → 滚动 → HUD → 保存）、通知点击行为与应用名短名、官方 zh-TW 语言包加载；0.2.0 把采集编排搬进 `plugins/capture_pipeline` 插件，CLI 改为通用 `--publish` + 插件别名；长截图随包分发但默认在插件列表里禁用（实验特性） |
 | Linux（WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`） | ✅ 编译通过（构建环境）：configure + build 通过（0 warning），产出 `Plugin-shot` 与 12 个 `.so`（`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray`（SNI）/ `hotkey`（含 X11 分支）/ `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator`）；`--help` 退出 0；真机功能验证见下面两行。`SHOT_ENABLE_OPENCV=OFF` 也通过；产物 glibc 上限见上文 |
 | Linux（Wayland，默认目标） | ✅ 已验证（Ubuntu 26 真机，单显示器）：portal ScreenCast 整屏截图（含系统授权弹窗）；门户定格图 + 自有窗口拖选的 B 方案框选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板；隐藏后先 `glfwPollEvents`、编码在工作线程）；`session_control` 的 D-Bus 触发；剪贴板（经 XWayland 桥接）；libnotify 通知；设置页（页签/插件页/枚举多语言）；语言包切换；托盘（SNI + dbusmenu，顶栏图标/菜单正常）。剩余：窗口悬停吸附属协议限制（不提供）、多屏 / HiDPI 拼接未实现。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux（X11，第二优先） | ✅ 已验证（Ubuntu 24.04 真机，单显示器/单 X screen）：整屏采集（Ctrl+Alt+S / D-Bus）；`XGrabKey` 热键（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O）；框选覆盖层（XComposite 背景快照，不再灰遮罩、覆盖层高于顶栏/dock、悬停窗口吸附、顶栏/dock 与四角吸附=全屏、单击截窗、拖框、Esc 取消、确认后保存+剪贴板）；libnotify 通知（标题/正文、应用名正确、点击打开）；剪贴板；设置页；语言包；D-Bus 触发；托盘（顶栏图标/菜单）。剩余：多显示器 / 多 X screen / 负坐标未验证。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |

@@ -20,11 +20,12 @@
 | "功能热键（如长截图/自定义动作）" | `create` 里 `lists.add` 到 `hotkey_list`（**不要自己 RegisterHotKey**） | `generic` 片段 |
 | "加几个设置项" | 实现 `shot.configurable` | 任意模板 |
 | "把 OpenCV 带进进程供别的插件用" | `shot.lib_provider` + metadata `provides` | `lib_provider` |
+| "新增一条流水线：录屏/连拍/批处理编排" | metadata `role: "pipeline_host"` + `consumes: [<接口 id>...]`，worker 里用 `shot.host.capabilities`（`count`/`get`）取其它插件的能力表 | `pipeline_host`（pipeline 叠加包） |
 | "换保存格式/目录/命名" | `shot.image_saver` + `shot.configurable` | `image_saver` |
 | "自定义窗口/覆盖层/托盘" | `shot.ui_provider` | 无模板 |
 | "替换抓屏（GDI → 别的 API）" | `shot.screen_capture` | 无模板 |
 
-## 2. 能力契约速查（ABI 2.0）
+## 2. 能力契约速查（ABI 2.1）
 
 | interface id | 结构体 | 关键语义 |
 | --- | --- | --- |
@@ -36,7 +37,8 @@
 | `shot.ui_provider` | `ShotUIProviderV1` | 宿主只调 `init`/`deinit`/`post_to_plugin`；窗口/线程全归插件 |
 
 宿主服务：`shot.host.config`、`shot.host.event_bus`、`shot.host.plugin_lists`、
-`shot.host.plugin_registry`、`shot.host.board_msg`（旧接口）。
+`shot.host.plugin_registry`、`shot.host.capabilities`（0.2.0 起：按 interface id 枚举
+加载顺序里实现了它的插件，流水线插件靠它消费采集/处理/保存能力）、`shot.host.board_msg`（旧接口）。
 插件侧封装（`#include "shot_plugin_helpers.h"`）：`shot::Logger` / `shot::Config` /
 `shot::EventBus` / `shot::PluginLists` / `shot::PluginRegistry` / `shot::I18n`。
 
@@ -44,9 +46,9 @@
 
 | 主题 | 方向 | 负载 |
 | --- | --- | --- |
-| `capture.request` | 任意 → 流水线 | 空 = 整屏；`{"mode":"region","region":{x,y,width,height}}` = 裁剪；`{"mode":"region"}` = 请求框选（流水线忽略） |
-| `capture.done` | 流水线 → 订阅者 | `{"path":"...","width":1920,"height":1080,"processors":2}`；`path` 是**最终绝对路径**，`path` 可能为空（保存器没写回时只警告） |
-| `capture.failed` | 流水线 → 订阅者 | `{"stage":"capture"\|"save","reason":"..."}` |
+| `capture.request` | 任意 → `capture.pipeline` 插件 | 空 = 整屏；`{"mode":"region","region":{x,y,width,height}}` = 裁剪；`{"mode":"region"}` = 请求框选（流水线忽略） |
+| `capture.done` | `capture.pipeline` 插件 → 订阅者 | `{"path":"...","width":1920,"height":1080,"processors":2}`；`path` 是**最终绝对路径**，`path` 可能为空（保存器没写回时只警告） |
+| `capture.failed` | `capture.pipeline` 插件 → 订阅者 | `{"stage":"capture"\|"save","reason":"..."}` |
 | `config.applied` | 宿主 → 插件 | 空；一批设置提交完成，插件可据此重算派生状态 |
 | `lists.changed` | 宿主 → 订阅者 | `{"list":"<list id>"}` |
 | `plugins.changed` | 宿主 → 插件 | JSON：插件启停结果 |
@@ -84,7 +86,7 @@ bus.publish("lists.add", R"json({
 
 | 需求 | 对用户说 |
 | --- | --- |
-| 录屏 / GIF / 多帧 | "当前插件契约只支持单帧截图，录屏需要宿主新增采集能力，得改宿主源码，离线 SDK 做不到。" |
+| 录屏 / GIF / 多帧 | "0.2.0 起可以做成一条新的**流水线插件**（pipeline SDK 的 `pipeline_host` 模板 + 能力代理），但连续取帧、编码、帧率与交互都要自己实现，工作量和独立应用相当；当前官方没有录屏成品。" |
 | OCR / 人脸/物体识别 | "离线 SDK 不含 OCR/模型运行时；要做得自带模型或第三方库，属于定制项目。" |
 | 标注/画框/图片编辑器 | "这需要一个完整的 UI 插件（窗口+交互+撤销），工作量和独立应用相当，建议单独立项。" |
 | 上传图床/网盘 | "可以写，但需要你提供接口地址与凭据，并确认允许插件以你的权限联网；还会涉及重试与失败处理。先做本地归档吗？" |

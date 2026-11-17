@@ -151,7 +151,7 @@ Check "悬停截图已保存" (Test-Path $hoverShot) $hoverShot
 Check "边框/折角使用主题色" (Test-ThemeColorNearRect $hoverShot $rect) "#4C9AFF"
 
 Click-At $centerX $centerY
-$saved = Wait-LogPattern "CapturePipeline: 已保存" 25 -SinceLine $mark
+$saved = Wait-LogPattern "[capture.pipeline] 已保存" 25 -SinceLine $mark
 Check "单击截取窗口" ($null -ne $saved) ([string]$saved)
 $file = Get-NewestSavedFile $saveDir $beforeName
 if ($file) {
@@ -176,7 +176,7 @@ Check "覆盖层再次显示" ($null -ne $shownAgain) ([string]$shownAgain)
 Start-Sleep -Milliseconds 400
 Invoke-MouseDrag 120 120 620 520
 Start-Sleep -Milliseconds 300
-$savedDrag = Wait-LogPattern "CapturePipeline: 已保存" 25 -SinceLine $mark
+$savedDrag = Wait-LogPattern "[capture.pipeline] 已保存" 25 -SinceLine $mark
 Check "拖动完成采集" ($null -ne $savedDrag) ([string]$savedDrag)
 $dragFile = Get-NewestSavedFile $saveDir $beforeName
 if ($dragFile) {

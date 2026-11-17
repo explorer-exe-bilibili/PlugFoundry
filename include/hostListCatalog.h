@@ -42,8 +42,8 @@ class PluginBase;
 //      lists.update、落盘走 lists.commit。
 //    · 插件贡献：任意 list id 在第一次 lists.add 时自动注册；宿主按 owner
 //      （= 贡献者插件 id）记账，插件被禁用/卸载时 removeOwner 清掉它的全部贡献。
-//      tray_command_list 由宿主预置 core 三项（截屏 / 打开设置 / 退出），
-//      插件贡献的条目按 order 插进来。
+//      tray_command_list 由宿主预置 core 两项（打开设置 / 退出）；截屏 / 区域截屏
+//      等命令由流水线插件自己贡献（宿主零截图知识），插件条目按 order 插进来。
 //
 //  线程模型（契约要求 list_json 任意线程可调，而列表变更只在 main 线程）：
 //    · m_mutex 只保护数据本身：list_* 服务函数持它读取/序列化，返回调用方缓冲。
@@ -349,10 +349,10 @@ private:
      * @brief 重建 plugin_list：把已安装插件记录 + metadata 投影成只读清单。
      *
      * 数据来源是 PluginManager::getInstalledPlugins()（含被禁用与加载失败的记录）
-     * 以及每个包 DLL 尾部的 metadata（description / provides / requires 只在
-     * metadata 里）。metadata 通过 PluginPackageMeta::readFromFile 读取，不缓存：
-     * 重建只发生在插件加载/启停与配置提交这些低频路径上，而缓存会在重装/替换
-     * DLL 后变旧；逐包读一次文件尾比维护失效规则更不容易出错。
+     * 以及每个包 DLL 尾部的 metadata（description / role / provides / requires /
+     * consumes 只在 metadata 里）。metadata 通过 PluginPackageMeta::readFromFile
+     * 读取，不缓存：重建只发生在插件加载/启停与配置提交这些低频路径上，而缓存会在
+     * 重装/替换 DLL 后变旧；逐包读一次文件尾比维护失效规则更不容易出错。
      *
      * 插件没有 metadata（或 metadata 里找不到自己的 id）时按 id 兜底：name 用 id、
      * description 为空、provides/requires 为空数组——宁可少显示，不把别的插件

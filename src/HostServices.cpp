@@ -13,6 +13,7 @@
 #include <spdlog/spdlog.h>
 
 #include "config.h"
+#include "hostCapabilityBroker.h"
 #include "hostI18n.h"
 #include "hostListCatalog.h"
 #include "hostPluginRegistry.h"
@@ -126,8 +127,8 @@ void* HostServices::hostQueryInterface(void* /*ctx*/, const char* ifaceId, uint3
     if (ifaceId == nullptr) {
         return nullptr;
     }
-    // 每个服务只有一张表：事件总线/宿主配置/看板广播定义在本 TU，列表目录与
-    // 插件注册表的表定义在各自类的 .cpp 里，这里只做 id 分发，不再重复定义。
+    // 每个服务只有一张表：事件总线/宿主配置/看板广播定义在本 TU，列表目录、
+    // 插件注册表与能力代理的表定义在各自类的 .cpp 里，这里只做 id 分发，不再重复定义。
     if (std::strcmp(ifaceId, SHOT_HOST_IFACE_CONFIG) == 0) {
         return const_cast<ShotHostConfigV1*>(&g_hostConfig);
     }
@@ -142,6 +143,9 @@ void* HostServices::hostQueryInterface(void* /*ctx*/, const char* ifaceId, uint3
     }
     if (std::strcmp(ifaceId, SHOT_HOST_IFACE_PLUGIN_REGISTRY) == 0) {
         return const_cast<ShotHostPluginRegistryV1*>(HostPluginRegistry::service());
+    }
+    if (std::strcmp(ifaceId, SHOT_HOST_IFACE_CAPABILITIES) == 0) {
+        return const_cast<ShotHostCapabilitiesV1*>(HostCapabilityBroker::service());
     }
     return nullptr;  // 其它 id 暂不支持：插件按"没有这个服务"安静降级。
 }

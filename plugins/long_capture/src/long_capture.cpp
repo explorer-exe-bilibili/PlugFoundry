@@ -161,6 +161,23 @@ bool LongCapture::start(const ShotHostServices* host) {
         shot::Logger(host).warn("[long_capture] 发布热键标签译文失败（设置页会显示 key）");
     }
 
+    // CLI 别名：宿主只读 cli_command_list 快照，按 event/data/expect/fail/timeout_ms
+    // 执行（宿主零截图知识）。长截图要等用户选窗口、滚动、保存，所以超时放宽到 5 分钟；
+    // 本插件只在 Windows 构建，别的平台没有这个别名是符合预期的。
+    nlohmann::json cliCommand;
+    cliCommand["list"] = "cli_command_list";
+    cliCommand["owner"] = kLongCapture.id;
+    cliCommand["items"] = nlohmann::json::array();
+    cliCommand["items"].push_back({{"id", "long-capture"},
+                                   {"event", kTopicStart},
+                                   {"data", ""},
+                                   {"expect", {"capture.done"}},
+                                   {"fail", {"capture.failed"}},
+                                   {"timeout_ms", 300000}});
+    if (!bus.publish(kTopicListsAdd, cliCommand.dump())) {
+        shot::Logger(host).warn("[long_capture] 发布 CLI 别名 long-capture 失败（事件队列满或宿主太旧）");
+    }
+
     // 旧版把长期热键存在自己的配置项 long_capture.main/hotkey 里；现在归 hotkey.main
     // 统一管理。首次启动搬一次（新键已有值时不覆盖），否则用户原来的组合键会被重置。
     {

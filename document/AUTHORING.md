@@ -236,7 +236,7 @@ const ShotModule kModule = {
 - 生命周期顺序：`module->init(host, 0)` → 每个索引 `create(index, host)` →（运行）→
   `destroy` → `module->shutdown()` → 卸载 DLL。
 - `create/destroy` 必须成对；宿主绝不 `delete` 插件的实例。
-- `init` 里不要创建依赖屏幕/UI 的东西（`--capture`、无桌面场景也会走加载）。
+- `init` 里不要创建依赖屏幕/UI 的东西（一次性 CLI 与无桌面场景也会走加载）。
 
 ### 4.3 能力目录与函数表
 
@@ -618,8 +618,10 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
    - 不要带任何基础依赖 DLL（`opencv_*.dll` / `fmt` / `spdlog` / `glfw3` 等），
      需要 OpenCV 就声明依赖宿主已有的 provider。
 3. 启动宿主。新插件**默认启用**；只有 `config.json` 里 `plugins.disabled` 数组列出的才禁用。
-4. 冒烟：`Plugin-shot.exe --capture` → exit 0，日志有 `Capture saved:`；`--settings` 能看到
-   插件与配置项；`host.log` 有插件 id、无 error。
+4. 冒烟：`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+   → exit 0，stdout 有 `capture.done` JSON；`--settings` 能看到
+   插件与配置项；`host.log` 有插件 id、无 error。（`capture.pipeline` 已加载时
+   `--capture` 别名等价。）
 5. 测试完恢复 `config.json` 备份（若测试改过配置）。
 
 卸载：关闭宿主 → 删除该 DLL → 重启。可选：清掉 `config.json` 里该插件 id 的配置键（不清也
@@ -657,7 +659,8 @@ log.debug("archived " + path);
 2. ABI 是否匹配：`host.log` 里 `abi` 相关行；插件 `metadata.abi` 与 SDK `manifest.abi`。
 3. 依赖是否满足：`requires` 里 `core` / `opencv` 的提供者是否存在、版本是否够。
 4. 事件有没有到：临时订阅 `*`（开发期）看 `capture.done` 是否发布；检查主题拼写。
-5. 效果有没有：用 `--capture` 单次复现，确认输出路径与文件内容；检查是否被内置插件覆盖。
+5. 效果有没有：用 `--publish capture.request --expect capture.done --fail capture.failed`
+   （或 `--capture` 别名）单次复现，确认输出路径与文件内容；检查是否被内置插件覆盖。
 6. 崩溃/卡死：先移除该 DLL 复现宿主正常，再缩小到具体回调；检查越界写、异常跨边界、
    未 `join` 的线程、未注销的窗口类。
 
@@ -705,9 +708,9 @@ log.debug("archived " + path);
 
 | 轴 | 当前值 | 载体 | 变化规则 |
 | --- | --- | --- | --- |
-| 宿主版本 | 0.1.0 | exe / git tag | 产品发布节奏 |
+| 宿主版本 | 0.2.0 | exe / git tag | 产品发布节奏 |
 | SDK 包版本 | 与宿主同版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
-| ABI 版本 | **2.0** | `include/plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加能力 = minor+1；破坏 = major+1 |
+| ABI 版本 | **2.1** | `include/plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加能力 = minor+1；破坏 = major+1 |
 
 加载规则：
 
@@ -741,7 +744,8 @@ log.debug("archived " + path);
 - [ ] `cmake --build build` exit 0，产物 `build/bin/plugins/<target>.dll`
 - [ ] `Plugin-shot.exe --test-plugin <dll> --json-out report.json` exit 0，`summary.fail == 0`
 - [ ] DLL 只导出 `shot_module_entry`；metadata 贴尾完整（自检会查）
-- [ ] 宿主 `--capture` 冒烟 exit 0，能看到插件效果，`host.log` 无 error
+- [ ] 宿主 `--publish capture.request --expect capture.done --fail capture.failed`（或
+      `--capture` 别名）冒烟 exit 0，能看到插件效果，`host.log` 无 error
 - [ ] 设置页能看到插件行与配置项；改值保存后重启仍生效
 - [ ] README 写清功能/配置/验证/限制；交付说明含安装、卸载、风险
 
@@ -753,7 +757,8 @@ log.debug("archived " + path);
 | `docs/ABI_POLICY.md` | 只追加规则、版本规则、interface id / 配置 key 登记 |
 | `docs/LISTS.md` | 列表协议、各 list id schema、owner/order/清理 |
 | `docs/EVENT_BUS.md` | 主题约定、线程模型、64 KiB 限制 |
-| `docs/CAPTURE.md` | 采集/处理/保存流水线、`capture.*` 负载、失败语义 |
+| `docs/CAPTURE.md` | 采集流水线插件（`plugins/capture_pipeline`）、`capture.*` 负载、失败语义、CLI 别名 |
+| `docs/PIPELINE.md` | 通用流水线（0.2.0+）：能力代理 `shot.host.capabilities`、`role`/`consumes`、零宿主改动新增流水线 |
 | `docs/I18N.md` | 语言表、`i18n_source_list` / `i18n_list`、回退链 |
 | `docs/SETTINGS.md` | `config_list` schema、控件映射、应用/取消语义 |
 | `docs/PLATFORMS.md` | Windows/Linux 平台支持矩阵与已知限制 |

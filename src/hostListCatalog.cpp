@@ -74,8 +74,9 @@ const char kPluginListId[] = "plugin_list";              /**< 宿主生成：已
 // 这一层的约定（document/SETTINGS.md §3.1），换入口插件时只改这一处与设置页。
 const char kEntryPluginId[] = "settings_ui.main";
 
-// "core" 是宿主自己的 owner：core 的托盘命令是预置项，插件既不能添加、也不能删除，
-// 否则用户可能把「退出」菜单从托盘里弄丢。
+// "core" 是宿主自己的 owner：core 的托盘命令（打开设置 / 退出）是预置项，插件既
+// 不能添加、也不能删除，否则用户可能把「退出」菜单从托盘里弄丢。截屏类命令由
+// 流水线插件自己贡献，宿主不再预置。
 const char kCoreOwner[] = "core";
 
 // order 缺省值：没有 order 的条目排在所有显式 order 之后；同 order 保持插入顺序。
@@ -524,6 +525,25 @@ nlohmann::json pluginMetaArray(const Plugin::PluginMetaEntry* meta, bool forRequ
     return out;
 }
 
+/**
+ * @brief 把 metadata 里的 consumes 接口 id 转成 JSON 数组（plugin_list 的投影字段）。
+ *
+ * consumes 是声明式依赖：消费者用它声明"我会通过能力代理借用这些接口"，宿主用它
+ * 排加载顺序与做禁用保护；它是声明不是事实，运行期是否真有提供者以 broker 为准。
+ * @param[in] meta metadata 条目；nullptr 表示插件没有 metadata，返回空数组。
+ * @return 接口 id 数组；旧 metadata 没有该字段时为空数组。
+ */
+nlohmann::json pluginConsumesArray(const Plugin::PluginMetaEntry* meta) {
+    nlohmann::json out = nlohmann::json::array();
+    if (meta == nullptr) {
+        return out;
+    }
+    for (const std::string& interfaceId : meta->consumes) {
+        out.push_back(interfaceId);
+    }
+    return out;
+}
+
 }  // namespace
 
 namespace Host {
@@ -532,31 +552,12 @@ HostListCatalog::HostListCatalog(std::mutex& lifecycleMutex)
     : m_lifecycleMutex(&lifecycleMutex), m_mainThread(std::this_thread::get_id()) {
     activeCatalog.store(this);
 
-    // 预置 core 的托盘命令。托盘只是渲染器，菜单里必须永远有这三项：插件被禁用 /
-    // 加载失败时，用户仍然要能截屏、打开设置、退出。owner = "core" 的条目在
+    // 预置 core 的托盘命令。托盘只是渲染器，菜单里必须永远有这两项：插件被禁用 /
+    // 加载失败时，用户仍然要能打开设置、退出。owner = "core" 的条目在
     // lists.remove 里被拒绝，所以插件删不掉它们。
+    // 截屏 / 区域截屏不再由宿主预置：它们是流水线插件的职责（plugins/capture_pipeline
+    // 自己贡献 tray_command_list 条目），宿主保持零截图知识。
     // label 是文案 key：托盘按 display(core, label) 用 i18n_list 解析（document/I18N.md）。
-    nlohmann::json capture = {
-        {"id", "capture.request"},
-        {"owner", kCoreOwner},  // 消费方按 display(owner,label) 解析文本 key
-        {"label", "capture.request"},
-        {"event", "capture.request"},
-        {"data", ""},
-        {"order", 10},
-        {"separator", false},
-    };
-    nlohmann::json regionCapture = {
-        {"id", "region.capture"},
-        {"owner", kCoreOwner},
-        {"label", "region.capture"},
-        {"event", "capture.request"},
-        // 这条只是"请开始框选"的入口：mode=region 且不带 region，采集流水线会忽略它
-        // （不抓屏、不落盘），由 plugins/region_selector 弹出覆盖层；框选确认后它会再发
-        // 一条带 region 坐标的 capture.request，那才是真正要裁剪采集的请求。
-        {"data", R"json({"mode":"region"})json"},
-        {"order", 15},
-        {"separator", false},
-    };
     nlohmann::json settings = {
         {"id", "settings.open"},
         {"owner", kCoreOwner},
@@ -576,8 +577,6 @@ HostListCatalog::HostListCatalog(std::mutex& lifecycleMutex)
         {"separator", false},
     };
     ListState& tray = m_lists[kTrayCommandListId];
-    tray.entries.push_back(Entry{kCoreOwner, "capture.request", 10, dumpJson(capture)});
-    tray.entries.push_back(Entry{kCoreOwner, "region.capture", 15, dumpJson(regionCapture)});
     tray.entries.push_back(Entry{kCoreOwner, "settings.open", 20, dumpJson(settings)});
     tray.entries.push_back(Entry{kCoreOwner, "app.quit", 100, dumpJson(quit)});
 
@@ -1306,12 +1305,16 @@ void HostListCatalog::rebuildPluginListLocked() {
             {"name", name},
             {"description", (meta != nullptr) ? meta->description : std::string()},
             {"version", version},
+            // role 是可选的角色声明（如 pipeline_host）；空串 = 没有声明。
+            {"role", (meta != nullptr) ? meta->role : std::string()},
             {"state", pluginStateName(info.state)},
             // enabled 与注册表 is_enabled 语义一致：加载失败但用户没关它 → true。
             {"enabled", manager != nullptr && manager->isPluginEnabled(info.id)},
             {"entry", info.id == kEntryPluginId},
             {"provides", pluginMetaArray(meta, /*forRequires=*/false)},
             {"requires", pluginMetaArray(meta, /*forRequires=*/true)},
+            // consumes 是声明式依赖：设置页据此提示"禁用它会破坏谁的流水线"。
+            {"consumes", pluginConsumesArray(meta)},
         };
         entries.push_back(Entry{info.id, info.id, 0, dumpJson(entry)});
     }

@@ -35,15 +35,16 @@ $script:UserAbsent = Join-Path $script:BackupRoot "user.absent"
 $script:BackedUp = $false
 
 # ---- 临时语言包 -----------------------------------------------------------
-# 两个包都声明 ja-JP 且都写 settings.open（用户包应胜出）；capture.request 只有
-# 官方包提供，用来证明"合并是逐 key 的"，而不是简单地把官方包整包丢掉。
+# 两个包都声明 ja-JP 且都写 settings.open（用户包应胜出）；app.quit 只有官方包
+# 提供（0.2.0 起 core 托盘项只剩 settings.open / app.quit），用来证明"合并是
+# 逐 key 的"，而不是简单地把官方包整包丢掉。
 $officialPack = @'
 {
   "@meta": { "tag": "ja-JP", "name": "日本語（公式）", "fallback": "en-US" },
   "texts": {
     "core": {
       "settings.open": "設定（公式）",
-      "capture.request": "撮影（公式）"
+      "app.quit": "終了（公式）"
     }
   }
 }
@@ -166,7 +167,9 @@ try {
         $userText = Wait-LogPattern "[設定（ユーザー）→settings.open]" 20 $mark
         Check "托盘 label = 用户包文本（同 key 用户包胜出）" ($null -ne $userText) ([string]$userText)
 
-        $officialText = Wait-LogPattern "[撮影（公式）→capture.request]" 20 $mark
+        # 0.2.0 起 core 托盘项只有 settings.open / app.quit：官方包翻译 app.quit，
+        # 用户包只覆盖 settings.open，所以这里应看到官方包的 app.quit 文本。
+        $officialText = Wait-LogPattern "[終了（公式）→app.quit]" 20 $mark
         Check "托盘 label = 官方包文本（未被覆盖的 key 生效）" ($null -ne $officialText) ([string]$officialText)
 
         $fresh = Get-FreshLogLines $mark

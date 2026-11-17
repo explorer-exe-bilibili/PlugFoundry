@@ -2,9 +2,10 @@
 #  e2e_hotkey_capture.ps1 —— 常驻模式 + 全局热键 + 采集链路
 #
 #  断言：常驻宿主启动 → 按配置里登记的"截屏热键"注入一次 → 日志出现
-#        "CapturePipeline: 已保存" → 产生新的截图文件。
+#        `[capture.pipeline] 已保存` → 产生新的截图文件。
 #
-#  用例覆盖：hotkey 插件（注册/触发）、capture 流水线（worker 线程）、image_saver。
+#  用例覆盖：hotkey 插件（注册/触发）、capture.pipeline 流水线插件（worker 线程）、
+#  image_saver。0.2.0 起流水线在插件里，日志前缀是 `[capture.pipeline]`；
 #  热键从 config.json 的 hotkey.main/capture 读（列表驱动后的新键，旧键
 #  capture_hotkey 兜底），默认 Ctrl+Alt+S；
 #  解析不了的写法会跳过按键（只验证注册日志），不会误判。
@@ -46,7 +47,7 @@ if ($null -eq $virtualKeys) {
     Check "热键可解析（能注入按键）" $false ("无法解析热键文本：{0}" -f $hotkeySpec)
 } else {
     Send-KeyCombo $virtualKeys
-    $savedLine = Wait-LogPattern "CapturePipeline: 已保存" 25 -SinceLine $mark
+    $savedLine = Wait-LogPattern "[capture.pipeline] 已保存" 25 -SinceLine $mark
     Check "热键触发采集并落盘" ($null -ne $savedLine) ([string]$savedLine)
 }
 

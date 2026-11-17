@@ -252,6 +252,7 @@ list id 的 schema 与消费方解释（见 §5）。因此给条目加字段只
 | `i18n_source_list` | 插件 / 语言包贡献 | 插件在 `create()`/`init()` 里 `lists.add` 语言表（helper 拼好）；外部语言包由翻译插件贡献 `target`/`priority` 与 `@language/` 声明；宿主只读、合并生成 `i18n_list` | 宿主 | §5.3 |
 | `i18n_list` | 宿主生成（只读快照） | 宿主按当前语言把 core 文案 + `i18n_source_list` 投影；插件不能 add/remove | 设置页 / 托盘 / 插件 helper | §5.4 |
 | `hotkey_list` | 插件贡献（`hotkey.main` 自己贡献三条内置项） | 各插件 `lists.add` / `lists.remove`；`hotkey.main` 只读快照并据此注册全局热键 | `hotkey.main`（provider） | §5.5 |
+| `cli_command_list` | 插件贡献 | `plugins/capture_pipeline` 等插件 `lists.add` / `lists.remove`；宿主只读快照，把 `--<id>` 映射成"发布 `event` 并等待 `expect`" | 宿主（CLI 解析） | §5.7 |
 
 ### 5.1 `config_list`
 
@@ -294,25 +295,36 @@ list id 的 schema 与消费方解释（见 §5）。因此给条目加字段只
 
 ### 5.2 `tray_command_list`
 
-托盘菜单的唯一数据源。宿主在 `HostListCatalog` 构造时预置 core 四项（owner = `"core"`，
+托盘菜单的唯一数据源。宿主在 `HostListCatalog` 构造时预置 core **两项**（owner = `"core"`，
 插件不能 remove）：
 
 ```json
 [
-  {"id":"capture.request","label":"capture.request","event":"capture.request","data":"","order":10,"separator":false},
-  {"id":"region.capture","label":"region.capture","event":"capture.request","data":{"mode":"region"},"order":15,"separator":false},
   {"id":"settings.open","label":"settings.open","event":"settings.open","data":"","order":20,"separator":false},
   {"id":"app.quit","label":"app.quit","event":"app.quit","data":"","order":100,"separator":false}
 ]
 ```
 
-core 四项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
-`display("core", label)` 用 `i18n_list` 解析成「截屏 / 区域截屏 / 打开设置 / 退出」
-或英文。插件贡献的 `label` 同样允许 key 或字面量；托盘不认识 key 时原样显示。
+> **0.2.0 变更**：core 预置项从四项减到两项。「截屏 / 区域截屏」两条不再由宿主预置，
+> 改由流水线插件 `plugins/capture_pipeline`（owner `"capture.pipeline"`）贡献，`order`
+> 10 / 20，label 用它自己的 i18n 文案。这样托盘不认识截图语义，宿主保持零截图知识
+> （见 [`PIPELINE.md`](PIPELINE.md) §1）。
+
+core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
+`display("core", label)` 用 `i18n_list` 解析成「打开设置 / 退出」或英文。插件贡献的
+`label` 同样允许 key 或字面量；托盘不认识 key 时原样显示。`capture.pipeline` 贡献的两条
+（示例，实际 label 是它自己的 i18n key）：
+
+```json
+[
+  {"id":"capture.request","label":"capture.request","event":"capture.request","data":"","order":10,"separator":false},
+  {"id":"region.capture","label":"region.capture","event":"capture.request","data":{"mode":"region"},"order":20,"separator":false}
+]
+```
 
 `region.capture` 的 `data` 是 **JSON 对象** `{"mode":"region"}`（不是字符串）：托盘把
 `data` 原样透传，点击后所有订阅者收到的事件负载就是这段 JSON 文本。`capture.request`
-的 `mode=region` 语义见 `document/CAPTURE.md` §3.1——`plugins/region_selector` 收到
+的 `mode=region` 语义见 [`CAPTURE.md`](CAPTURE.md) §2——`plugins/region_selector` 收到
 “带 mode、不带 region”的请求会弹框选覆盖层，用户确认后再发一条**带 `region`** 的
 `capture.request`。这条触发请求会被流水线**忽略**（不采集、不落盘、不发 `capture.*`），
 不会再额外存一张全屏图；如果 region_selector 没加载/被禁用，只是没人弹框选。
@@ -478,9 +490,10 @@ core 四项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 
 ```json
 [
-  {"id":"image_saver.main","name":"Image Saver","description":"PNG/JPEG 图片保存",
-   "version":"0.1.0","state":"loaded","enabled":true,"entry":false,
-   "provides":[],"requires":["core>=0.1.0"]}
+  {"id":"capture.pipeline","name":"Capture Pipeline","description":"采集 → 处理 → 保存的截图流水线",
+   "version":"0.2.0","state":"loaded","enabled":true,"entry":false,"role":"pipeline_host",
+   "consumes":["shot.screen_capture","shot.image_processor","shot.image_saver"],
+   "provides":[],"requires":["core>=0.2.0"]}
 ]
 ```
 
@@ -493,6 +506,8 @@ core 四项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 | `state` | string | ✅ | 注册表状态名的字符串形式：`loaded` / `disabled` / `failed` / `unknown`（对应 `SHOT_PLUGIN_STATE_*`） |
 | `enabled` | bool | ✅ | 用户是否启用（与注册表 `is_enabled` 语义一致；`failed` 仍可能是 `true`——用户没关它，只是这次没起来） |
 | `entry` | bool | ✅ | 是否是设置页入口插件（`id == "settings_ui.main"`）。宿主只投影标记，消费方据此把入口行置灰；"入口"不是通用 ABI 概念 |
+| `role` | string | ✅（无则 `""`） | metadata 的 `role`（如 `"pipeline_host"`）；没有 metadata 或没写时为空串。只用于展示/排查，见 [`PIPELINE.md`](PIPELINE.md) §3 |
+| `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"依赖哪些能力"，宿主已按它做过加载顺序/禁用保护/卸载顺序 |
 | `provides` | array&lt;string&gt; | ✅ | metadata 的 `provides` 名字列表；没有 metadata 时 `[]` |
 | `requires` | array&lt;string&gt; | ✅ | metadata 的 `requires` **原文**（含版本运算符，如 `"core>=0.1.0"`）；没有 metadata 时 `[]` |
 
@@ -514,7 +529,48 @@ core 四项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 - **为什么不给 `ShotPluginStatus` 加 `description`**：数据形状不进 ABI（§1）。新增字段
   一律开新 list id + JSON schema，注册表结构体保持冻结。
 
-### 5.7 登记一个新列表的规则
+### 5.7 `cli_command_list`
+
+**插件贡献的命令行别名表**：宿主遇到不认识的 `--<name>` 时读这份快照，把
+`--<name>` 等价展开成一次"发布 `event` + 等待 `expect`/`fail`"的通用流程
+（0.2.0 起 `--capture` 就是这样来的，见 [`CAPTURE.md`](CAPTURE.md) §7.2）。宿主**不认识**
+任何具体主题，别名全部由插件在 `create()` / `init()` 里 `lists.add`。
+
+`plugins/capture_pipeline` 的贡献示例（实际 `data` 是 JSON **文本**，注意转义）：
+
+```json
+{"list":"cli_command_list","owner":"capture.pipeline","items":[
+  {"id":"capture","event":"capture.request","data":"",
+   "expect":["capture.done"],"fail":["capture.failed"],"timeout_ms":60000},
+  {"id":"capture-region","event":"capture.request","data":"{\"mode\":\"region\"}",
+   "expect":["capture.done"],"fail":["capture.failed"],"timeout_ms":120000}
+]}
+```
+
+条目 schema（由宿主解释）：
+
+| 字段 | 类型 | 必填 | 含义 |
+| --- | --- | --- | --- |
+| `id` | string | ✅ | 别名（**不带 `--` 前缀**，如 `"capture"` 对应 `Plugin-shot --capture`）；同一 owner 内唯一，发布后不要改 |
+| `event` | string | ✅ | 展开时发布的事件主题 |
+| `data` | string | 可选 | 事件负载，**JSON 文本**（字符串原样发布；空串/缺省 = 空负载）。不要写 JSON 对象——列表快照里它必须是字符串 |
+| `expect` | array&lt;string&gt; | 可选 | 等待的"成功"主题；命中任意一个即把该事件 payload 原样打印到 stdout、退出码 0。缺省 `[]`（此时只能等 `fail` 或超时，不推荐） |
+| `fail` | array&lt;string&gt; | 可选 | 等待的"失败"主题；命中任意一个退出码 1。缺省 `[]` |
+| `timeout_ms` | number | 可选 | 超时毫秒数，缺省 **60000**；超时退出码 1 |
+
+规则：
+
+- **别名在插件加载后才存在**：进程启动时宿主先初始化（加载插件、处理 `lists.add`），再查
+  快照；插件被禁用/卸载/加载失败时，对应 `--<name>` 就是普通未知参数（退出码 2）。
+- **宿主原生命令优先**：`--settings` / `--quit` / `--publish` / `--data` / `--expect` /
+  `--fail` / `--timeout-ms` / `--test-plugin` / `--help` 不走别名表，插件不要用这些 id。
+- `id` 应全局唯一；两个 owner 贡献同一个 id 属于未定义行为，不要依赖覆盖顺序。
+- 宿主只读快照，不改写、不缓存条目，也不解释 `event`/`expect` 里的主题含义；主题有没有人
+  发布、负载什么格式，都是插件之间的事。
+- 别名是**一次性**的：命中后打印 payload 并退出，不进入常驻（与 `--publish` 相同）。
+- 和 `tray_command_list` / `hotkey_list` 一样，插件卸载时宿主按 owner 自动清掉它的条目。
+
+### 5.8 登记一个新列表的规则
 
 1. 选 list id：全小写 + 下划线，建议以 `_list` 结尾；宿主内置列表用 `<名词>_list`
    （如 `config_list`），第三方列表加作者前缀避免与将来的内置列表撞名

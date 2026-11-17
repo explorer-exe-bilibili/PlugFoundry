@@ -48,12 +48,16 @@
  *
  * @note 追加字段、新增 interface id 时递增；追加出来的字段老宿主永远不会调用，
  *       因此"必须执行"的语义不能靠追加字段表达。
+ * @note 2.1 追加了宿主能力代理服务 `shot.host.capabilities`（`ShotHostCapabilitiesV1`
+ *       + `ShotHostCapabilityV1`）：流水线/组合类插件可以枚举并借用其它插件的具名
+ *       能力表，宿主不再内置"采集 → 处理 → 保存"的编排（见 document/ABI_POLICY.md
+ *       §4.2、document/CAPTURE.md）。这是纯追加：老插件不认识该服务，安静降级。
  * @note 2.0 起，"给 UI/宿主提供一批数据"不再对应新的能力或服务：定义一个新 list id
  *       + JSON schema，由插件在运行期用 `lists.add` 注册、宿主用 `lists.changed`
  *       通知、写值/提交用 `lists.update` / `lists.commit`（见 document/LISTS.md）。
  *       因此此后新增列表类型不需要再改 ABI。
  */
-#define SHOT_ABI_MINOR 0
+#define SHOT_ABI_MINOR 1
 
 // ============================================================================
 //  前向 typedef

@@ -9,7 +9,8 @@
 #       在 WSL Ubuntu 24.04 + GCC 13.3（与 ubuntu-latest 等价工具链）实测通过：
 #         configure ✅  build ✅（宿主 + settings_ui/image_saver/example_processor/
 #         opencv_provider 全部产出 .so）  `Plugin-shot --help` ✅（exit 0）
-#         无头 `Plugin-shot --capture` ✅ 验证到 dlopen 加载 4 个插件、
+#         无头 `Plugin-shot --publish capture.request --expect capture.done`（0.2.0 起宿主
+#         通用 CLI；旧的内置 --capture 已改为插件别名）✅ 验证到 dlopen 加载插件、
 #         贴尾 metadata 解析、OpenCV provider 报 4.12.0、事件总线/退出路径。
 #         另外用 `git archive HEAD` 在 ext4 上按本 workflow 的 preset 流程
 #         （干净 checkout + `cmake --preset release` + `cmake --build --preset

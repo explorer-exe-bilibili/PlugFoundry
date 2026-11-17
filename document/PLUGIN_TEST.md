@@ -47,8 +47,9 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 | `--language <tag>` | i18n 快照使用的语言标签，默认 `en-US`；写进隔离配置的 `core/language` |
 | `--verbose` | 人类摘要里同时打印 PASS/SKIP 明细（默认只打印 FAIL/WARN） |
 
-`--test-plugin` 与 `--capture` / `--settings` **互斥**（同时给出 → 用法错误 exit 2），
-且自检不进入常驻主循环。
+`--test-plugin` 是**独占模式**：解析到它之后其余参数全部交给自检（`--json` / `--json-out` /
+`--timeout-ms` / `--language` …），不要与 `--settings` / `--publish` / 插件命令别名混用；
+自检不进入常驻主循环。
 
 ## 3. 检查项
 
@@ -126,10 +127,10 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 ```json
 {
   "tool": "plugin-shot-test",
-  "version": "0.1.0",
-  "versionFull": "0.1.0.183",
-  "abiComment": "宿主 ABI 2.0（x64/Debug）：插件必须用同一 ABI 主版本、同一架构……",
-  "hostAbi": { "major": 2, "minor": 0 },
+  "version": "0.2.0",
+  "versionFull": "0.2.0.203",
+  "abiComment": "宿主 ABI 2.1（x64/Debug）：插件必须用同一 ABI 主版本、同一架构……",
+  "hostAbi": { "major": 2, "minor": 1 },
   "build": { "platform": "Windows", "architecture": "x64", "compiler": "MSVC", "type": "Debug" },
   "dll": "D:\\...\\example_processor.dll",
   "copiedDll": "C:\\...\\Temp\\plugin-shot-test\\1234-1700000000000\\plugins\\example_processor.dll",
@@ -216,9 +217,9 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
   "回写后"的状态；它只影响隔离目录，不影响用户真实配置。
 - **看门狗超时是硬退出**：`--timeout-ms` 到期时进程直接 `_Exit(2)`，不会清理临时
   目录、不会写 JSON；排错时用 `--keep-data` 并检查 `<临时目录>/plugin-shot-test/`。
-- **不替代 `--capture` e2e**：自检能证明"能力回调按契约工作"，但不覆盖"截屏 → 处理 →
-  保存 → 通知/剪贴板"的完整链路；那部分由 `tools/verify/smoke_capture.ps1` /
-  `e2e_clipboard.ps1` 等真机脚本覆盖。
+- **不替代采集 e2e**：自检能证明"能力回调按契约工作"，但不覆盖"截屏 → 处理 →
+  保存 → 通知/剪贴板"的完整链路；那部分由 `tools/verify/smoke_capture.ps1`（0.2.0 用
+  `--publish capture.request --expect capture.done`）/ `e2e_clipboard.ps1` 等真机脚本覆盖。
 - **Linux/macOS**：自检代码跨平台（路径、环境变量、动态库扩展名都分了平台分支），
   但本轮只在 Windows 真机验证过；Linux 构建矩阵见 `document/PLATFORMS.md`。
 

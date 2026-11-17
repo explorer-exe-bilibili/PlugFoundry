@@ -1,5 +1,107 @@
 # 更新日志
 
+## 0.2.0 — 2026-11-17（流水线插件化）
+
+"宿主零流水线版本"：把截图编排从宿主搬进第一方插件，宿主只保留通用能力代理（broker）与
+通用 CLI。之后新增录屏/连拍/OCR 流水线只需插件 + metadata，宿主不再改。
+
+### Breaking
+
+- **宿主移除内置采集流水线**：删除 `Host::CapturePipeline`（`include/capturePipeline.h` /
+  `src/capturePipeline.cpp`）；宿主不再订阅 `capture.request`、不再做裁剪/处理/保存编排。
+  行为等价迁移到新插件 `plugins/capture_pipeline`（id `capture.pipeline`）：
+  - `capture.request` 三态语义、`capture.done` / `capture.failed` 负载与 `stage` 字符串
+    **保持不变**，clipboard / notify / region_selector / long_capture 等消费方无需改；
+  - 队列上限 4、worker 线程、"框选触发请求忽略不采集"等行为保持不变；日志前缀改为
+    `[capture.pipeline]`。
+- **`--capture` 不再是宿主内置命令**：它改为插件通过 `cli_command_list` 贡献的**别名**。
+  `capture.pipeline` 提供 `--capture` / `--capture-region` / `--region` / `--window`，
+  `long_capture` 提供 `--long-capture`。禁用/删除对应插件后，这些参数变成未知参数
+  （退出码 2）——旧脚本请改用 `--publish capture.request --expect capture.done
+  --fail capture.failed`（或确认插件已加载）。
+- **CLI 通用化**：宿主新增 `--publish <topic> [--data <json>] [--expect <topic[,topic]>]
+  [--fail <topic[,topic]>] [--timeout-ms N]`（发布事件并等待结果，命中 expect 打印该事件
+  payload、退出码 0；fail/超时 1；未知参数 2，默认超时 60s）与 `--quit`；`--settings` /
+  `--test-plugin` / `--help` 保留。
+- **托盘 core 预置项从四项减到两项**（打开设置 / 退出）；截屏 / 区域截屏两条改由
+  `capture.pipeline` 贡献（order 10/20，label 用插件自己的 i18n）。
+- **契约 ABI 2.0 → 2.1**（append-only）：新增宿主服务 `shot.host.capabilities`
+  （`ShotHostCapabilitiesV1`，`count`/`get`）；metadata 追加可选字段
+  `plugins[].role` / `plugins[].consumes`。**旧 ABI 2.0 插件二进制仍可加载**（major 相同）。
+
+### 新增
+
+- **通用能力代理 `shot.host.capabilities`**（`include/hostCapabilityBroker.h` +
+  `src/hostCapabilityBroker.cpp`）：按 interface id 枚举"加载顺序里真实实现了该接口"的
+  插件，返回能力表；宿主不解释表内容、不做调用方身份校验。流水线插件靠它消费采集/处理/
+  保存能力，新增可被消费的能力不需要改宿主。
+- **第一方插件 `plugins/capture_pipeline/`**（`PluginType::Generic`）：`role:
+  "pipeline_host"`，`consumes: ["shot.screen_capture", "shot.image_processor",
+  "shot.image_saver"]`，`interfaces: []`，`abi.minor=1`，`requires core>=0.2.0`；
+  worker 线程 + 队列 4、broker 取表、region 三态与失败语义、托盘两条命令、
+  `cli_command_list` 四条别名、i18n（zh-CN / en-US）。
+- **metadata `role` / `consumes` 语义**（`document/METADATA.md` §4.4、
+  `document/PIPELINE.md`）：
+  - 加载顺序：`consumes` 里的接口提供者先加载；
+  - 禁用保护：已加载 consumer 钉住的 provider 禁止禁用（`plugin.error.required_by`）；
+  - 卸载顺序：`PluginManager::unloadAll()` 改为**逆加载顺序**（消费者先销毁、提供者后销毁）；
+  - `plugin_list` 条目追加 `role` / `consumes` 字段。
+- **新列表 `cli_command_list`**（`document/LISTS.md` §5.7）：插件贡献命令行别名
+  （`id` / `event` / `data` / `expect` / `fail` / `timeout_ms`），宿主只读快照。
+- **新文档** `document/PIPELINE.md`：broker API、`role`/`consumes`、第三方接口命名空间、
+  "零宿主改动新增一条流水线"（含录屏伪代码）、权限/信任模型、常见错误。
+- **Pipeline SDK 叠加包** `plugin-shot-pipeline-sdk-<版本>-win64.zip`（`tools/plugin_sdk/
+  pipeline/`，含可离线编译的 `pipeline_host` 模板）；`package_sdk` 现产出三个 zip
+  （core / opencv / pipeline）。获取与构建见 `document/README_SDK.md`。
+
+### 变更
+
+- 宿主 `src/`、`include/`（`plugin_api` 契约头除外）里不再有截图编排代码；`--capture`
+  的实现只存在于插件与通用 CLI。
+- `document/CAPTURE.md` 重写为"流水线插件"版；根 README / README.en / AGENTS 同步
+  （架构图、插件列表、CLI、ABI 2.1、0.2.0 Breaking）；`document/PLATFORMS.md`、
+  `document/EVENT_BUS.md`、`document/LISTS.md`、`document/METADATA.md` 同步。
+- `tools/verify/` 脚本改用新 CLI：`smoke_capture.ps1` 用
+  `--publish capture.request --expect capture.done --fail capture.failed` 并解析 stdout 的
+  `capture.done` JSON（`path`/`width`/`height`）再校验 PNG；`smoke_cursor_capture.ps1` 用
+  `--capture` 别名；`e2e_hotkey_capture.ps1` / `smoke_region_window.ps1` 的日志锚点改为
+  `[capture.pipeline]` 的 `已保存`。
+- `skills/plugin-shot-dev/` 与 `dsh-plugin-shot-dev/skills/plugin-shot-dev/` 同步更新
+  `--capture` 相关命令，并加一句 pipeline SDK 指引。
+
+### 验证（0.2.0 本地集成回归）
+
+- **构建**：Windows Debug（`bash tools/verify/build.sh`）、Windows Release
+  （`build/Windows-release`，窗口子系统）、WSL Ubuntu 24.04（`build/Linux`）均 exit 0；
+  `--test-plugin capture_pipeline.dll` → PASS（12 pass / 0 fail / 3 skip，`consumes` 依赖
+  `screen_capture` / `example_processor` / `water_timestamp` / `image_saver` /
+  `opencv_provider` 一并拷入隔离目录）。
+- **e2e（Windows 真机，全绿）**：`smoke_capture` 8/8（解析 stdout `capture.done` JSON，
+  PNG 尺寸 = 物理桌面）、`smoke_plugin_test` 6/6、`e2e_hotkey_capture` 6/6、
+  `e2e_clipboard` 5/5、`smoke_settings` 5/5、`smoke_settings_i18n` 13/13、
+  `smoke_i18n_translator` 20/20、`smoke_cursor_capture` 13/13、`smoke_region_window` 11/11
+  （区域框选链路 `region_selector` → `capture.request(region)` → 插件裁剪/保存/剪贴板/通知）。
+- **手动边界**：`--capture` 别名 exit 0 且日志确认走 `cli_command_list`；禁用
+  `capture.pipeline` 后 `--capture` exit 2、`--publish capture.request` 超时 exit 1；
+  禁用 `screen_capture` 后失败事件 `{"stage":"capture","reason":...}` + exit 1；
+  `{"mode":"region"}` 占位请求不采集（只超时、不落盘）；解压
+  `dist/Plugin-shot-0.2.0-win64.zip` 后 `--help` / `--publish capture.request` 均正常。
+- 旧 **ABI 2.0** 插件（其余 13 个插件工程）在 2.1 宿主上加载/运行正常。
+
+### 兼容与升级
+
+- 旧 ABI 2.0 插件二进制可直接加载；用到 `shot.host.capabilities` 的新插件在老宿主上必须
+  判 `NULL` 降级。
+- 用户侧升级：插件目录需要新增 `capture_pipeline.dll`（随 0.2.0 包提供）；旧版本的
+  `--capture` 脚本建议改成通用 `--publish` 形式，或确认 `capture.pipeline` 已加载后继续用别名。
+- 0.1.0 的发布资产保留在 Releases 历史里。
+
+### 已知限制
+
+- 0.2.0 预编译包仍只提供 Windows x64；Linux SDK / Linux 预编译包未发布（Linux 源码构建已验证）。
+- 录屏、标注、OCR、上传仍未实现；录屏现在应按 `document/PIPELINE.md` §5 作为新插件加，
+  不需要改宿主。
+
 ## 0.1.0 — 2026-11-15（更新：插件开发链路）
 
 "插件开发者版本"：把插件开发变成**不需要宿主源码**的离线流程，并让 AI 能"一句话写插件"。

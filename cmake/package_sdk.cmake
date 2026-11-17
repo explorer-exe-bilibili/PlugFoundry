@@ -7,6 +7,7 @@
 #          [-DSDK_VERSION=0.1.0]                 \
 #          [-DHOST_PLATFORM=win64]               \
 #          [-DWITH_OPENCV=ON]                    \
+#          [-DWITH_PIPELINE=ON]                  \
 #          [-DCMAKE_COMMAND=<cmake 路径>]        \
 #          -P cmake/package_sdk.cmake
 #
@@ -16,20 +17,25 @@
 #    SDK_VERSION      缺省从 manifest.json 读
 #    HOST_PLATFORM    缺省从 manifest.json 的 platform 读，再缺省 win64
 #    WITH_OPENCV      缺省从 manifest.json 的 opencv_overlay 读（true/false）
+#    WITH_PIPELINE    缺省从 manifest.json 的 pipeline_sdk 读（true/false）
 #    CMAKE_COMMAND    缺省用当前 cmake（脚本模式下 ${CMAKE_COMMAND} 已可用）
 #
 #  产物（OUTPUT_DIR 下）：
 #    sdk/plugin-shot-sdk-<ver>-<platform>/            核心包 staging 目录
 #    sdk/plugin-shot-sdk-<ver>-<platform>-opencv/     OpenCV 叠加包 staging 目录
+#    sdk/plugin-shot-sdk-<ver>-<platform>-pipeline/   Pipeline 叠加包 staging 目录
 #    plugin-shot-sdk-<ver>-<platform>.zip             核心包（单根目录）
 #    plugin-shot-sdk-<ver>-<platform>.zip.sha256      sha256sum 格式（<hash>  <文件名>）
 #    plugin-shot-sdk-<ver>-<platform>-opencv.zip      OpenCV 叠加包（单根目录里是 opencv/）
 #    plugin-shot-sdk-<ver>-<platform>-opencv.zip.sha256
+#    plugin-shot-pipeline-sdk-<ver>-<platform>.zip    Pipeline 叠加包（单根目录里是 pipeline/）
+#    plugin-shot-pipeline-sdk-<ver>-<platform>.zip.sha256
 #
-#  OpenCV 叠加包的用法（文档里也要写）：zip 解压后的单根目录是
+#  叠加包用法（文档里也要写）：zip 解压后的单根目录是
 #  plugin-shot-sdk-<ver>-<platform>-opencv/，里面只有一个 opencv/ 目录；
 #  把那个 opencv/ 整个放进核心 SDK 根即可（<SDK>/opencv/manifest.json 存在时
-#  cmake/ShotPlugin.cmake 的 SDK 模式才会补 OpenCV 头/库目录）。
+#  cmake/ShotPlugin.cmake 的 SDK 模式才会补 OpenCV 头/库目录）。Pipeline 叠加包
+#  同一套规则：把 pipeline/ 整个放进核心 SDK 根，模板在 <SDK>/pipeline/templates/。
 #
 #  为什么用 cmake -E tar 而不是 Compress-Archive：
 #    PowerShell 的 Compress-Archive 有 2 GB 限制、老版本中文路径问题、且只 Windows；
@@ -93,6 +99,14 @@ if(_opencv_error)
     set(_manifest_opencv FALSE)
 endif()
 
+# pipeline_sdk 是 0.2.0 新增字段：老 manifest（0.1.x）没有它时按 false 处理，
+# 这样 package_sdk 仍然可以给老 SDK 树打包（只是不出 pipeline 资产）。
+string(JSON _manifest_pipeline ERROR_VARIABLE _pipeline_error GET
+    "${_manifest_json}" pipeline_sdk)
+if(_pipeline_error)
+    set(_manifest_pipeline FALSE)
+endif()
+
 if(NOT DEFINED SDK_VERSION OR "${SDK_VERSION}" STREQUAL "")
     set(SDK_VERSION "${_manifest_sdk_version}")
 endif()
@@ -101,6 +115,9 @@ if(NOT DEFINED HOST_PLATFORM OR "${HOST_PLATFORM}" STREQUAL "")
 endif()
 if(NOT DEFINED WITH_OPENCV)
     set(WITH_OPENCV "${_manifest_opencv}")
+endif()
+if(NOT DEFINED WITH_PIPELINE)
+    set(WITH_PIPELINE "${_manifest_pipeline}")
 endif()
 if(NOT DEFINED OUTPUT_DIR OR "${OUTPUT_DIR}" STREQUAL "")
     set(OUTPUT_DIR "${_repo_root}/dist")
@@ -176,7 +193,37 @@ if(WITH_OPENCV)
         message(WARNING "package_sdk: OpenCV 叠加包缺少 debug 变体（lib/debug 或 bin/debug），Debug 用户会受影响")
     endif()
 else()
-    message(STATUS "package_sdk: WITH_OPENCV=OFF，只打核心包")
+    message(STATUS "package_sdk: WITH_OPENCV=OFF，不打 OpenCV 叠加包")
+endif()
+
+# ---------------------------------------------------------------------------
+#  3.1 Pipeline SDK 叠加包门禁（启用时才要求）
+#
+#  门禁是"缺一个都别发布"：pipeline/README.md 是叠加包说明，templates/pipeline_host
+#  是唯一模板（没有它这个叠加包就没有意义）。不要求模板内容逐文件校验 —— 模板
+#  由 SDK 线维护，构建期由 new_plugin/ShotPlugin 的校验兜底。
+# ---------------------------------------------------------------------------
+set(_pipeline_dir "${_sdk_dir}/pipeline")
+if(WITH_PIPELINE)
+    if(NOT IS_DIRECTORY "${_pipeline_dir}/templates/pipeline_host")
+        message(FATAL_ERROR
+            "package_sdk: WITH_PIPELINE 打开但 ${_pipeline_dir}/templates/pipeline_host 不存在"
+            "（export 时忘了导 pipeline SDK？检查 PIPELINE_SDK_DIR）")
+    endif()
+    if(NOT EXISTS "${_pipeline_dir}/README.md")
+        message(FATAL_ERROR "package_sdk: pipeline 叠加包缺少 README.md ${_pipeline_dir}/README.md，拒绝打包")
+    endif()
+    foreach(_pipeline_required
+            templates/pipeline_host/CMakeLists.txt
+            templates/pipeline_host/metadata.json
+            templates/pipeline_host/README.md)
+        if(NOT EXISTS "${_pipeline_dir}/${_pipeline_required}")
+            message(FATAL_ERROR
+                "package_sdk: pipeline 模板缺少 ${_pipeline_required}（叠加包不完整，拒绝打包）")
+        endif()
+    endforeach()
+else()
+    message(STATUS "package_sdk: WITH_PIPELINE=OFF，不打 Pipeline 叠加包")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -192,11 +239,11 @@ set(_core_name "plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
 set(_core_stage "${_stage_root}/${_core_name}")
 file(MAKE_DIRECTORY "${_core_stage}")
 
-# 核心包 = sdk/ 下除 opencv/ 之外的所有条目（opencv 只进叠加包）。
+# 核心包 = sdk/ 下除 opencv/、pipeline/ 之外的所有条目（两个叠加包各自单独打 zip）。
 file(GLOB _sdk_entries LIST_DIRECTORIES true "${_sdk_dir}/*")
 foreach(_entry IN LISTS _sdk_entries)
     get_filename_component(_entry_name "${_entry}" NAME)
-    if(_entry_name STREQUAL "opencv")
+    if(_entry_name STREQUAL "opencv" OR _entry_name STREQUAL "pipeline")
         continue()
     endif()
     if(IS_DIRECTORY "${_entry}")
@@ -247,6 +294,42 @@ if(WITH_OPENCV)
     file(GLOB_RECURSE _cv_stage_files LIST_DIRECTORIES false "${_cv_stage}/*")
     list(LENGTH _cv_stage_files _cv_stage_count)
     message(STATUS "package_sdk: OpenCV 叠加包 staging ${_cv_stage_count} 个文件 -> ${_cv_stage}")
+endif()
+
+# Pipeline 叠加包 staging：与 OpenCV 叠加包同风格 —— 单根目录里只放 pipeline/，
+# 外加一份安装说明；用户解压后把 pipeline/ 放进核心 SDK 根即可。
+set(_pipeline_name "plugin-shot-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
+set(_pipeline_stage "${_stage_root}/${_pipeline_name}")
+if(WITH_PIPELINE)
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory "${_pipeline_dir}" "${_pipeline_stage}/pipeline"
+        RESULT_VARIABLE _pipeline_copy_rc
+        OUTPUT_QUIET)
+    if(NOT _pipeline_copy_rc EQUAL 0)
+        message(FATAL_ERROR "package_sdk: 拷贝 Pipeline 叠加包失败（exit ${_pipeline_copy_rc}）")
+    endif()
+    file(WRITE "${_pipeline_stage}/README-PIPELINE.txt"
+        "Plugin-shot 离线插件 SDK —— Pipeline SDK 叠加包\n"
+        "\n"
+        "用法：把本文件旁边的 pipeline/ 整个目录放进核心 SDK 根目录，最终布局为\n"
+        "  <核心 SDK 根>/pipeline/README.md\n"
+        "  <核心 SDK 根>/pipeline/templates/pipeline_host/...\n"
+        "\n"
+        "然后从模板生成流水线插件工程（注意显式给 TEMPLATES_DIR）：\n"
+        "  cmake -DTEMPLATE=pipeline_host ^\n"
+        "        -DTEMPLATES_DIR=<核心 SDK 根>/pipeline/templates ^\n"
+        "        -DDEST=<工程目录> -DPLUGIN_ID=<作者.名字> ... ^\n"
+        "        -P <核心 SDK 根>/tools/new_plugin.cmake\n"
+        "构建与普通插件相同：cmake -S <工程目录> -B <工程目录>/build -G Ninja\n"
+        "        -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<核心 SDK 根>\n"
+        "\n"
+        "流水线模板依赖核心 SDK 的契约头（ABI 2.1+）与内置 nlohmann-json，不需要\n"
+        "OpenCV。详细说明见 pipeline/README.md 与核心 SDK docs/PIPELINE.md。\n"
+        "核心包（plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip）与本包的 sha256\n"
+        "见同目录 .zip.sha256 文件。\n")
+    file(GLOB_RECURSE _pipeline_stage_files LIST_DIRECTORIES false "${_pipeline_stage}/*")
+    list(LENGTH _pipeline_stage_files _pipeline_stage_count)
+    message(STATUS "package_sdk: Pipeline 叠加包 staging ${_pipeline_stage_count} 个文件 -> ${_pipeline_stage}")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -331,16 +414,32 @@ _emit_package("${_stage_root}" "${_core_name}")
 if(WITH_OPENCV)
     _emit_package("${_stage_root}" "${_cv_name}")
 endif()
+if(WITH_PIPELINE)
+    _emit_package("${_stage_root}" "${_pipeline_name}")
+endif()
 
 # ---------------------------------------------------------------------------
 #  6. 结果汇总
 # ---------------------------------------------------------------------------
+# 资产数 = 核心包 2 个（zip + sha256）+ 每个启用的叠加包 2 个。
+# 不用 math 的三元/布尔运算：CMake 的 math(EXPR) 没有 ?: 语法。
+set(_asset_count 2)
+if(WITH_OPENCV)
+    math(EXPR _asset_count "${_asset_count} + 2")
+endif()
+if(WITH_PIPELINE)
+    math(EXPR _asset_count "${_asset_count} + 2")
+endif()
 message(STATUS "package_sdk: ============================================")
 message(STATUS "package_sdk: 发布资产根 -> ${_output_dir}")
+message(STATUS "package_sdk: 核心包 plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip（必有）")
 if(WITH_OPENCV)
-    message(STATUS "package_sdk: 核心包 + OpenCV 叠加包（4 个文件：2 zip + 2 sha256）")
-else()
-    message(STATUS "package_sdk: 只有核心包（2 个文件：zip + sha256）；需要 OpenCV 加 -DWITH_OPENCV=ON")
+    message(STATUS "package_sdk: OpenCV 叠加包 plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}-opencv.zip")
 endif()
+if(WITH_PIPELINE)
+    message(STATUS "package_sdk: Pipeline 叠加包 plugin-shot-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip")
+endif()
+message(STATUS "package_sdk: 共 ${_asset_count} 个文件（该出的 zip 都带 .zip.sha256）；"
+               "需要 OpenCV 加 -DWITH_OPENCV=ON")
 message(STATUS "package_sdk: staging 保留在 ${_stage_root}（可直接检查 zip 内容，下一次运行会清空）")
 message(STATUS "package_sdk: ============================================")

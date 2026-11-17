@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 1 },
+  "plugins": [
+    {
+      "id": "capture.pipeline",
+      "name": "Capture Pipeline",
+      "version": "0.2.0",
+      "description": "截图流水线：订阅 capture.request，在自建 worker 线程上按旧版宿主的顺序调用采集 / 处理 / 保存插件，发布 capture.done 或 capture.failed（第一方 pipeline_host）",
+      "interfaces": [],
+      "role": "pipeline_host",
+      "consumes": ["shot.screen_capture", "shot.image_processor", "shot.image_saver"],
+      "requires": ["core>=0.2.0"],
+      "provides": []
+    }
+  ]
+}

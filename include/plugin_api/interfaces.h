@@ -92,4 +92,14 @@
  */
 #define SHOT_HOST_IFACE_PLUGIN_REGISTRY "shot.host.plugin_registry"
 
+/**
+ * @brief 宿主能力代理：向宿主 query_interface 索取 ShotHostCapabilitiesV1。
+ *
+ * 插件用它在运行期枚举"其它插件实现的能力"，并借到调用这些能力表所需的实例
+ * 指针（例如流水线插件枚举全部 shot.image_processor）。宿主只做代理：不解释
+ * 表内容、不代替插件调用，所以新增一类流水线不需要再改宿主。
+ * version 传 1；实现方是宿主，与上面五个宿主服务一样。
+ */
+#define SHOT_HOST_IFACE_CAPABILITIES    "shot.host.capabilities"
+
 // TODO: 新增录屏能力：同上，新增 interface id + 结构体，契约本身不用改。

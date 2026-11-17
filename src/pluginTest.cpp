@@ -273,9 +273,11 @@ ParseOutcome parseOptions(int argc, char** argv, PluginTestOptions& options, std
                 return ParseOutcome::Error;
             }
             options.language = text;
-        } else if (arg == "--capture" || arg == "--settings") {
-            // main 已经做了一次互斥检查；这里兜底覆盖 "--test-plugin x --capture" 的顺序。
-            error = "自检模式不能与 --capture / --settings 同时使用";
+        } else if (arg == "--settings" || arg == "--quit" || arg == "--publish" ||
+                   arg.rfind("--publish=", 0) == 0) {
+            // main 已经做了一次互斥检查；这里兜底覆盖 "--test-plugin x --publish y" 的顺序。
+            // 自检是独立的一次性模式，不能与常驻/发布命令混用（插件别名同理不在这里支持）。
+            error = "自检模式不能与 --settings / --publish / --quit 同时使用";
             return ParseOutcome::Error;
         } else {
             error = "未知参数: " + arg;
@@ -450,11 +452,17 @@ struct DependencyCopy {
 /**
  * @brief 把被测 DLL 与它的依赖提供者拷进隔离插件目录。
  *
- * 为什么还要拷依赖：宿主的依赖校验是真的（metadata.requires），像
- * example_processor 需要 opencv 提供者；只拷被测 DLL 会让"插件本身没问题"的包
- * 因为缺依赖被跳过。做法很保守：只扫被测 DLL 所在目录，按 metadata 的 id /
- * provides 找本机的其它插件包，能找多少拷多少；找不到的留给宿主按缺少依赖失败，
- * 报告里也会列出（这是"部署环境不完整"，不是插件代码缺陷）。
+ * 两类依赖声明都要解析：
+ *   · metadata `requires`：按包 id / provides 找提供者（硬依赖，找不到算部署不完整）；
+ *   · metadata `consumes`：按接口 id 找"metadata.interfaces 里声明了该接口"的所有包
+ *     （声明式依赖：运行期由能力代理 broker 用 query_interface 判定真实提供者，
+ *     找不到不算错误，只说明这个隔离目录里没有可用的实现）。
+ *
+ * 为什么 consumes 也要拷：像 capture_pipeline 这种"流水线宿主"插件本身不实现能力，
+ * 只 consumes 其它插件的能力；只拷它自己的 DLL 会让自检看到"没有提供者"，测不到
+ * 真实行为。两类依赖都做闭包（provider 自己也可能有 requires/consumes）。
+ * 做法很保守：只扫被测 DLL 所在目录，能找多少拷多少；找不到的 requires 留给宿主
+ * 按缺少依赖失败，报告里也会列出（这是"部署环境不完整"，不是插件代码缺陷）。
  *
  * @param[in]  sourceDll       被测 DLL 的绝对路径。
  * @param[in]  targetMeta      被测 DLL 的 metadata。
@@ -480,14 +488,14 @@ bool copyDllWithDependencies(const fs::path& sourceDll,
         return true;  // 没有声明可解析：只拷 DLL 本身，宿主会按无元数据包处理。
     }
 
-    // 建"提供者名字 -> DLL"索引。只扫被测 DLL 所在目录：插件部署时依赖提供者与
-    // 依赖者通常同目录（构建产物 bin/plugins 就是这样），不递归、不去 PATH 里猜。
+    // 建两个索引，都只扫被测 DLL 所在目录：插件部署时依赖提供者与依赖者通常同目录
+    // （构建产物 bin/plugins 就是这样），不递归、不去 PATH 里猜。
+    //   · 名字索引：包 id / provides -> DLL，服务 requires；
+    //   · 接口索引：接口 id -> 声明 interfaces 含它的所有 DLL，服务 consumes。
     // TODO: 插件把提供者放在别的目录时这里会找不到；需要时应增加 --plugin-dir 之类的
     //       显式参数，而不是偷偷扩大搜索范围（会引入"测的到底是谁"的歧义）。
-    struct ProviderCandidate {
-        fs::path path; /**< 提供者 DLL 路径。 */
-    };
-    std::map<std::string, ProviderCandidate> providers;
+    std::map<std::string, fs::path> providersByName;
+    std::map<std::string, std::vector<fs::path>> providersByInterface;
     const fs::path sourceDir = sourceDll.parent_path();
     for (const auto& entry : fs::directory_iterator(sourceDir, ec)) {
         if (ec) {
@@ -506,12 +514,15 @@ bool copyDllWithDependencies(const fs::path& sourceDll,
         Plugin::PluginPackageMeta package;
         std::string ignoredError;
         if (!package.readFromFile(entry.path().string(), ignoredError)) {
-            continue;  // 没有 metadata 的包无法当提供者解析，跳过。
+            continue;  // 读不到 metadata 的包无法当提供者解析，跳过。
         }
         for (const Plugin::PluginMetaEntry& item : package.getMetaData()) {
-            providers.emplace(item.id, ProviderCandidate{entry.path()});
+            providersByName.emplace(item.id, entry.path());
             for (const std::string& provided : item.provides) {
-                providers.emplace(provided, ProviderCandidate{entry.path()});
+                providersByName.emplace(provided, entry.path());
+            }
+            for (const std::string& interfaceId : item.interfaces) {
+                providersByInterface[interfaceId].push_back(entry.path());
             }
         }
     }
@@ -520,37 +531,51 @@ bool copyDllWithDependencies(const fs::path& sourceDll,
     visited.insert(pathKey(sourceDll));
     std::set<std::string> missing;
     std::vector<fs::path> toCopy;
-    // 递归解析依赖（深度通常 <= 2）；visited 用路径归一化结果防同一包被拷两次。
-    std::function<void(const Plugin::PluginPackageMeta&)> collect =
-        [&](const Plugin::PluginPackageMeta& meta) {
-            for (const Plugin::PluginMetaEntry& item : meta.getMetaData()) {
-                for (const Plugin::PluginRequirement& requirement : item.requireList) {
-                    if (requirement.getName() == "core") {
-                        continue;  // core 是宿主自身，不需要拷贝。
+    std::vector<Plugin::PluginPackageMeta> pending;
+    pending.push_back(targetMeta);
+    // 把提供者加入待拷贝表，并继续解析它自己的依赖；同一个包按路径归一化结果去重。
+    const auto addProvider = [&](const fs::path& providerPath) {
+        if (!visited.insert(pathKey(providerPath)).second) {
+            return;
+        }
+        toCopy.push_back(providerPath);
+        Plugin::PluginPackageMeta providerMeta;
+        std::string ignoredError;
+        if (providerMeta.readFromFile(providerPath.string(), ignoredError)) {
+            pending.push_back(std::move(providerMeta));
+        }
+    };
+    // 闭包遍历（深度通常 <= 2）：每个包的 requires 与 consumes 一起解析。
+    while (!pending.empty()) {
+        const Plugin::PluginPackageMeta meta = std::move(pending.back());
+        pending.pop_back();
+        for (const Plugin::PluginMetaEntry& item : meta.getMetaData()) {
+            for (const Plugin::PluginRequirement& requirement : item.requireList) {
+                if (requirement.getName() == "core") {
+                    continue;  // core 是宿主自身，不需要拷贝。
+                }
+                const auto provider = providersByName.find(requirement.getName());
+                if (provider == providersByName.end()) {
+                    if (!requirement.isBroken()) {
+                        missing.insert(requirement.getRaw());
                     }
-                    const auto provider = providers.find(requirement.getName());
-                    if (provider == providers.end()) {
-                        if (!requirement.isBroken()) {
-                            missing.insert(requirement.getRaw());
-                        }
-                        continue;
-                    }
-                    const std::string key = pathKey(provider->second.path);
-                    if (!visited.insert(key).second) {
-                        continue;
-                    }
-                    Plugin::PluginPackageMeta providerMeta;
-                    std::string ignoredError;
-                    const bool providerMetaAvailable =
-                        providerMeta.readFromFile(provider->second.path.string(), ignoredError);
-                    toCopy.push_back(provider->second.path);
-                    if (providerMetaAvailable) {
-                        collect(providerMeta);
-                    }
+                    continue;
+                }
+                addProvider(provider->second);
+            }
+            for (const std::string& interfaceId : item.consumes) {
+                const auto interfaceProviders = providersByInterface.find(interfaceId);
+                if (interfaceProviders == providersByInterface.end()) {
+                    // consumes 是声明式依赖：没有提供者不算错误（宿主只会在运行期
+                    // broker 查不到能力，插件自己决定降级还是失败）。
+                    continue;
+                }
+                for (const fs::path& providerPath : interfaceProviders->second) {
+                    addProvider(providerPath);
                 }
             }
-        };
-    collect(targetMeta);
+        }
+    }
 
     for (const fs::path& dependency : toCopy) {
         const fs::path destination = pluginsDir / dependency.filename();

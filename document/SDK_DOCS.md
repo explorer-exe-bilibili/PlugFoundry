@@ -18,6 +18,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `document/LISTS.md` | `docs/LISTS.md` | 原文拷贝 | 列表协议与各 list schema |
 | `document/EVENT_BUS.md` | `docs/EVENT_BUS.md` | 原文拷贝 | 主题/线程/64 KiB |
 | `document/CAPTURE.md` | `docs/CAPTURE.md` | 原文拷贝 | 采集/处理/保存流水线 |
+| `document/PIPELINE.md` | `docs/PIPELINE.md` | 原文拷贝 | 流水线插件化：broker、`role`/`consumes`、第三方接口、加新流水线的步骤 |
 | `document/I18N.md` | `docs/I18N.md` | 原文拷贝 | 语言表/两个 i18n 列表/回退链 |
 | `document/SETTINGS.md` | `docs/SETTINGS.md` | 原文拷贝 | config_list、控件映射、提交语义 |
 | `document/PLATFORMS.md` | `docs/PLATFORMS.md` | 原文拷贝 | 平台矩阵（含未验证项） |
@@ -30,11 +31,12 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 根 `LICENSE` / `NOTICE` | `LICENSE` / `NOTICE` | 原文拷贝 | 宿主与第三方声明 |
 | `tools/plugin_sdk/templates/` | `templates/` | 整树拷贝 | `generic` / `image_processor` / `image_saver` / `lib_provider` |
 | `tools/plugin_sdk/demos/` | `demos/` | 整树拷贝 | `watermark` / `archive` 完整示例工程 |
+| `tools/plugin_sdk/pipeline/` | `pipeline/`（Pipeline SDK 叠加包） | 整树拷贝（单独打 zip） | `pipeline_host` 模板 + 叠加包 README；**不进核心包**，见 `plugin-shot-pipeline-sdk-<ver>-<平台>.zip` |
 | `tools/plugin_sdk/new_plugin.cmake` | `tools/new_plugin.cmake` | 原文拷贝 | 纯 `cmake -P` 脚手架 |
 | `skills/plugin-shot-dev/` | `skill/plugin-shot-dev/` | 整树拷贝 | `SKILL.md` + `references/`（6 份） |
 | vcpkg OpenCV 头 | `opencv/include/opencv4/` | 抽取拷贝（可选叠加包） | 只有 `-DWITH_OPENCV=ON` 时导出 |
 | vcpkg OpenCV 白名单 lib/dll | `opencv/lib{/debug}/`、`opencv/bin{/debug}/` | 白名单拷贝（可选叠加包） | release/debug 同名文件分目录 |
-| — | `manifest.json` / `opencv/manifest.json` | 导出时生成 | 版本、ABI、`contract_sha256`、`files[]` 哈希 |
+| — | `manifest.json` / `opencv/manifest.json` | 导出时生成 | 版本、ABI、`contract_sha256`、`files[]` 哈希；`pipeline_sdk` 字段标记是否带 Pipeline 叠加包 |
 
 **不导出**（对第三方无意义或含宿主内部信息）：`document/BUILD_LINUX.md`、`AGENTS.md`、
 `STYLE.md`、根 `README*.md`、`CHANGELOG.md`、`document/assets/`、`plugins/`（宿主自带插件
@@ -80,6 +82,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 插件开发教程 | `document/AUTHORING.md` | 导出拷贝 |
 | DSH 工作流 | `skills/plugin-shot-dev/SKILL.md` | 导出拷贝 |
 | 模板工程 | `tools/plugin_sdk/templates/` | 整树拷贝 |
+| 流水线模板 | `tools/plugin_sdk/pipeline/` | 整树拷贝进 Pipeline 叠加包（单独 zip） |
 | SDK 布局/构建 | `cmake/export_sdk.cmake`（代码即事实） | 文档 §1 与本表必须同步 |
 | 第三方版本/许可证 | vcpkg 安装树 + `tools/plugin_sdk/licenses/` | 导出抽取 |
 
@@ -105,6 +108,8 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 契约头存在、`SHOT_ABI_*` 可读、`contract_sha256` 非空 | `export_sdk.cmake` 已实现 | 失败 FATAL |
 | `docs/` 每份文件存在 | 当前缺失只 WARN（AUTHORING 未写完时的临时策略）；打包只要求 `docs/*.md` ≥ 3 份 | 发布前应升为逐文件 FATAL |
 | `templates/` 至少一个模板目录 | `package_sdk.cmake` 已实现（<!-- -->`docs >= 3`、`templates >= 1`） | 缺失即打包失败 |
+| `pipeline/templates/pipeline_host` 与 `pipeline/README.md` 存在 | `package_sdk.cmake` 已实现（仅 `WITH_PIPELINE=ON` 时） | 缺失即打包失败 |
+| `manifest.pipeline_sdk` 由导出结果决定是否打第三个 zip | `package_sdk.cmake` 已实现 | 标记 false 时静默不打（老 SDK 树仍可打包） |
 | `skill/plugin-shot-dev/SKILL.md` 存在且 frontmatter 合法 | **无自动门禁**（脚本只拷贝） | 发布检查清单人工核对 |
 | 第三方 DLL 依赖闭包（`dumpbin /dependents` 白名单） | 打包门禁 | 防白名单漂移 |
 | `include/plugin_api*` 与 `third_party/include` 非空 | 打包门禁 | 防"能 configure 编不过" |
@@ -121,7 +126,12 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 - [ ] `templates/` 四个模板全部存在，`new_plugin.cmake` 能生成并编译
 - [ ] `demos/` 两个示例（`watermark` / `archive`）已进 SDK 且能编译（缺失时导出日志有 WARN）
 - [ ] `docs/PLUGIN_TEST.md` 已导出（自检手册与宿主 `--test-plugin` 行为一致）
+- [ ] `docs/PIPELINE.md` 已导出（`sdk/docs/PIPELINE.md`；缺失时导出日志有 WARN）
 - [ ] `manifest.json` 的 `sdk_version`、`host_min_version`、`abi`、`contract_sha256` 正确
+- [ ] `manifest.pipeline_sdk == true` 且 `dist/` 里有第三个 zip
+      `plugin-shot-pipeline-sdk-<ver>-<win64>.zip` + `.sha256`
+- [ ] Pipeline 叠加包解压后 `pipeline/templates/pipeline_host/` 存在，且用叠加后的核心 SDK
+      能离线编译该模板（见 `document/README_SDK.md` §6.5）
 - [ ] `THIRD_PARTY_LICENSES/`、`LICENSE`、`NOTICE` 存在
 - [ ] `opencv/` 叠加包（如发布）：`manifest.kind == "opencv"`、release/debug 分目录、
       白名单外文件未混入

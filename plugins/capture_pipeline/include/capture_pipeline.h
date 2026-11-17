@@ -1,0 +1,184 @@
+#pragma once
+
+// ============================================================================
+//  capture_pipeline —— 采集流水线（从宿主 Host::CapturePipeline 移植而来）
+//
+//  把三件事串起来：屏幕采集插件出像素 → 图像处理插件原地处理 → 保存插件落盘。
+//  本插件自己不做任何采集/处理/保存算法，只负责按旧版宿主验证过的顺序调用、
+//  分配像素缓冲、把结果变成事件发出去。事件主题与负载见 document/CAPTURE.md。
+//
+//  为什么要工作线程：4K/多显示器抓屏 + 图像处理 + PNG 编码是"几百毫秒级"的活，
+//  以前它跑在事件分发线程（宿主 main 线程）上，抓一张图就把设置页/托盘/插件启停
+//  全部卡住。现在：
+//
+//    capture.request（任意线程 publish）
+//          │  main 线程分发回调：只拷贝负载 + 入队（非阻塞，队列满则 WARN 丢弃）
+//          ▼
+//    [有界请求队列] ──► worker 线程：串行执行 capture → crop → process → save
+//          │                 │ 通过宿主 broker 借能力表；插件之间不直接互调
+//          ▼                 ▼
+//    capture.done / capture.failed（worker 发布；总线只入队，订阅回调仍在 main）
+//
+//  与旧宿主实现的差异（只有两处，其余逐行保留）：
+//    1. 能力表不再从宿主 PluginManager 取，而是走 shot.host.capabilities（broker）；
+//    2. 不再整段持宿主生命周期锁（插件拿不到它）：提供者 DLL 的存活由宿主保证——
+//       metadata 的 consumes 会做加载顺序拓扑排序、禁用保护，卸载时消费者先死。
+//
+//  死锁边界：worker 永不等待 main 线程（发布事件、宿主日志都是非阻塞的），所以
+//  main 线程在 destroy 里 join worker 不会环等。
+// ============================================================================
+
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#include "capability_broker.h"
+#include "pipeline_region.h"
+#include "plugin_api.h"
+
+namespace shot {
+class I18n;  // 多语言对象；定义在 shot_plugin_helpers/shot_i18n.h，只在本类 .cpp 里用完整类型
+}  // namespace shot
+
+namespace capture_pipeline {
+
+/**
+ * @brief 采集流水线：把 capture.request 排进队列，由内部工作线程串行执行。
+ *
+ * 能力来源与顺序（与旧版宿主 CapturePipeline 相同）：
+ *  - 屏幕采集：broker 按宿主加载顺序取**第一个** shot.screen_capture 提供者，抓完整虚拟桌面；
+ *  - 区域截图：带合法 region 的请求抓整屏后按行裁剪（契约不变）；
+ *    `{"mode":"region"}`（没有 region 对象）是"请开始框选"的占位请求，由
+ *    region_selector 插件消费，**流水线直接忽略、不落盘**，否则会多存一张全屏图；
+ *  - 图像处理：按加载顺序对**所有** shot.image_processor 提供者逐个 process；
+ *    单个处理器失败只记警告，不影响整条流水线；
+ *  - 图像保存：broker 取**第一个** shot.image_saver 提供者。
+ *
+ * 线程模型：
+ *  - start / stop 只允许在宿主 main 线程调用（create / destroy 路径）；
+ *  - start 起 worker 线程、加载语言表、订阅 capture.request、贡献托盘/CLI 列表；
+ *  - stop 退订、通知 worker 退出并 join；未执行的排队请求直接丢弃；
+ *  - 一次只处理一张图（串行），连续请求排队；队列上限 4，满了 WARN 丢弃。
+ */
+class CapturePipeline {
+public:
+    /** @brief 构造：不读宿主配置、不起线程、不订阅；start() 之前什么都不做。 */
+    CapturePipeline();
+
+    /** @brief 析构：兜底调用 stop()，保证线程与订阅先于插件状态释放。 */
+    ~CapturePipeline();
+
+    /** @brief 禁止拷贝：订阅句柄（this）与 worker 线程必须唯一。 */
+    CapturePipeline(const CapturePipeline&) = delete;
+    /** @brief 禁止赋值：订阅句柄（this）与 worker 线程必须唯一。 */
+    CapturePipeline& operator=(const CapturePipeline&) = delete;
+
+    /**
+     * @brief 挂上宿主服务：启动 worker、订阅 capture.request、贡献托盘与 CLI 列表。
+     *
+     * 本插件没有 ui_provider 的 init/deinit，create(index, host) 是唯一能拿到宿主
+     * 服务表的时机，所以由 plugin_entry.cpp 在状态建好后调用一次。
+     *
+     * @param[in] host 宿主服务表；老宿主可能为 nullptr（此时只剩"列在插件页"这一件事，
+     *                 订阅/能力代理都安静降级，日志里各留一条 WARN）。
+     * @return true = 已就绪；false = worker 线程创建失败（实例仍可当空插件用，截图不可用）。
+     */
+    bool start(const ShotHostServices* host);
+
+    /** @brief 退订 capture.request、通知 worker 退出并 join；可重复调用，重复是空操作。 */
+    void stop();
+
+private:
+    /** @brief 一次流水线的结果（在 worker 线程上产生）。 */
+    struct PipelineResult {
+        bool ok = false;             /**< true = 已落盘并应发 capture.done */
+        bool skipped = false;        /**< true = 本次请求不是给流水线的（区域占位请求），
+                                          不采集、不落盘、也不发 capture.done/failed */
+        std::string savedPath;       /**< 最终文件路径；插件没写回时为空串 */
+        const char* failStage = nullptr; /**< 失败阶段："capture" / "save" */
+        const char* failKey = nullptr;   /**< 失败原因的 i18n key（见 pipeline_i18n.cpp） */
+        std::string failArg0;        /**< 失败原因模板的 {0} */
+        std::string failArg1;        /**< 失败原因模板的 {1} */
+        std::int32_t width = 0;      /**< 最终图像宽（region 裁剪后） */
+        std::int32_t height = 0;     /**< 最终图像高（region 裁剪后） */
+        std::uint32_t processors = 0;/**< 成功处理过这张图的处理器个数 */
+    };
+
+    /** @brief 队列里的一次请求；只有异步（事件总线触发）一种来源。 */
+    struct PendingRequest {
+        std::uint64_t sequence = 0; /**< 诊断日志用的自增序号 */
+        std::string payload;        /**< capture.request 负载 */
+    };
+
+    /**
+     * @brief 事件总线回调：capture.request → 入队（本函数只跑在 main 线程）。
+     * @param[in] user this 指针。
+     * @param[in] topic 主题（本插件不关心）。
+     * @param[in] data 负载字节（可为 nullptr）。
+     * @param[in] len  负载字节数。
+     */
+    static void onCaptureRequest(void* user, const char* topic, const void* data, uint32_t len);
+
+    /**
+     * @brief 把一次请求放进队列（main 线程调用；队列满/worker 未启动时丢弃并 WARN）。
+     * @param[in] payload 负载 JSON 文本。
+     * @return true = 已入队。
+     */
+    bool enqueue(std::string payload);
+
+    /** @brief worker 主循环：取请求 → 跑流水线 → 发布结果。 */
+    void workerLoop();
+
+    /**
+     * @brief 执行一次流水线（worker 线程调用；内部不持任何锁）。
+     *
+     * 阶段失败返回 ok=false 的结果（不在这里发事件）；成功时带上最终尺寸与路径；
+     * 不是给流水线的请求（见 RegionRequest::Ignore）返回 skipped=true，调用方不得
+     * 发任何 capture.* 事件、也不落盘。
+     * @param[in] payload capture.request 负载（可能为空 = 全屏）。
+     */
+    PipelineResult runPipeline(const std::string& payload);
+
+    /**
+     * @brief 发布 capture.done / capture.failed（worker 线程调用）。
+     * @param[in] result 流水线结果（skipped 的结果不应传进来）。
+     */
+    void publishResult(const PipelineResult& result);
+
+    /**
+     * @brief 贡献 tray_command_list（截屏 / 区域截屏）与 cli_command_list（四条别名）。
+     *
+     * 数据形状不进 ABI：全部走 lists.add 事件，宿主只读快照、不硬编码任何主题。
+     * 事件总线不可用（老宿主）时安静跳过。
+     */
+    void publishLists();
+
+    /**
+     * @brief 给结果填一个失败阶段 + 本地化原因。
+     * @param[in,out] result 结果对象。
+     * @param[in] stage      失败阶段："capture" / "save"。
+     * @param[in] key        失败原因 i18n key。
+     * @param[in] arg0       模板 {0} 的文本。
+     * @param[in] arg1       模板 {1} 的文本。
+     */
+    static void setFailure(PipelineResult& result, const char* stage, const char* key,
+                           std::string arg0 = {}, std::string arg1 = {});
+
+    const ShotHostServices* m_host = nullptr;      /**< 宿主服务表；只借用，不释放 */
+    CapabilityBroker m_broker;                     /**< 能力代理（创建/处理/保存提供者） */
+    std::unique_ptr<shot::I18n> m_i18n;            /**< 插件自己的语言表；可能为空（老宿主） */
+    std::mutex m_mutex;                            /**< 保护 m_queue / m_nextSequence / 运行标志 */
+    std::condition_variable m_requestCv;           /**< worker 等待新请求 */
+    std::deque<PendingRequest> m_queue;            /**< 待执行请求队列（有上限，main 入队） */
+    std::thread m_worker;                          /**< 工作线程 */
+    std::uint64_t m_nextSequence = 0;              /**< 入队序号，诊断日志用 */
+    bool m_workerRunning = false;                  /**< worker 是否已启动且未停止 */
+    bool m_stopping = false;                       /**< stop() 已通知退出；worker 据此收尾 */
+    bool m_subscribed = false;                     /**< 是否已订阅 capture.request */
+};
+
+}  // namespace capture_pipeline

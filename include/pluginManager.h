@@ -223,7 +223,11 @@ class PluginManager {
     /**
      * @brief 加锁检查"有没有已加载插件依赖 target"。
      *
-     * 依赖来自 metadata 的 requires：命中 target 的 id，或命中 target 的 provides 名。
+     * 依赖来自两处：
+     *  · metadata 的 requires：命中 target 的 id，或命中 target 的 provides 名；
+     *  · metadata 的 consumes：命中 target 声明实现的接口 id。consumes 是声明式
+     *    依赖（加载顺序 + 禁用保护用），消费者排在提供者之后加载，所以提供者不能
+     *    先消失。
      * 被依赖时不允许禁用（v1 不做级联禁用）。
      * @return 第一个依赖者的 id；没有依赖者时返回空串。
      */
@@ -377,7 +381,12 @@ public:
      */
     bool loadPlugins(const std::string& dir);
 
-    /** @brief 卸载全部已加载插件：销毁实例、shutdown 模块、释放 DLL。 */
+    /**
+     * @brief 卸载全部已加载插件：按逆加载顺序销毁实例、shutdown 模块、释放 DLL。
+     *
+     * 逆加载顺序保证消费者插件（metadata 用 consumes 声明借用提供者能力）先于
+     * 提供者析构。UI 的 host.shutdown / deinit 通知仍按加载顺序发，与旧行为一致。
+     */
     void unloadAll();
 
     /**

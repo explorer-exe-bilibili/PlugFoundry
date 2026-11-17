@@ -31,7 +31,7 @@
 ```json
 {
   "schema": 1,
-  "abi": { "major": 2, "minor": 0 },
+  "abi": { "major": 2, "minor": 1 },
   "plugins": [
     {
       "id": "example.invert",
@@ -39,6 +39,8 @@
       "version": "1.0.0",
       "description": "把 B/G/R 逐字节取反，alpha 可选保留",
       "interfaces": ["shot.image_processor", "shot.configurable"],
+      "role": "",
+      "consumes": [],
       "requires": ["core>=0.1.0"],
       "provides": []
     }
@@ -56,6 +58,8 @@
 | `plugins[].version` | ✅ | 插件自己的语义化版本 |
 | `plugins[].description` | 可选 | 一行说明，显示在插件列表里 |
 | `plugins[].interfaces` | ✅（可为空数组） | 本插件打算实现的能力 id 列表，用于预筛；必须与 `query_interface` 的实际回答一致 |
+| `plugins[].role` | 可选 | 插件角色声明，已知值 `"pipeline_host"`（说明"我会代理消费其它插件能力"）。只用于展示/排查，不影响加载逻辑；第三方可自定义合法值 |
+| `plugins[].consumes` | 可选 | 本插件运行时会去 broker 查这些**接口 id** 的提供者，请宿主在加载顺序/禁用保护/卸载顺序上配合，见 §4.4 |
 | `plugins[].requires` | ✅（可为空数组） | 依赖什么：`name` 或 `name>=x.y.z`，见下一节 |
 | `plugins[].provides` | ✅（可为空数组） | 向进程提供什么名字（**只有名字，不带版本**），见下一节 |
 
@@ -130,6 +134,50 @@
 成环 → 打印警告后按发现顺序继续；某个 DLL **没有元数据** → 失败开放，最后加载、不做依赖检查
 （一个包不能因为少了一段 JSON 就让宿主打不开）。
 
+### 4.4 `role` 与 `consumes`（0.2.0 追加，可选字段）
+
+`requires` 回答"**缺了它我能不能加载**"（缺 → 跳过），`consumes` 回答"**我运行时要去
+broker 查这些接口的提供者**"（不阻止加载，但要求宿主在顺序与启停上配合）。两者互补，
+不要混用。完整设计见 [`PIPELINE.md`](PIPELINE.md) §3。
+
+```json
+{
+  "id": "capture.pipeline",
+  "role": "pipeline_host",
+  "interfaces": [],
+  "consumes": ["shot.screen_capture", "shot.image_processor", "shot.image_saver"],
+  "requires": ["core>=0.2.0"]
+}
+```
+
+> 这里用第一方 `capture.pipeline` 的真实值：它离不开 0.2.0 新增的 broker，所以 `requires`
+> 写 `core>=0.2.0`，老宿主上整插件不加载（避免加载后每次截图失败）。
+
+宿主的四件事：
+
+1. **加载顺序**：若插件 A 的 `consumes` 包含接口 I，则所有 metadata `interfaces` 含 I 的
+   插件都必须排在 A **之前**（拓扑边 provider → consumer；多个提供者全部加边）。这样流水线
+   `create()` 时提供者都已就绪。
+2. **禁用保护**：一个**已加载**插件的 `interfaces` 任一 id 出现在另一个**已加载**插件的
+   `consumes` 里时，宿主**禁止禁用前者**，失败原因键 `plugin.error.required_by`
+   （"被 <consumer id> 依赖"）。级联启用（启用 consumer 时先启用它 `requires` 的提供者）
+   不受影响。
+3. **卸载顺序**：`PluginManager::unloadAll()` 的实例销毁改为**逆加载顺序**（消费者先死、
+   提供者后死）。流水线插件的 `destroy()` 会 `join` 自己的 worker，所以正在执行的这一张图
+   走完时提供者还活着；这是"执行期间能力表不被卸载"的机制，见 [`PIPELINE.md`](PIPELINE.md) §3.3。
+4. **展示**：`plugin_list` 每条追加 `"role"`（空串 = 无）与 `"consumes"`（数组）字段，
+   设置页插件页可显示；其它消费方忽略即可。
+
+字段规则与校验（构建期）：
+
+| 字段 | 规则 |
+| --- | --- |
+| `role` | 可选；`^[a-z][a-z0-9_.-]*$`（空/缺省合法）。已知值 `"pipeline_host"` |
+| `consumes[]` | 可选；与 `interfaces` 同一套 id 规则（`shot.*` 必须是契约里真实存在的 interface id；第三方前缀不能以 `shot.` 开头） |
+
+**注意**：`consumes` 是**声明，不是权限**——broker 不检查调用方是否声明过，它只影响排序 /
+禁用保护 / 卸载顺序；恶意或写错的插件仍可以调任何接口。装插件即完全信任（§3、PIPELINE §6）。
+
 ## 5. 构建期校验（cmake/ValidatePluginMeta.cmake）
 
 `shot_add_plugin()` 在**链接之后、贴尾之前**跑一次校验，写错就让构建失败 ——
@@ -139,7 +187,8 @@
 | --- | --- |
 | `plugins[]` 非空 | 忘了写插件清单 |
 | `id` 唯一 | 复制粘贴后忘了改 id |
-| `interfaces` 里的 id 都在契约头里有定义 | 拼错一个字母，宿主预筛就永远认不出这个插件 |
+| `interfaces` 里的 id 都在契约头里有定义（或第三方前缀格式合法） | 拼错一个字母，宿主预筛就永远认不出这个插件；第三方接口误用 `shot.` 前缀 |
+| `role` / `consumes` 格式合法（0.2.0 追加） | `role` 不是小写标识符、`consumes` 里 id 格式非法或占用 `shot.*` 却不存在 |
 | `abi.major` / `abi.minor` 与 `plugin_api.h` 一致 | 契约升级了但忘了同步 metadata |
 | `requires` 每条都是 `name[op version]` | 少个 `>`、版本写成 `x.y.z-beta` 之类，依赖会静默永不满足 |
 | `provides` 只是名字、且不能是 `core` | 把版本写进 provides（会和运行期打架），或占用宿主的保留名字 |

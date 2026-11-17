@@ -85,6 +85,15 @@ SHOT_STATIC_ASSERT(offsetof(ShotHostPluginListsV1, list_count) == 8);
 SHOT_STATIC_ASSERT(offsetof(ShotHostPluginListsV1, list_id) == 16);
 SHOT_STATIC_ASSERT(offsetof(ShotHostPluginListsV1, list_json) == 24);
 
+SHOT_STATIC_ASSERT(sizeof(ShotHostCapabilityV1) == 32);
+SHOT_STATIC_ASSERT(offsetof(ShotHostCapabilityV1, self) == 8);
+SHOT_STATIC_ASSERT(offsetof(ShotHostCapabilityV1, table) == 16);
+SHOT_STATIC_ASSERT(offsetof(ShotHostCapabilityV1, owner) == 24);
+
+SHOT_STATIC_ASSERT(sizeof(ShotHostCapabilitiesV1) == 24);
+SHOT_STATIC_ASSERT(offsetof(ShotHostCapabilitiesV1, count) == 8);
+SHOT_STATIC_ASSERT(offsetof(ShotHostCapabilitiesV1, get) == 16);
+
 SHOT_STATIC_ASSERT(sizeof(ShotHostServices) == 48);
 SHOT_STATIC_ASSERT(offsetof(ShotHostServices, log) == 24);
 SHOT_STATIC_ASSERT(offsetof(ShotHostServices, post_to_host)==40);

@@ -22,17 +22,20 @@ echo "$PLUGIN_SHOT_SDK"          # Windows: %PLUGIN_SHOT_SDK%
 | `plugin-shot-sdk-<ver>-win64.zip` | 核心包：契约头 + helpers + third_party + cmake + docs + templates + skill + tools |
 | `plugin-shot-sdk-<ver>-win64.zip.sha256` | 校验文件（`<hash>  <文件名>` 格式） |
 | `plugin-shot-sdk-<ver>-win64-opencv.zip` | 可选叠加包：`opencv/` 目录（头 + lib{/debug} + bin{/debug}） |
+| `plugin-shot-pipeline-sdk-<ver>-win64.zip` | 可选流水线叠加包（0.2.0+）：`pipeline/`（broker 说明 + `pipeline_host` 模板）；只有写流水线插件才要 |
 
 ```text
 https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64.zip
 https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64-opencv.zip
+https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-pipeline-sdk-<ver>-win64.zip
 ```
 
 - **不要猜最新版本号**：先查 release 信息（GitHub API 或用户给的版本）；下载失败时退回
   "让用户提供 zip/路径"，不要静默改装。
 - 只有插件需要 OpenCV（`#include <opencv2/...>` 或链接 `opencv_*`）时才下叠加包；
   Generic / processor（纯 std）/ saver（stb）不需要。核心包约 3–5 MB（zip），
-  OpenCV 叠加包 zip 约 15 MB、解压约 58 MB。
+  OpenCV 叠加包 zip 约 15 MB、解压约 58 MB。只有写**流水线插件**（`pipeline_host`）时才下
+  pipeline 叠加包，解压后把 `pipeline/` 放进核心 SDK 根。
 - 解压发现顶层是 `plugin-shot-sdk-<ver>/` 时以它为 SDK 根；不要套两层目录。
 
 ## 3. 校验（先校验再解压）
@@ -52,16 +55,17 @@ sha256sum -c plugin-shot-sdk-<ver>-win64.zip.sha256
 
 ```json
 {
-  "schema": 1, "kind": "core", "sdk_version": "0.1.0",
-  "host_min_version": "0.1.0",
-  "abi": { "major": 2, "minor": 0 },
+  "schema": 1, "kind": "core", "sdk_version": "0.2.0",
+  "host_min_version": "0.2.0",
+  "abi": { "major": 2, "minor": 1 },
   "contract_sha256": "…", "platform": "win64", "arch": "x64",
   "opencv_overlay": true, "files": [ { "path": "include/plugin_api.h", "sha256": "…" } ]
 }
 ```
 
 记录 `sdk_version` / `abi` / `host_min_version` / `contract_sha256` 到交付说明。
-`opencv_overlay` 只表示该构建**支持**叠加包，不代表核心包里已有 `opencv/`。
+`opencv_overlay` 只表示该构建**支持**叠加包，不代表核心包里已有 `opencv/`；
+pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对应标记）。
 
 ## 4. 缓存与目录规范
 
@@ -91,13 +95,13 @@ sha256sum -c plugin-shot-sdk-<ver>-win64.zip.sha256
 
 | 轴 | 值示例 | 载体 | 规则 |
 | --- | --- | --- | --- |
-| 宿主版本 | 0.1.0 | git tag / exe | 产品发布节奏 |
+| 宿主版本 | 0.2.0 | git tag / exe | 产品发布节奏 |
 | SDK 包版本 | = 宿主版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
-| ABI 版本 | 2.0 | `plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加 = minor+1；破坏 = major+1 |
+| ABI 版本 | 2.1 | `plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加 = minor+1；破坏 = major+1 |
 
 - 加载硬条件：插件 `abi_major` 必须等于宿主（当前 2）；`abi_minor` 大于宿主只提示、照常加载。
 - `metadata.abi` 构建期校验：major 相等且 minor ≤ SDK 头 minor；建议只写"实际需要的最低 minor"。
-- `host_min_version` 是给作者/agent 的文档性门槛：插件 README 里写明"用 SDK x.y.z（ABI 2.0）
+- `host_min_version` 是给作者/agent 的文档性门槛：插件 README 里写明"用 SDK x.y.z（ABI 2.1）
   构建，需要宿主 ≥ host_min_version"。
 - 升级 SDK 后**整体替换 include/ 与 cmake/**，重新构建；旧插件不重编也能装进新宿主
   （append-only 契约保证）。

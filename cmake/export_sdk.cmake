@@ -14,6 +14,7 @@
 #          [-DHOST_MIN_VERSION=0.1.0]             \
 #          [-DVCPKG_DEBUG_BIN_DIR=...] [-DVCPKG_DEBUG_LIB_DIR=...] \
 #          [-DPLUGIN_TEMPLATES_DIR=...] [-DPLUGIN_DEMOS_DIR=...]
+#          [-DPIPELINE_SDK_DIR=...]
 #          [-DSKILL_DIR=...]
 #          [-DLICENSES_DIR=...] [-DNEW_PLUGIN_SCRIPT=...]         \
 #          [-DREPO_ROOT=...]                      \
@@ -37,6 +38,14 @@
 #    sdk/opencv/include/opencv4/**     OpenCV 头（保持子目录结构）
 #    sdk/opencv/lib{/debug}/*.lib      白名单内的导入库
 #    sdk/opencv/bin{/debug}/*.dll      白名单内的运行时 DLL
+#  Pipeline SDK 叠加包（tools/plugin_sdk/pipeline/ 存在时导出）：
+#    sdk/pipeline/README.md            叠加包说明（不进核心包）
+#    sdk/pipeline/templates/pipeline_host/**  最小流水线插件模板（不进核心包）
+#  注意：核心包（zip）不含 sdk/opencv 与 sdk/pipeline —— 它们各自打成叠加包，
+#  用户解压后把 opencv/ 或 pipeline/ 放进核心 SDK 根即可；核心 manifest 用
+#  opencv_overlay / pipeline_sdk 两个布尔字段标记"本次导出带了哪些叠加包"。
+#  sdk/docs/ 里始终收录 PIPELINE.md（缺文档只 WARN），因为流水线插件作者也可能
+#  只装核心包 + 自己的流水线插件。
 #
 #  为什么拆"核心包 / OpenCV 叠加包"（用户已拍板）：
 #    大多数插件（Generic / 配置 / 订阅者）根本不需要 OpenCV，却被迫下载 58 MB。
@@ -286,6 +295,9 @@ endif()
 if(NOT DEFINED PLUGIN_TEMPLATES_DIR OR "${PLUGIN_TEMPLATES_DIR}" STREQUAL "")
     set(PLUGIN_TEMPLATES_DIR "${_repo_root}/tools/plugin_sdk/templates")
 endif()
+if(NOT DEFINED PIPELINE_SDK_DIR OR "${PIPELINE_SDK_DIR}" STREQUAL "")
+    set(PIPELINE_SDK_DIR "${_repo_root}/tools/plugin_sdk/pipeline")
+endif()
 if(NOT DEFINED SKILL_DIR OR "${SKILL_DIR}" STREQUAL "")
     set(SKILL_DIR "${_repo_root}/skills/plugin-shot-dev")
 endif()
@@ -467,7 +479,7 @@ message(STATUS "export_sdk: 插件构建模块 -> sdk/cmake")
 file(MAKE_DIRECTORY "${SDK_OUTPUT_DIR}/docs")
 set(_sdk_docs
     README_SDK.md AUTHORING.md METADATA.md LISTS.md EVENT_BUS.md
-    CAPTURE.md I18N.md SETTINGS.md ABI_POLICY.md PLATFORMS.md PLUGIN_TEST.md)
+    CAPTURE.md PIPELINE.md I18N.md SETTINGS.md ABI_POLICY.md PLATFORMS.md PLUGIN_TEST.md)
 foreach(_doc IN LISTS _sdk_docs)
     if(EXISTS "${_repo_root}/document/${_doc}")
         configure_file("${_repo_root}/document/${_doc}"
@@ -515,6 +527,37 @@ if(IS_DIRECTORY "${PLUGIN_DEMOS_DIR}")
     message(STATUS "export_sdk: ${_demo_count} 个示例文件 -> sdk/demos")
 else()
     message(WARNING "export_sdk: 示例目录不存在 ${PLUGIN_DEMOS_DIR}，SDK 不附 demos/")
+endif()
+
+# ---------------------------------------------------------------------------
+#  9.3 pipeline SDK 叠加包：sdk/pipeline/（tools/plugin_sdk/pipeline/ 整树）
+#
+#  pipeline SDK 是核心 SDK 的"叠加包"，与 OpenCV 叠加包同一套玩法：它导出到
+#  sdk/pipeline/，但**不进核心 zip**（package_sdk 会把核心 staging 里的 pipeline/
+#  排除，再单独打 plugin-shot-pipeline-sdk-<ver>-<platform>.zip）。用户解压核心包后
+#  把 pipeline/ 放进 SDK 根即可。
+#
+#  内容由 SDK 线维护；缺失只 WARN（与 templates/demos 一致，不能因为叠加包没产出
+#  卡住核心包导出），发布门禁在 package_sdk：pipeline/templates/pipeline_host 与
+#  pipeline/README.md 必须存在，缺了直接拒绝打包。
+# ---------------------------------------------------------------------------
+set(_pipeline_sdk_exported FALSE)
+if(IS_DIRECTORY "${PIPELINE_SDK_DIR}")
+    _copy_tree_dir("${PIPELINE_SDK_DIR}" "${SDK_OUTPUT_DIR}/pipeline")
+    _tree_stats("${SDK_OUTPUT_DIR}/pipeline" _pipeline_count _pipeline_bytes)
+    message(STATUS "export_sdk: ${_pipeline_count} 个 pipeline SDK 文件 -> sdk/pipeline")
+    # 门禁文件单独看一眼：缺了不影响导出，但日志要写清楚（打包时会失败）。
+    foreach(_pipeline_required README.md templates/pipeline_host templates/pipeline_host/CMakeLists.txt
+            templates/pipeline_host/metadata.json templates/pipeline_host/README.md)
+        if(NOT EXISTS "${SDK_OUTPUT_DIR}/pipeline/${_pipeline_required}")
+            message(WARNING "export_sdk: pipeline SDK 缺少 ${_pipeline_required}（打包门禁会拒绝）")
+        endif()
+    endforeach()
+    if(IS_DIRECTORY "${SDK_OUTPUT_DIR}/pipeline/templates/pipeline_host")
+        set(_pipeline_sdk_exported TRUE)
+    endif()
+else()
+    message(WARNING "export_sdk: pipeline SDK 目录不存在 ${PIPELINE_SDK_DIR}，SDK 不附 pipeline/")
 endif()
 
 # ---------------------------------------------------------------------------
@@ -702,6 +745,8 @@ endif()
 #    files[]            include/cmake/third_party 等关键文件的相对路径 + sha256
 #  TODO: 加 files[] 全量校验的独立自检工具（tools/sdk_check.cmake），本脚本只生成。
 # ---------------------------------------------------------------------------
+# 核心 manifest 只哈希核心包**真正包含**的子树：sdk/opencv 与 sdk/pipeline 是
+# 独立叠加包（各自的 zip），不列进来，否则核心包的 files[] 会指向 zip 里没有的路径。
 _collect_file_hashes(_core_file_items "${SDK_OUTPUT_DIR}"
     README.md LICENSE NOTICE THIRD_PARTY_LICENSES
     include third_party cmake docs templates demos skill tools)
@@ -714,6 +759,13 @@ if(WITH_OPENCV)
     set(_opencv_overlay_json "true")
 else()
     set(_opencv_overlay_json "false")
+endif()
+# pipeline_sdk：本次导出是否带 pipeline 叠加包（决定 package_sdk 是否打第三个 zip）。
+# 它不影响 ABI/契约，只是"发布资产形状"的标记，消费方按需读取。
+if(_pipeline_sdk_exported)
+    set(_pipeline_sdk_json "true")
+else()
+    set(_pipeline_sdk_json "false")
 endif()
 
 # 用 string(CONCAT) 而不是 set()：set(var "a" "b") 会生成列表（分号连接），
@@ -728,6 +780,7 @@ string(CONCAT _manifest_text "{\n"
     "  \"platform\": \"${PLATFORM}\",\n"
     "  \"arch\": \"${ARCH}\",\n"
     "  \"opencv_overlay\": ${_opencv_overlay_json},\n"
+    "  \"pipeline_sdk\": ${_pipeline_sdk_json},\n"
     "  \"generated_by\": \"cmake/export_sdk.cmake\",\n"
     "  \"generated_at\": \"${_generated_at}\",\n"
     "  \"files\": [\n${_core_files_json}\n  ]\n"
@@ -759,8 +812,14 @@ message(STATUS "export_sdk: ============================================")
 message(STATUS "export_sdk: SDK 核心包 -> ${SDK_OUTPUT_DIR}")
 message(STATUS "export_sdk: 文件 ${_sdk_file_count} 个，约 ${_sdk_kib} KiB；manifest.files[] ${_core_file_count} 项")
 message(STATUS "export_sdk: sdk_version=${SDK_VERSION} host_min_version=${HOST_MIN_VERSION} "
-               "platform=${PLATFORM} arch=${ARCH} abi=${_SHOT_ABI_MAJOR}.${_SHOT_ABI_MINOR} opencv=${WITH_OPENCV}")
+               "platform=${PLATFORM} arch=${ARCH} abi=${_SHOT_ABI_MAJOR}.${_SHOT_ABI_MINOR} "
+               "opencv=${WITH_OPENCV} pipeline=${_pipeline_sdk_json}")
 if(NOT WITH_OPENCV)
     message(STATUS "export_sdk: 需要 OpenCV 的用户请用 -DSHOT_SDK_WITH_OPENCV=ON 重新导出（或 package_sdk）")
+endif()
+if(_pipeline_sdk_exported)
+    message(STATUS "export_sdk: pipeline SDK 叠加包 -> sdk/pipeline（package_sdk 会单独打 zip）")
+else()
+    message(STATUS "export_sdk: 未导出 pipeline 叠加包（PIPELINE_SDK_DIR=${PIPELINE_SDK_DIR} 不可用）")
 endif()
 message(STATUS "export_sdk: ============================================")

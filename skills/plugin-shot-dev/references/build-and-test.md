@@ -118,10 +118,13 @@ cmake --build build -j
 
 ```bat
 cd /d "<宿主目录>"
+:: 0.2.0 通用 CLI：发布采集事件并等待结果，命中后把 capture.done 的 JSON 打到 stdout
+Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+:: 等价别名（capture.pipeline 已加载时；被禁用则变成未知参数 exit 2）
 Plugin-shot.exe --capture
 ```
 
-验收：exit 0；日志出现 `Capture saved: <路径>`；`%LOCALAPPDATA%\plugin-shot\logs\host.log`
+验收：exit 0；stdout 有 `{"path":...}`；日志出现 `[capture.pipeline] 已保存 <路径>`；`%LOCALAPPDATA%\plugin-shot\logs\host.log`
 里出现插件 id、没有 `error`；`--settings` 能看到插件行与配置项。也可用宿主自带
 `--test-plugin` 在安装前验收（推荐先自检再安装）。
 

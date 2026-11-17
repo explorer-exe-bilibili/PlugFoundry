@@ -21,13 +21,14 @@ cmake --build build\Windows-release
 :: 2. 宿主便携包
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\package\make_host_package.ps1 -Version 0.2.0
 
-:: 3. SDK 两个 zip
+:: 3. SDK 三个 zip（core / opencv / pipeline，0.2.0 起）
 cmake --build build\Windows-release --target package_sdk
 ```
 
 发布前检查：
 
 - `dist/` 下三个 zip 都有对应 `.sha256`；
-- 便携包解压到**干净目录**后能 `Plugin-shot.exe --capture` 落盘（不依赖构建目录）；
+- 便携包解压到**干净目录**后能 `Plugin-shot.exe --publish capture.request --expect capture.done
+  --fail capture.failed` 落盘（或插件齐全时用 `--capture` 别名；不依赖构建目录）；
 - SDK 核心包在没有 vcpkg 的机器上能 `cmake` 构建 `templates/generic`；
 - `document/PLUGIN_TEST.md` 里的自检命令在新包上跑通。
