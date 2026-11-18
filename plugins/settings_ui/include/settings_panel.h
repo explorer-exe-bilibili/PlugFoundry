@@ -30,8 +30,9 @@ namespace settings_ui {
  *       编辑缓冲，不是线程安全的。
  * @note 宿主服务不可用时安静降级成"空模型 + 提示文本"，不抛异常。
  * @note 实现拆在 src/settings_model.cpp（模型）、settings_form.cpp（表单）、
- *       settings_hotkey.cpp（热键组合录入）、settings_plugin_table.cpp（插件管理表）、
- *       settings_apply.cpp（提交与事件），共享的私有状态在内部头 settings_panel_impl.h。
+ *       settings_hotkey.cpp（热键组合录入）、settings_plugin_table.cpp（插件管理表与
+ *       禁用确认弹窗）、settings_apply.cpp（提交与事件），共享的私有状态在内部头
+ *       settings_panel_impl.h。
  */
 class SettingsPanel {
 public:
@@ -106,6 +107,25 @@ public:
      * @return true = 录入中。
      */
     bool isCapturingHotkey() const;
+
+    /**
+     * @brief 是否正在等待用户确认"禁用被依赖的插件"（一并禁用 / 回退）。
+     *
+     * 窗口的 Esc 处理用它决定"Esc 是回退确认还是隐藏窗口"；确认期间模态弹窗独占输入。
+     *
+     * @return true = 确认弹窗打开中。
+     */
+    bool isConfirmingDependentsDisable() const;
+
+    /**
+     * @brief 放弃进行中的"禁用被依赖插件"确认：恢复该行勾选，不产生任何启停请求。
+     *
+     * 窗口隐藏 / 宿主退出时由窗口层调用（与 cancelHotkeyCapture 同理：确认是跨帧的
+     * 本地状态，窗口都关了就不该继续挂着）。没有进行中的确认时是空操作。
+     *
+     * @note 只允许 UI 线程调用（与其它成员一致）。
+     */
+    void cancelDependentsDisable();
 
     /** @brief 收到 `config.applied`：结束保存等待，并以宿主当前值为新基线刷新配置区。 */
     void onConfigApplied();

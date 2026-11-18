@@ -221,14 +221,28 @@ class PluginManager {
     std::shared_ptr<PluginBase> findLoadedInstanceLocked(const std::string& id) const;
 
     /**
-     * @brief 加锁检查"有没有已加载插件依赖 target"。
+     * @brief 加锁判断 dependent 是否（直接）依赖 target。
      *
      * 依赖来自两处：
      *  · metadata 的 requires：命中 target 的 id，或命中 target 的 provides 名；
      *  · metadata 的 consumes：命中 target 声明实现的接口 id。consumes 是声明式
-     *    依赖（加载顺序 + 禁用保护用），消费者排在提供者之后加载，所以提供者不能
-     *    先消失。
-     * 被依赖时不允许禁用（v1 不做级联禁用）。
+     *    依赖（加载顺序 + 禁用级联用），消费者排在提供者之后加载，禁用提供者时
+     *    消费者会被先级联禁用。
+     * 跳过自己：一个插件同时实现并消费同一接口不构成自依赖。
+     *
+     * @param[in] dependent 依赖者记录。
+     * @param[in] target    被依赖的提供者记录。
+     * @return true = dependent 直接依赖 target。
+     * @note 只判直接依赖；传递依赖由调用方沿记录表递归（getLoadedDependents）。
+     */
+    bool dependsOnLocked(const Record& dependent, const Record& target) const;
+
+    /**
+     * @brief 加锁检查"有没有已加载插件依赖 target"。
+     *
+     * findDependentLocked 是 disableOne 的安全兜底：正常的用户路径（setPluginEnabled
+     * 的禁用级联）会先把依赖者全部禁用，这里应该找不到依赖者；出现返回非空说明
+     * 级联漏了节点，拒绝比让消费者拿到悬空函数表安全。
      * @return 第一个依赖者的 id；没有依赖者时返回空串。
      */
     std::string findDependentLocked(const Record& target) const;
@@ -257,14 +271,31 @@ class PluginManager {
     /**
      * @brief 禁用单个插件：依赖检查 → UI deinit → 销毁实例 → 按需卸载 DLL。
      *
-     * 被已加载插件依赖时直接拒绝（v1 不做级联禁用）。插件回调全部在数据锁之外
-     * 执行；本函数不写禁用列表，由调用方统一持久化。
+     * 被已加载插件依赖时直接拒绝：这是 disableWithDependents 级联顺序异常时的安全
+     * 兜底（防止提供者先消失、消费者下一次调用拿到悬空函数表），正常的用户路径
+     * （setPluginEnabled(false)）不会触发。插件回调全部在数据锁之外执行；本函数
+     * 不写禁用列表，由调用方统一持久化。
      *
      * @param[in]  id     插件 id。
      * @param[out] reason 拒绝/失败原因；成功时清空。
      * @return true = 已禁用（或本来就被禁用）；false = 被依赖拒绝或没有这个插件。
      */
     bool disableOne(const std::string& id, Reason& reason);
+
+    /**
+     * @brief 禁用级联入口：先禁用所有已加载的（传递）依赖者，最后禁用目标本身。
+     *
+     * 依赖者顺序来自 getLoadedDependents（最深依赖者在前），所以逐个 disableOne
+     * 时目标不会因为"还被依赖"被兜底检查拒绝。任一依赖者禁用失败就带原因返回
+     * false：已禁用的保持禁用、不回滚（重新启用的副作用比部分禁用更难预料，
+     * 设置页下一次 plugins.changed 刷新会显示真实状态）。禁用列表的持久化仍由
+     * setPluginEnabled 统一做。
+     *
+     * @param[in]  id     要禁用的插件 id。
+     * @param[out] reason 拒绝/失败原因；成功时清空。
+     * @return true = 目标及其已加载依赖者都已禁用；false = 任一环节禁用失败。
+     */
+    bool disableWithDependents(const std::string& id, Reason& reason);
 
     /**
      * @brief 启用级联入口：先递归启用 metadata requires 里的提供者，再启用自己。
@@ -394,21 +425,38 @@ public:
      *
      * 只允许在宿主 main 线程调用。**启用会做依赖级联**：先按 metadata 的 requires
      * 递归把提供者（如 opencv.provider）启用成功，再启用目标插件；任一依赖失败则
-     * 整条失败，reason 里写明是哪个依赖失败。**禁用不做级联**：被已加载插件依赖时
-     * 直接拒绝。
+     * 整条失败，reason 里写明是哪个依赖失败。**禁用也做级联**：先把所有已加载的
+     * （传递）依赖者按"最深在前"逐个禁用，再禁用目标本身（见
+     * disableWithDependents）；目标仍被加载中的插件依赖时 disableOne 的兜底检查
+     * 会拒绝，正常情况下不会走到。
      *
-     * 禁用顺序：依赖检查 → UI 插件 post "host.shutdown" + deinit → 销毁实例 →
+     * 禁用顺序：依赖级联 → UI 插件 post "host.shutdown" + deinit → 销毁实例 →
      * 包内没有实例了才 shutdown 模块并释放 DLL。启用走反方向：包 DLL 还在就只
      * 重新 create，不在就重新 LoadLibrary + 校验 + init。
      *
      * @param[in]  id      插件 id。
-     * @param[in]  enabled true = 启用（含级联启用依赖），false = 禁用。
+     * @param[in]  enabled true = 启用（含级联启用依赖），false = 禁用（含级联禁用依赖者）。
      * @param[out] reason  失败原因；成功时清空。
      * @return true = 状态已切换（或本来就是目标状态）；false = 被拒绝/加载失败。
      * @note 级联/禁用结果会写回宿主配置的 `plugins.disabled`（内存），落盘由
      *       HostRuntime 在 tick 末尾统一做。
      */
     bool setPluginEnabled(const std::string& id, bool enabled, Reason& reason);
+
+    /**
+     * @brief 取当前加载中且（传递）依赖 id 的插件 id，按"最深依赖者在前"排序。
+     *
+     * 依赖判定与 findDependentLocked 共用 dependsOnLocked：requires 命中目标
+     * id / provides 名，或 consumes 与目标 interfaces 有交集。只统计 m_instances
+     * 里活着的插件；沿依赖链递归并用 visited 防环、去重。禁用级联
+     * （disableWithDependents）与 plugin_list 的 dependents 投影共用这份结果。
+     *
+     * @param[in] id 插件 id。
+     * @return 依赖者 id 列表：传递依赖者在前（先禁它才能禁它依赖的插件），直接
+     *         依赖者靠后，目标自己不在结果里；没有依赖者或 id 不存在时为空。
+     * @note 返回的是快照；需要最新结果时重新调用。
+     */
+    std::vector<std::string> getLoadedDependents(const std::string& id) const;
 
     /**
      * @brief 查询插件当前是否启用（不在禁用列表里）。

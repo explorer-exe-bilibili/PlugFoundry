@@ -58,7 +58,7 @@
 | `config.applied` | 宿主 → 所有插件 | 空（设置页一次批量提交完成，见 `document/SETTINGS.md`） |
 | `hotkey.suspend` | 设置页（`plugins/settings_ui`）→ 热键插件（`plugins/hotkey`） | 空；开始"按组合键录入"前发布，热键插件据此撤销全部全局注册（否则用户按到当前生效的组合键会先触发真实动作，例如立刻截一张图） |
 | `hotkey.resume` | 设置页 → 热键插件 | 空；录入结束（确认 / Esc / 清空）后发布，热键插件按**当前配置**重新注册（幂等；暂停期间收到 `config.applied` 只撤销不注册） |
-| `plugins.changed` | 宿主 → 所有 | JSON：插件启停结果（字段见 `document/SETTINGS.md` §3.2）；一次启停可能发多条（级联启用） |
+| `plugins.changed` | 宿主 → 所有 | JSON：插件启停结果（字段见 `document/SETTINGS.md` §3.2）；一次启停可能发多条（级联启用 / 级联禁用） |
 | `lists.add` | 插件 → 宿主 | JSON：`{"list":"...","owner":"<插件 id>","items":[...]}`；运行期贡献列表条目，见 `document/LISTS.md` §3.1 |
 | `lists.remove` | 插件 → 宿主 | JSON：`{"list":"...","owner":"...","ids":["..."]}`；`ids` 省略 = 撤回该 owner 全部，见 `document/LISTS.md` §3.2 |
 | `lists.update` | 消费方（设置页）→ 宿主 | JSON：`{"list":"config_list","tag":"...","changes":[{"owner","id","value"}]}`；仅 `config_list`，见 `document/LISTS.md` §3.3 |

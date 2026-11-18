@@ -205,7 +205,7 @@ Z 序找光标下的顶层窗口（排除覆盖层自身、不可见、最小化
 - 保存成功但插件没写回路径（空串）只警告，不把这次采集判失败；`capture.done`
   的 `path` 可能为空。
 
-**启停保护（`consumes` 语义的落点）**：`plugins/capture_pipeline` 的 metadata 声明
+**启停保护与禁用级联（`consumes` 语义的落点）**：`plugins/capture_pipeline` 的 metadata 声明
 
 ```json
 {"id":"capture.pipeline","role":"pipeline_host",
@@ -222,9 +222,12 @@ Z 序找光标下的顶层窗口（排除覆盖层自身、不可见、最小化
 
 1. **加载顺序**：三个提供者插件（metadata `interfaces` 含这些 id 的）一定排在
    `capture.pipeline` 之前创建；
-2. **禁用保护**：`capture.pipeline` 已加载时，禁用 `screen_capture` / `image_saver` /
-   带图像处理能力的插件会被宿主拒绝，错误键 `plugin.error.required_by`（提示"被
-   capture.pipeline 依赖"）；级联启用不受影响；
+2. **禁用级联**：`capture.pipeline` 已加载时，用户禁用 `screen_capture` / `image_saver` /
+   带图像处理能力的插件，设置页会先弹确认框（「一并禁用」/「回退」）；确认后宿主按
+   "依赖者先禁用、最后目标"级联——`capture.pipeline` 先走 `destroy`（退订、置停止、
+   `join` 在途那张图）再禁用提供者，不会出现"流水线还在、采集插件没了"的半坏状态。
+   直接调 `shot.host.plugin_registry::set_enabled(id, 0)` 同样级联；`plugin.error.required_by`
+   只作为级联异常时的兜底键。级联启用不受影响；
 3. **卸载顺序**：宿主退出 / 热卸载时按**逆加载顺序**销毁实例——消费者先死（`capture.pipeline`
    的 `destroy` 退订、置停止、丢弃未开始的请求、`join` worker，正在执行的那张走完再返回），
    提供者后死。所以采集执行期间用到的能力表不会在脚下被卸掉。
@@ -235,8 +238,8 @@ Z 序找光标下的顶层窗口（排除覆盖层自身、不可见、最小化
   `--capture` 别名也随之消失（宿主查不到 `cli_command_list` 条目 → 未知参数 exit 2）；
   `--publish capture.request --expect capture.done` 会**超时**（exit 1）。
 - 没有采集插件 / 没有保存插件：流水线发布 `capture.failed` 并写日志，**插件不崩、宿主不退出**。
-- 热禁用"第一个"采集/保存插件后，加载顺序里的下一个同类插件顶上（前提是没有被
-  `capture.pipeline` 的 `consumes` 挡住）；没有替补就按"没有插件"失败。
+- 热禁用"第一个"采集/保存插件：`capture.pipeline` 已加载时会先确认级联（流水线一起被
+  禁用）；流水线未加载时，加载顺序里的下一个同类插件顶上。没有替补就按"没有插件"失败。
 - `region_selector` 被禁用：第 3 态请求无人响应，不会误采集。
 - 事件订阅在插件 `create` 建立、`destroy` 第一步退订：保证回调不会再落到已卸载的插件上。
 
@@ -376,4 +379,4 @@ main 线程                                            capture.pipeline worker �
 - [ ] 插件 `destroy` 里退订了自己订阅的主题、停掉后台线程并 `join` 了吗？
 - [ ] 能力回调在 worker 线程上被调用这件事，插件实现考虑线程安全了吗？
 - [ ] 改了 metadata 的 `consumes`？→ 同步 [`PIPELINE.md`](PIPELINE.md) §2、
-      [`METADATA.md`](METADATA.md) §4.4，并确认禁用保护/卸载顺序仍然成立。
+      [`METADATA.md`](METADATA.md) §4.4，并确认禁用级联/卸载顺序仍然成立。

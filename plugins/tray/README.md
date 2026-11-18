@@ -13,8 +13,9 @@
 | macOS | 没有 `NSStatusBar` 实现，整个工程在 CMake 里跳过 | — | — |
 
 **菜单是纯数据驱动的**：内容完全来自宿主列表服务里的 `tray_command_list`——宿主预置
-core 四项（截屏 / 区域截屏 / 打开设置 / 退出），插件运行期还可以用 `lists.add` 往这个列表
-里加命令；点击任何条目都只把条目声明的事件（和 `data` 负载）发到事件总线。本插件不认识、
+core 两项（打开设置 / 退出），插件运行期还可以用 `lists.add` 往这个列表里加命令（截屏 /
+区域截屏两条由 `capture.pipeline` 贡献，order 10 / 20）；点击任何条目都只把条目声明的事件
+（和 `data` 负载）发到事件总线。本插件不认识、
 也不直接调用任何其它插件（列表协议见 `document/LISTS.md`，事件与线程模型见
 `document/EVENT_BUS.md`、`document/SETTINGS.md`）。
 
@@ -140,8 +141,9 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugin-shot"`、`Title`（i18
 
 菜单没有一行硬编码命令：托盘用 `shot::PluginLists(host).json("tray_command_list")` 取
 宿主聚合好的只读 JSON 快照（两段式读取由辅助头封装），解析成 `TrayCommandItem` 后交给
-平台渲染（Windows `HMENU` / Linux dbusmenu）。core 四项（截屏 / 区域截屏 / 打开设置 /
-退出）也由宿主预置在同一张列表里，托盘不需要知道它们是什么。
+平台渲染（Windows `HMENU` / Linux dbusmenu）。core 两项（打开设置 / 退出）也由宿主预置
+在同一张列表里，截屏 / 区域截屏由 `capture.pipeline` 贡献（order 10 / 20），托盘不需要
+知道它们是什么。
 
 条目 schema（宿主 / 插件约定，数组按 `order` 升序渲染）：
 
@@ -156,21 +158,22 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugin-shot"`、`Title`（i18
 | `separator` | bool | 可选 | `true` = 渲染成分隔线（不可点击） |
 | `default` | bool | 可选 | `true` = 主激活（Windows 左键 / Linux SNI Activate）时执行该条目；多个时取排序后第一个 |
 
-`data` 是**原样透传**的事件负载，托盘不解析它：例如 core 的「区域截屏」条目带
-`"data": {"mode":"region"}`，点击后订阅者收到的负载就是 JSON 文本 `{"mode":"region"}`；
-字符串负载则按原字节发出（可以直接是 JSON 字符串，消费方自己解析）。
+`data` 是**原样透传**的事件负载，托盘不解析它：例如 `capture.pipeline` 贡献的「区域截屏」
+条目带 `"data": {"mode":"region"}`，点击后订阅者收到的负载就是 JSON 文本
+`{"mode":"region"}`；字符串负载则按原字节发出（可以直接是 JSON 字符串，消费方自己解析）。
 
-宿主预置的 core 四项（`src/hostListCatalog.cpp`；`id` / `order` 由宿主决定，托盘不依赖
+宿主预置的 core 两项（`src/hostListCatalog.cpp`；`id` / `order` 由宿主决定，托盘不依赖
 具体值）：
 
 ```json
 [
-  {"id":"capture.request","label":"capture.request","event":"capture.request","data":"","order":10,"separator":false},
-  {"id":"region.capture","label":"region.capture","event":"capture.request","data":{"mode":"region"},"order":15,"separator":false},
   {"id":"settings.open","label":"settings.open","event":"settings.open","data":"","order":20,"separator":false},
   {"id":"app.quit","label":"app.quit","event":"app.quit","data":"","order":100,"separator":false}
 ]
 ```
+
+截屏 / 区域截屏两条由 `capture.pipeline` 贡献（order 10 / 20；`owner` 由宿主注入，完整
+示例见 `document/LISTS.md` §5.2），托盘同样只按 `order` 渲染。
 
 「区域截屏」的 `{"mode":"region"}` 是"请开始框选"的约定：`plugins/region_selector` 收到
 这条请求后弹覆盖层，用户确认后再发一条**带 `region`** 的 `capture.request`，由宿主流水线
@@ -246,7 +249,7 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugin-shot"`、`Title`（i18
 | --- | --- | --- |
 | `capture.request` | 空 | Windows 左键单击的兜底动作（列表里没有 `default` 条目时） |
 | `settings.open` | 空 | Linux SNI `Activate` 的兜底动作（列表里没有 `default` 条目时）；有 `default` 时发布 default 条目 |
-| 菜单条目的 `event` | 条目的 `data`（原样） | 点击菜单项：core 预置 `capture.request`（整屏）/ `capture.request`（`{"mode":"region"}`）/ `settings.open` / `app.quit`；插件贡献的命令发布它们自己的主题 |
+| 菜单条目的 `event` | 条目的 `data`（原样） | 点击菜单项：core 预置 `settings.open` / `app.quit`；截屏 / 区域截屏由 `capture.pipeline` 贡献（分别发布空负载 / `{"mode":"region"}`）；其它插件贡献的命令发布它们自己的主题 |
 
 订阅（本插件是接收方）：
 
@@ -327,7 +330,8 @@ Linux 的线程也只有两个来源：宿主线程与插件服务线程。事�
 - **Linux**：StatusNotifierItem + dbusmenu 后端已随 Linux 全量构建通过（WSL Ubuntu 24.04，
   gio 2.80），并已在 **Ubuntu 24.04（X11）与 Ubuntu 26（Wayland）真机验证**：顶栏出现
   `camera-photo-symbolic` 图标（或在扩展面板里看到 `plugin-shot` / `Plugin-shot 托盘`），
-  点图标弹出菜单，四项 core 命令（截屏 / 区域截屏 / 打开设置 / 退出）顺序正确、可点击。
+  点图标弹出菜单，四项命令（截屏 / 区域截屏 / 打开设置 / 退出；前两项由 `capture.pipeline`
+  贡献）顺序正确、可点击。
   图标依赖 `org.kde.StatusNotifierWatcher`（Ubuntu 默认的 Ubuntu AppIndicators 扩展；
   纯净 GNOME 需手动安装）；找不到 watcher / 没有会话总线时只 WARN、不崩不卡（§11）。
 - **macOS**：没有 `NSStatusBar` 实现，CMake 跳过整个工程。

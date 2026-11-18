@@ -103,19 +103,49 @@ std::uint32_t jsonKind(const nlohmann::json& object) {
 }
 
 /**
- * @brief 把 plugin_list 快照里的描述合并进注册表行（按插件 id 对齐）。
+ * @brief 读一个字符串数组字段（plugin_list 的 dependents 等）。
  *
- * 为什么只合并描述：状态/启停的权威仍是 shot.host.plugin_registry（含拒绝原因
- * 文本），plugin_list 只补 metadata 里才有、注册表结构体没有的字段。列表缺失、
- * 老宿主没有这个 list id、JSON 坏掉时都安静降级——表格继续用注册表快照渲染
- * （id/name/version/state），只是少一行描述，不影响启停。
+ * 老宿主没有这个字段、或者字段类型不对时安静返回空数组：依赖确认是增强体验，
+ * 不能因为列表缺一列就让整个插件表解析失败。空串元素直接丢掉（插件 id 不可能为空）。
+ *
+ * @param[in] object 一个 plugin_list 条目。
+ * @param[in] field  字段名。
+ * @return 数组里的非空字符串；缺失 / 不是数组 / 元素不是字符串时返回空数组。
+ */
+std::vector<std::string> jsonStringArray(const nlohmann::json& object, const char* field) {
+    std::vector<std::string> result;
+    const auto it = object.find(field);
+    if (it == object.end() || !it->is_array()) {
+        return result;
+    }
+    for (const nlohmann::json& element : *it) {
+        if (!element.is_string()) {
+            continue;
+        }
+        std::string value = element.get<std::string>();
+        if (!value.empty()) {
+            result.push_back(std::move(value));
+        }
+    }
+    return result;
+}
+
+/**
+ * @brief 把 plugin_list 快照里注册表没有的字段合并进插件行（按插件 id 对齐）。
+ *
+ * 为什么只合并这些字段：状态/启停的权威仍是 shot.host.plugin_registry（含拒绝原因
+ * 文本），plugin_list 只补 metadata 里才有、注册表结构体没有的字段——description
+ * （表格里显示）与 dependents（禁用被依赖插件前的确认弹窗要列依赖者）。列表缺失、
+ * 老宿主没有这个 list id、JSON 坏掉时都安静降级：表格继续用注册表快照渲染
+ * （id/name/version/state），只是少一行描述、禁用时不弹确认（老宿主本来也没有
+ * 级联语义），不影响启停。
  *
  * @param[in]     host 宿主服务表（只用于坏 JSON 的 WARN 日志，可为 nullptr）。
  * @param[in]     text plugin_list 的 JSON 数组文本。
- * @param[in,out] rows 已经由注册表建好的行；命中 id 时写入 description。
+ * @param[in,out] rows 已经由注册表建好的行；命中 id 时写入 description / dependents。
  */
-void mergePluginDescriptions(const ShotHostServices* host, std::string_view text,
-                             std::vector<PluginRow>& rows) {
+void mergePluginListFields(const ShotHostServices* host, std::string_view text,
+                           std::vector<PluginRow>& rows) {
     if (text.empty() || rows.empty()) {
         return;
     }
@@ -123,7 +153,7 @@ void mergePluginDescriptions(const ShotHostServices* host, std::string_view text
         nlohmann::json::parse(text.begin(), text.end(), nullptr, /*allow_exceptions=*/false);
     if (document.is_discarded() || !document.is_array()) {
         shot::Logger(host).warn(
-            "settings_ui：plugin_list 不是合法 JSON 数组，插件描述暂不可用"
+            "settings_ui：plugin_list 不是合法 JSON 数组，插件描述与依赖信息暂不可用"
             "（表格按注册表快照降级）");
         return;
     }
@@ -136,9 +166,11 @@ void mergePluginDescriptions(const ShotHostServices* host, std::string_view text
             continue;
         }
         const std::string description = jsonText(entry, "description");
+        std::vector<std::string> dependents = jsonStringArray(entry, "dependents");
         for (PluginRow& row : rows) {
             if (row.status.id == id) {
                 row.description = description;
+                row.dependents = std::move(dependents);
                 break;
             }
         }
@@ -561,14 +593,25 @@ void SettingsPanel::Impl::refreshPlugins() {
         plugins.push_back(std::move(row));
     }
 
-    // 描述来自宿主生成的 plugin_list（document/LISTS.md §5.6）：注册表结构体
-    // 没有 description 字段，而"数据形状不进 ABI"不允许为它加字段。读不到列表
-    // （老宿主 / 初次启动）时行里的 description 保持空串，表格只少一行描述，
-    // 启停与状态显示不受影响。名字/描述的译文在渲染时按插件 id 解析，模型里
-    // 存的是 metadata 原文——语言切换不需要重读列表。
+    // 描述与依赖者来自宿主生成的 plugin_list（document/LISTS.md §5.6）：注册表结构体
+    // 没有这些字段，而"数据形状不进 ABI"不允许为它们加字段。读不到列表（老宿主 /
+    // 初次启动）时行里的 description / dependents 保持空，表格只少一行描述、禁用
+    // 时不弹确认（老宿主没有级联语义），启停与状态显示不受影响。名字/描述的译文在
+    // 渲染时按插件 id 解析，模型里存的是 metadata 原文——语言切换不需要重读列表。
     shot::PluginLists lists(host);
     if (lists.available()) {
-        mergePluginDescriptions(host, lists.json("plugin_list"), plugins);
+        mergePluginListFields(host, lists.json("plugin_list"), plugins);
+    }
+
+    // 禁用确认弹窗打开期间该行必须保持未勾选：弹窗打开后模型可能被 plugins.changed /
+    // lists.changed 整表重建（enabledPending 会回到宿主当前状态），这里重新按上待确认
+    // 的取消勾选。目标插件已从清单消失则结束会话——没有可确认/可回退的行了。
+    if (dependentsDisableConfirm.active) {
+        if (PluginRow* pending = findPluginRow(dependentsDisableConfirm.pendingDisableId)) {
+            pending->enabledPending = false;
+        } else {
+            dependentsDisableConfirm = DependentsDisableConfirm{};
+        }
     }
 }
 

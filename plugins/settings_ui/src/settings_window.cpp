@@ -114,6 +114,14 @@ const char* const kLangTables[] = {
     R"json("settings_ui.entry_disabled_tooltip":"入口插件不能禁用自己（禁用会连设置页一起卸载）",)json"
     R"json("settings_ui.entry_marker":"（入口）",)json"
     R"json("settings_ui.pending_marker":"（待应用）",)json"
+    R"json("settings_ui.dependents_disable_title":"禁用被依赖的插件？",)json"
+    R"json("settings_ui.dependents_disable_body":"禁用「%s」会同时禁用依赖它的 %d 个插件：)json"
+    R"json(%s。一并禁用依赖者，还是回退？",)json"
+    R"json("settings_ui.dependents_disable_confirm":"一并禁用",)json"
+    R"json("settings_ui.dependents_disable_cancel":"回退",)json"
+    R"json("settings_ui.dependents_disable_cancelled":"已取消，插件保持启用",)json"
+    R"json("settings_ui.dependents_separator":"、",)json"
+    R"json("settings_ui.dependents_ellipsis":" 等",)json"
     R"json("settings_ui.state_unknown":"未知状态",)json"
     R"json("settings_ui.state_loaded":"已加载",)json"
     R"json("settings_ui.state_disabled":"已禁用",)json"
@@ -216,6 +224,14 @@ const char* const kLangTables[] = {
     R"json( unload this window)",)json"
     R"json("settings_ui.entry_marker":"(entry)",)json"
     R"json("settings_ui.pending_marker":"(pending)",)json"
+    R"json("settings_ui.dependents_disable_title":"Disable a required plugin?",)json"
+    R"json("settings_ui.dependents_disable_body":"Disabling \"%s\" also disables the )json"
+    R"json(%d plugin(s) that depend on it: %s. Disable them all or cancel?",)json"
+    R"json("settings_ui.dependents_disable_confirm":"Disable all",)json"
+    R"json("settings_ui.dependents_disable_cancel":"Cancel",)json"
+    R"json("settings_ui.dependents_disable_cancelled":"Cancelled; the plugin stays enabled",)json"
+    R"json("settings_ui.dependents_separator":", ",)json"
+    R"json("settings_ui.dependents_ellipsis":" and others",)json"
     R"json("settings_ui.state_unknown":"Unknown",)json"
     R"json("settings_ui.state_loaded":"Loaded",)json"
     R"json("settings_ui.state_disabled":"Disabled",)json"
@@ -287,10 +303,11 @@ void SettingsWindow::Impl::run() {
 
     messageLoop();
 
-    // 宿主退出 / 热卸载会让事件循环直接结束：录入会话可能还开着，补一次 resume
-    // （hotkey 插件那时可能已经卸载，发布到总线是安静的空操作；但漏发会让它的
-    // 全局热键一直不注册）。
+    // 宿主退出 / 热卸载会让事件循环直接结束：录入会话 / 禁用确认可能还开着，补一次
+    // 收尾（hotkey.resume 那时可能已经没人听，发布到总线是安静的空操作；禁用确认
+    // 则恢复该行勾选，避免留下"本地像已勾掉、却再也没机会应用"的状态）。
     panel.cancelHotkeyCapture();
+    panel.cancelDependentsDisable();
 
     // 事件循环已退出（stop 或 host.shutdown）。宿主退出时窗口可能还开着，顺手把几何存下来，
     // 下次打开才能恢复到同样的位置（正常关窗时 hideWindow 已经存过一次）。
@@ -498,9 +515,10 @@ void SettingsWindow::Impl::hideWindow() {
     if (window == nullptr) {
         return;
     }
-    // 录入中关窗：必须先结束录入补发 hotkey.resume，否则 hotkey 插件会一直停在
-    // 暂停状态（全局热键在 resume 之前都不会注册）。
+    // 录入中 / 禁用确认中关窗：先收尾跨帧会话——补发 hotkey.resume（否则 hotkey 插件
+    // 会一直停在暂停状态），禁用确认按「回退」恢复勾选（不留下无法应用的半状态）。
     panel.cancelHotkeyCapture();
+    panel.cancelDependentsDisable();
     // 关闭（X / Esc）只隐藏：线程、窗口、GL 上下文都保留，下次 settings.open 直接显示。
     saveGeometry();
     glfwHideWindow(window);
@@ -533,11 +551,11 @@ void SettingsWindow::Impl::onKey(GLFWwindow* glfwWindow, int key, int /*scancode
     if (self == nullptr) {
         return;
     }
-    // Esc 只隐藏窗口；文本框正在输入 / 正在录入热键时把 Esc 让给 ImGui
-    // （取消输入 / 取消录入，而不是把整个设置页藏起来）。
+    // Esc 只隐藏窗口；文本框正在输入 / 正在录入热键 / 正在等禁用确认时把 Esc 让给
+    // ImGui（取消输入 / 取消录入 / 回退确认，而不是把整个设置页藏起来）。
     if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS &&
         ImGui::GetCurrentContext() != nullptr && !ImGui::GetIO().WantTextInput &&
-        !self->panel.isCapturingHotkey()) {
+        !self->panel.isCapturingHotkey() && !self->panel.isConfirmingDependentsDisable()) {
         self->escHideRequested = true;  // 回调里只置位，隐藏动作放到事件循环里做
     }
 }

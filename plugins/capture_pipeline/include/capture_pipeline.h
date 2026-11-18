@@ -22,7 +22,8 @@
 //  与旧宿主实现的差异（只有两处，其余逐行保留）：
 //    1. 能力表不再从宿主 PluginManager 取，而是走 shot.host.capabilities（broker）；
 //    2. 不再整段持宿主生命周期锁（插件拿不到它）：提供者 DLL 的存活由宿主保证——
-//       metadata 的 consumes 会做加载顺序拓扑排序、禁用保护，卸载时消费者先死。
+//       metadata 的 consumes 会做加载顺序拓扑排序、禁用级联（禁用提供者时本插件先被
+//       禁用），卸载时消费者先死。
 //
 //  死锁边界：worker 永不等待 main 线程（发布事件、宿主日志都是非阻塞的），所以
 //  main 线程在 destroy 里 join worker 不会环等。

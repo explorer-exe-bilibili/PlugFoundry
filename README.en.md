@@ -147,7 +147,7 @@ current main line.
 | Plugin metadata appended to the DLL tail (`metadata.json`, CMake only) | ✅ working (the host reads it before loading: prefilter + dependency topological sort) |
 | Build-time metadata validation (unique ids / registered interfaces / abi matches the header / dependency syntax) | ✅ working (`cmake/ValidatePluginMeta.cmake`) |
 | Plugin-level dependencies (`requires` / `provides` with version ranges, `core` = the host) | ✅ working (`document/METADATA.md`) |
-| Plugin metadata `role` / `consumes` (added in 0.2.0: declares the "pipeline host" role and which interface ids the plugin consumes at run time; the host uses it for load ordering, disable protection and reverse unload order) | ✅ working (`document/METADATA.md` §4.4, [`document/PIPELINE.md`](document/PIPELINE.md) §3) |
+| Plugin metadata `role` / `consumes` (added in 0.2.0: declares the "pipeline host" role and which interface ids the plugin consumes at run time; the host uses it for load ordering, disable cascade (confirmed in the settings window) and reverse unload order) | ✅ working (`document/METADATA.md` §4.4, [`document/PIPELINE.md`](document/PIPELINE.md) §3) |
 | Dependency-driven load order (topological sort; an unsatisfied plugin is skipped on its own) | ✅ working |
 | Shared plugin build rules (`shot_add_plugin()`) | ✅ working (host and offline SDK share one module) |
 | i18n / multilingual UI (`core/language` = `auto` or a language-catalog tag; plugins contribute `i18n_source_list`, the host merges it into the read-only `i18n_list`; external packs in `files/lang/` and `%LOCALAPPDATA%\plugin-shot\langs\`; settings window and tray resolve `display(owner,key) ?? key`, literal labels from old plugins keep working) | ✅ working (`document/I18N.md`; 27 built-in tags, only zh-CN / en-US ship translations; external-pack protocol ready, translator plugin `plugins/translator` included (off by default); verified on real hardware on Windows / Linux: the official zh-TW pack loads and the UI/tray follow; dynamic font atlas plus Segoe UI/Arial merge, RTL and Korean/Thai/Arabic glyphs not done) |
@@ -477,8 +477,9 @@ no longer subscribes to `capture.request` and contains no screenshot orchestrati
 
 - **Adding a pipeline (recording / burst / OCR / …) takes one plugin.** Steps and pseudocode are in
   [`document/PIPELINE.md`](document/PIPELINE.md) §5; the host needs zero changes.
-- `consumes` drives load order (providers load first), disable protection (a loaded provider cannot
-  be disabled first) and unload order (consumers are destroyed before providers). See
+- `consumes` drives load order (providers load first), disable cascade (disabling a provider asks
+  for confirmation in the settings window, then the loaded dependents are disabled together) and
+  unload order (consumers are destroyed before providers). See
   [`document/METADATA.md`](document/METADATA.md) §4.4.
 - Third-party capabilities use an author prefix (e.g. `acme.recorder`) and **must not use `shot.*`**;
   the broker neither interprets tables nor authenticates callers (same-process trust model).
@@ -558,15 +559,17 @@ host has no main window:
 - it manages enable/disable through `shot.host.plugin_registry`. **Disabling is a hot unload**:
   destroy the instances, send `host.shutdown` + `deinit` to UI plugins, unsubscribe from the event
   bus, and `FreeLibrary` once the last instance of the package is gone; enabling reloads the DLL and
-  feeds the stored configuration back. A plugin that another loaded plugin `requires` cannot be
-  disabled on its own;
+  feeds the stored configuration back. Disabling a plugin that another loaded plugin `requires` or
+  `consumes` asks for confirmation in the settings window: on confirm the host cascades (disables
+  all loaded dependents first, then the target), on cancel nothing is requested;
 - **enabling a plugin cascade-enables its dependencies**: the host first recursively enables every
   provider it `requires`; if a provider fails to enable, the whole request fails with the offending
   dependency named in `reason`;
 - the tray (`plugins/tray`) can be disabled and re-enabled: its context menu is driven by
-  `tray_command_list` (the host pre-seeds **four core items**: capture / region capture / open
-  settings / quit; plugins contribute via `lists.add`) and clicking an item only publishes the event
-  declared by that item; the icon defaults to the host exe's **named resource `IDI_ICON1`** and the
+  `tray_command_list` (the host pre-seeds **two core items**: open settings / quit; capture /
+  region capture are contributed by `capture.pipeline` via `lists.add`) and clicking an item only
+  publishes the event declared by that item; the icon defaults to the host exe's
+  **named resource `IDI_ICON1`** and the
   `icon` config item can replace it with a `.ico` file. The tray **no longer shows any balloons**:
   success/failure notifications are entirely handled by `plugins/notify`; when `tray.main` is not
   loaded (disabled or failed), a resident startup publishes `settings.open` automatically so the
@@ -579,8 +582,8 @@ host has no main window:
   all cooperate only through events/configuration, never by calling other plugins directly, and the
   settings window shows their sections automatically from `config_list`;
 - enable/disable requests are asynchronous: the settings window only registers them, and the host
-  main thread publishes `plugins.changed` after applying them. One enable may cascade several
-  dependencies, so the settings window can receive several `plugins.changed` events in a row.
+  main thread publishes `plugins.changed` after applying them. One enable or disable may cascade
+  several plugins, so the settings window can receive several `plugins.changed` events in a row.
 
 ### ABI rules you must follow
 

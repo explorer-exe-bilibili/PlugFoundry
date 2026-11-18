@@ -14,16 +14,17 @@
 //    · 配置项 = 宿主列表服务 shot.host.plugin_lists 的 config_list JSON 快照，
 //      条目 schema 见 document/LISTS.md；本头的 ConfigDesc 是它的一份本地副本；
 //    · 插件清单 = 同一个列表服务的 plugin_list（name/description/version/state/
-//      provides/requires），状态与启停仍以 shot.host.plugin_registry 为准；
+//      provides/requires/interfaces/dependents），状态与启停仍以 shot.host.plugin_registry
+//      为准；dependents 只用于"禁用被依赖插件"的确认弹窗；
 //    · 写值/提交 = 事件总线上的 lists.update / lists.commit（不再有同步写接口），
 //      结果由 lists.updated / config.applied 回来。
 //
 //  定义按职责拆在六个 .cpp 里：
-//    settings_model.cpp        —— config_list JSON 解析 / 模型刷新 / 值解析 / 纯值工具
+//    settings_model.cpp        —— config_list / plugin_list JSON 解析 / 模型刷新 / 值解析 / 纯值工具
 //    settings_form.cpp         —— 操作条 + 配置节 + 7 种 kind 的控件
 //    settings_hotkey.cpp       —— STRING + options="hotkey" 的"按组合键录入"控件
 //    settings_color.cpp        —— STRING + options="#..." 的"预设色块 + 自定义取色"控件
-//    settings_plugin_table.cpp —— 插件管理页签（表格 + 描述）
+//    settings_plugin_table.cpp —— 插件管理页签（表格 + 描述 + 被依赖插件的禁用确认弹窗）
 //    settings_apply.cpp        —— 应用状态机 / 事件 / 等待超时
 // ============================================================================
 
@@ -293,9 +294,31 @@ struct ProviderSection {
 struct PluginRow {
     shot::PluginStatus status;   /**< 注册表快照（字符串已拷成本地副本）。 */
     std::string description;     /**< plugin_list 的 metadata description；读不到列表时为空。 */
+    /**
+     * @brief 当前加载中、且（传递）依赖这个插件的插件 id（plugin_list 的 dependents）。
+     *
+     * 宿主在应用启停时会级联禁用它们，所以设置页勾掉这一行前必须先确认；老宿主没有
+     * 这个字段时为空数组，按"没有依赖者"处理（安静降级）。
+     */
+    std::vector<std::string> dependents;
     bool enabledNow = false;     /**< 宿主当前状态，用来判断这一行脏不脏。 */
     bool enabledPending = false; /**< 用户勾选后的目标状态，应用时才 set_enabled。 */
     std::string message;         /**< plugins.changed 带回的拒绝/失败原因；空 = 正常。 */
+};
+
+/**
+ * @brief 一次"禁用被依赖插件"的确认会话（定义与实现在 settings_plugin_table.cpp）。
+ *
+ * 为什么不能直接生效：宿主在 `set_enabled(false)` 里会级联禁用目标插件的全部（传递）
+ * 依赖者，用户勾掉一个有依赖者的插件时其实是"一次禁用一串"。设置页先把该行保持
+ * 未勾选、弹出确认框，让用户在「一并禁用」与「回退」之间选择：回退不发任何请求。
+ *
+ * 目标只记插件 id 而不是 `PluginRow*`：弹窗打开期间模型可能被 `plugins.changed` /
+ * `lists.changed` 整表重建，指针会失效，id 不会。
+ */
+struct DependentsDisableConfirm {
+    bool active = false;          /**< 是否有进行中的确认会话（true 时每帧渲染模态弹窗）。 */
+    std::string pendingDisableId; /**< 已被勾掉、等待用户确认的插件 id（pendingDisableId）。 */
 };
 
 /**
@@ -374,6 +397,7 @@ struct SettingsPanel::Impl {
     std::vector<PluginRow> plugins;                // 插件管理表
     HotkeyCapture hotkeyCapture;                   // 热键录入会话（settings_hotkey.cpp）
     ColorCustomEdit colorCustom;                   // 自定义颜色取色会话（settings_color.cpp）
+    DependentsDisableConfirm dependentsDisableConfirm;  // 被依赖插件的禁用确认（settings_plugin_table.cpp）
 
     bool configUnavailable = false;    // 读不到 config_list（老宿主 / 列表服务缺失 / JSON 坏了）
     std::string configUnavailableReason;  // 降级原因文本，直接显示在配置区顶部
@@ -479,6 +503,61 @@ struct SettingsPanel::Impl {
     void renderPluginPage();
     void renderPluginTable();
     void renderPluginRow(PluginRow& row);
+
+    // ---- 被依赖插件的禁用确认（settings_plugin_table.cpp） ----
+    /**
+     * @brief 画"禁用被依赖的插件"的确认弹窗；没有进行中的会话时只做一次空查询。
+     *
+     * 和热键 / 取色弹窗一样在 render() 里每帧调用：会话可能在插件行的渲染路径之外
+     * 继续存在（表格刷新、窗口隐藏），弹窗必须始终能被画出来或关掉。
+     */
+    void renderDependentsDisablePopup();
+
+    /**
+     * @brief 开始一次禁用确认：记录刚被勾掉的插件 id，弹窗里列出它的依赖者。
+     * @param[in] pluginId 被用户勾掉的插件 id（plugin_list 的 dependents 非空）。
+     */
+    void beginDependentsDisable(const std::string& pluginId);
+
+    /**
+     * @brief 「一并禁用」：关闭弹窗并保持该行未勾选。
+     *
+     * 真正禁用（先依赖者、最后目标）由宿主在「应用」时完成，设置页不在这里发请求。
+     */
+    void confirmDependentsDisable();
+
+    /**
+     * @brief 「回退」/ Esc：恢复该行勾选并关闭会话，不产生任何启停请求。
+     *
+     * 目标行已被刷新掉（插件被卸载）时没有可恢复的行，只结束会话。
+     */
+    void cancelDependentsDisable();
+
+    /** @brief 是否有进行中的禁用确认（窗口层据此让 Esc 先回退确认而不是隐藏窗口）。 */
+    bool isConfirmingDependentsDisable() const;
+
+    /** @brief 按插件 id 找插件管理表的行；找不到返回 nullptr。 */
+    PluginRow* findPluginRow(const std::string& pluginId);
+
+    /**
+     * @brief 解析一个插件行的显示名：plugin.name 译文 → metadata name → id。
+     * @param[in] row 插件行。
+     * @return 当前语言下的显示名；与表格的兜底顺序一致。
+     */
+    std::string pluginDisplayName(const PluginRow& row) const;
+
+    /**
+     * @brief 按插件 id 取显示名；该 id 不在当前表格里时原样返回 id。
+     * @param[in] pluginId 插件 id（plugin_list 的 dependents 元素）。
+     */
+    std::string displayNameForPluginId(const std::string& pluginId) const;
+
+    /**
+     * @brief 把依赖者 id 列表拼成正文里的显示名列表（最多 5 个，超出时加"等"）。
+     * @param[in] dependents 依赖者插件 id 列表。
+     * @return 如 "A、B、C" / "A、B、C、D、E 等"；分隔符与"等"本身也走 i18n。
+     */
+    std::string describeDependents(const std::vector<std::string>& dependents) const;
 
     // ---- 热键录入控件（settings_hotkey.cpp） ----
     /**

@@ -116,7 +116,7 @@ Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
 | --- | --- | --- |
 | `shot.host.capabilities` | 插件在运行期向宿主索取"别的插件的能力表 + 实例指针" | `docs/PIPELINE.md` §2 |
 | `role: "pipeline_host"` | 声明"我会代理消费其它插件能力"（展示 + 加载顺序语义） | `docs/METADATA.md` |
-| `consumes: ["shot.image_processor", ...]` | 声明消费哪些接口：提供者先加载、禁用提供者会被拒绝 | `docs/METADATA.md` §4 |
+| `consumes: ["shot.image_processor", ...]` | 声明消费哪些接口：提供者先加载；禁用提供者时设置页先确认，确认后级联禁用（依赖者先禁用、目标最后；`plugin.error.required_by` 仅兜底） | `docs/METADATA.md` §4 |
 | 第三方接口 | 非 `shot.*` 前缀的 id 用于作者自己的子插件（如 `acme.recorder.frame_source`） | `docs/PIPELINE.md` §3 |
 | 事件驱动 | 请求走事件总线；回调只入队，重活在自己的 worker 线程 | `docs/EVENT_BUS.md` |
 

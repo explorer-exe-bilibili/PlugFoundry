@@ -31,10 +31,12 @@ void SettingsPanel::Impl::render() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     if (ImGui::Begin("##settings_page", nullptr, windowFlags)) {
-        // 热键录入 / 自定义取色弹窗必须每帧都画：它们可能因为 lists.changed /
-        // plugins.changed 的刷新脱离配置行的渲染路径，但会话必须始终能关闭。
+        // 热键录入 / 自定义取色 / 禁用确认弹窗必须每帧都画：它们可能因为
+        // lists.changed / plugins.changed 的刷新脱离配置行/插件行的渲染路径，
+        // 但会话必须始终能关闭。
         renderHotkeyCapturePopup();
         renderColorCustomPopup();
+        renderDependentsDisablePopup();
         renderActionBar();
         ImGui::Separator();
         // 顶层导航：常规（配置表单）/ 插件（已安装插件清单 + 描述）。
@@ -121,6 +123,17 @@ void SettingsPanel::cancelHotkeyCapture() {
 
 bool SettingsPanel::isCapturingHotkey() const {
     return m_impl && m_impl->hotkeyCapture.active;
+}
+
+bool SettingsPanel::isConfirmingDependentsDisable() const {
+    return m_impl && m_impl->isConfirmingDependentsDisable();
+}
+
+void SettingsPanel::cancelDependentsDisable() {
+    if (!m_impl) {
+        return;
+    }
+    m_impl->cancelDependentsDisable();
 }
 
 void SettingsPanel::onConfigApplied() {

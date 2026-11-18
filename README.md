@@ -121,7 +121,7 @@
 | UI 提供者 `shot.ui_provider`（窗口/托盘/热键/覆盖层由插件自己创建） | ✅ 可用（`plugins/settings_ui`、`plugins/tray`、`plugins/hotkey`、`plugins/region_selector`） |
 | 插件配置 `shot.configurable`（插件声明，宿主聚成 `config_list`、事件驱动写值 / 存盘 / 回灌） | ✅ 可用（`document/SETTINGS.md`） |
 | 设置页插件 `plugins/settings_ui`（读 `config_list`，ImGui + GLFW + OpenGL3，描述符驱动表单；双屏 150%+100% DPI 已验证） | ✅ 可用（跨平台；Windows / Linux 已验证） |
-| 托盘入口 `plugins/tray`（`tray_command_list` 数据驱动菜单：core 四项 + 插件贡献；Windows 用 Win32 托盘，图标默认宿主命名资源 `IDI_ICON1`、可用 `icon` 换 `.ico`；Linux 用 StatusNotifierItem + `com.canonical.dbusmenu`（GDBus / 系统 `gio-2.0`），图标取自桌面主题，已在 Ubuntu 顶栏真机验证（图标/菜单正常）） | ✅ 可用（Windows / Linux） |
+| 托盘入口 `plugins/tray`（`tray_command_list` 数据驱动菜单：core 两项（打开设置 / 退出）+ 插件贡献（截屏 / 区域截屏由 `capture.pipeline` 贡献）；Windows 用 Win32 托盘，图标默认宿主命名资源 `IDI_ICON1`、可用 `icon` 换 `.ico`；Linux 用 StatusNotifierItem + `com.canonical.dbusmenu`（GDBus / 系统 `gio-2.0`），图标取自桌面主题，已在 Ubuntu 顶栏真机验证（图标/菜单正常）） | ✅ 可用（Windows / Linux） |
 | 通知插件 `plugins/notify`（截屏成功/失败气泡，隐藏占位图标；配置 enabled / show_on_success / show_on_error / sound；Linux 用 libnotify，已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
 | 剪贴板插件 `plugins/clipboard`（订阅 `capture.done` → CF_DIB / 可选 CF_HDROP；配置 enabled / also_file_drop；Linux 走 X11 selection（X11 直连 / Wayland 经 XWayland 桥接），已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
 | 全局热键插件 `plugins/hotkey`（**列表驱动**：功能插件向贡献型列表 `hotkey_list` 添加条目，`hotkey.main` 只读快照并注册；内置 `capture` / `region` / `settings` → `capture.request` / `settings.open`，默认 Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O；设置页用 `options="hotkey"` 录入，值存 `hotkey.main/<id>`；冲突按列表顺序先到者生效、后者 WARN；Windows 用 `RegisterHotKey`；Linux 用 X11 `XGrabKey`（锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume），已在 Ubuntu 24.04 真机验证（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O 均可触发）；纯 Wayland（取不到 X11 Display）运行期降级为只提供列表与配置项、不注册，WARN 指向 `session_control`） | ✅ 可用（Windows；Linux X11） |
@@ -137,7 +137,7 @@
 | 插件元数据贴尾（`metadata.json` → DLL 尾部，纯 CMake） | ✅ 可用（宿主加载前读取：预筛 + 依赖拓扑排序） |
 | 元数据构建期校验（id 唯一 / interfaces 已注册 / abi 与头一致 / 依赖语法） | ✅ 可用（`cmake/ValidatePluginMeta.cmake`） |
 | 插件级依赖声明（`requires` / `provides`，带版本区间，`core` 为宿主） | ✅ 可用（`document/METADATA.md`） |
-| 插件元数据 `role` / `consumes`（0.2.0 追加：声明"流水线宿主角色"与"运行时消费哪些接口"，宿主据此排序加载、禁用保护、逆序卸载） | ✅ 可用（`document/METADATA.md` §4.4、[`document/PIPELINE.md`](document/PIPELINE.md) §3） |
+| 插件元数据 `role` / `consumes`（0.2.0 追加：声明"流水线宿主角色"与"运行时消费哪些接口"，宿主据此排序加载、禁用级联（设置页确认）、逆序卸载） | ✅ 可用（`document/METADATA.md` §4.4、[`document/PIPELINE.md`](document/PIPELINE.md) §3） |
 | 依赖驱动加载顺序（拓扑排序，不满足只跳过该插件） | ✅ 可用 |
 | 插件工程公共构建规则（`shot_add_plugin()`） | ✅ 可用（宿主与离线 SDK 共用） |
 | 多语言 i18n（`core/language` = `auto` 或语言目录 tag；`i18n_source_list` 插件贡献 + 宿主合并生成只读 `i18n_list`；外部语言包 `files/lang/` 与 `%LOCALAPPDATA%\plugin-shot\langs\`；设置页/托盘按 `display(owner,key) ?? key` 解析，旧插件字面量零破坏） | ✅ 可用（`document/I18N.md`；内置 27 个标签，仓库内置译文仅 zh-CN / en-US；外部语言包协议已就绪、翻译插件 `plugins/translator` 已加入（默认关）；Windows / Linux 真机已验证语言包加载与切换，官方 zh-TW 包界面/托盘跟随；字体动态图集 + Segoe UI/Arial 补字，RTL 与韩/泰/阿拉伯字形未做） |
@@ -448,8 +448,9 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 
 - **新增一条流水线 = 一个插件**（录屏/连拍/OCR……），步骤与伪代码见
   [`document/PIPELINE.md`](document/PIPELINE.md) §5；宿主零改动。
-- `consumes` 决定加载顺序（提供者先加载）、禁用保护（已加载的提供者不能先被禁用）与
-  卸载顺序（消费者先销毁、提供者后销毁）。见 [`document/METADATA.md`](document/METADATA.md) §4.4。
+- `consumes` 决定加载顺序（提供者先加载）、禁用级联（禁用提供者时设置页先确认，确认后
+  依赖它的已加载插件一并被禁用）与卸载顺序（消费者先销毁、提供者后销毁）。见
+  [`document/METADATA.md`](document/METADATA.md) §4.4。
 - 第三方能力用作者前缀（如 `acme.recorder`），**不要占用 `shot.*`**；broker 不解释表内容，
   也不做调用方身份校验（同进程信任模型）。
 
@@ -519,13 +520,15 @@ schema**，运行期用 `lists.add` 注册、宿主用 `lists.changed` 通知；
   窗口的 DPI / 多屏行为见「多显示器与 DPI」与 `document/SETTINGS.md` §6.1；
 - 通过 `shot.host.plugin_registry` 管理插件启停。**禁用是热卸载**：销毁实例、UI 插件先
   `host.shutdown` + `deinit`、退订事件总线，同包最后一个实例卸载后 `FreeLibrary`；
-  重新启用则重新加载 DLL 并回灌已存配置。被其他已加载插件 `requires` 的插件不允许单独禁用；
+  重新启用则重新加载 DLL 并回灌已存配置。禁用被其他已加载插件 `requires` / `consumes`
+  依赖的插件时，设置页先弹确认框：确认后宿主级联禁用所有（传递）依赖者、最后禁用目标，
+  回退则恢复原状、不发启停请求；
 - **启用会级联启用依赖**：启用一个插件时，宿主先递归启用它 `requires` 的提供者；提供者
   启用失败则整条启用失败，原因里写明是哪个依赖；
 - 托盘 `plugins/tray` 可以禁用/重新启用：右键菜单内容来自 `tray_command_list`（宿主预置
-  **core 四项**：截屏 / 区域截屏 / 打开设置 / 退出；插件用 `lists.add` 贡献），点击菜单项
-  只发布条目声明的事件；图标默认取宿主 exe 的**命名资源 `IDI_ICON1`**，可用 `icon` 配置换成
-  任意 `.ico`。托盘**不再弹任何气泡**：成功/失败提示全部由 `plugins/notify` 负责；
+  **core 两项**：打开设置 / 退出；截屏 / 区域截屏由 `capture.pipeline` 用 `lists.add` 贡献），
+  点击菜单项只发布条目声明的事件；图标默认取宿主 exe 的**命名资源 `IDI_ICON1`**，可用
+  `icon` 配置换成任意 `.ico`。托盘**不再弹任何气泡**：成功/失败提示全部由 `plugins/notify` 负责；
   `tray.main` 未加载（被禁用或加载失败）时，常驻启动会自动发布 `settings.open`，以设置页作为
   入口兜底；
 - 其它插件也走同一套生命周期与配置链路：`plugins/notify`（截屏结果通知）、
@@ -533,8 +536,8 @@ schema**，运行期用 `lists.add` 注册、宿主用 `lists.changed` 通知；
   功能插件贡献 `hotkey_list` 条目，它只负责注册并发布条目事件）、
   `plugins/region_selector`（框选后发布带 `region` 的 `capture.request`）——它们都只通过
   事件/配置与宿主协作，不直接调用其它插件，设置页会按 `config_list` 自动出现它们的配置节；
-- 启停请求是异步的：设置页只登记，宿主 main 线程执行完才发布 `plugins.changed`；一次启用
-  可能级联多个依赖，所以设置页可能连续收到多条 `plugins.changed`。
+- 启停请求是异步的：设置页只登记，宿主 main 线程执行完才发布 `plugins.changed`；一次启用/禁用
+  可能级联多个插件，所以设置页可能连续收到多条 `plugins.changed`。
 
 ### 必须遵守的 ABI 约定
 

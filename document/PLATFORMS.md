@@ -12,7 +12,7 @@ Ubuntu 24.04 / X11 会话验证。macOS 从未真机运行，也没有成功的�
 不注册热键并 WARN 指向 `session_control`；macOS 等其它平台仍编 `hotkey_window_stub.cpp`
 （详见 §2）。
 
-> **0.2.0（2026-11-17）流水线插件化**：截图编排从宿主搬进第一方插件
+> **0.2.0（2026-11-18）流水线插件化**：截图编排从宿主搬进第一方插件
 > `plugins/capture_pipeline`（id `capture.pipeline`，`role: pipeline_host`，
 > `consumes: [shot.screen_capture, shot.image_processor, shot.image_saver]`），宿主只保留通用
 > 能力代理 `shot.host.capabilities`（ABI 2.1）与通用 `--publish/--expect/--fail`；

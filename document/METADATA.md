@@ -59,7 +59,7 @@
 | `plugins[].description` | 可选 | 一行说明，显示在插件列表里 |
 | `plugins[].interfaces` | ✅（可为空数组） | 本插件打算实现的能力 id 列表，用于预筛；必须与 `query_interface` 的实际回答一致 |
 | `plugins[].role` | 可选 | 插件角色声明，已知值 `"pipeline_host"`（说明"我会代理消费其它插件能力"）。只用于展示/排查，不影响加载逻辑；第三方可自定义合法值 |
-| `plugins[].consumes` | 可选 | 本插件运行时会去 broker 查这些**接口 id** 的提供者，请宿主在加载顺序/禁用保护/卸载顺序上配合，见 §4.4 |
+| `plugins[].consumes` | 可选 | 本插件运行时会去 broker 查这些**接口 id** 的提供者，请宿主在加载顺序/禁用级联/卸载顺序上配合，见 §4.4 |
 | `plugins[].requires` | ✅（可为空数组） | 依赖什么：`name` 或 `name>=x.y.z`，见下一节 |
 | `plugins[].provides` | ✅（可为空数组） | 向进程提供什么名字（**只有名字，不带版本**），见下一节 |
 
@@ -123,8 +123,9 @@
 6. 插件注册成功后再拿 `get_info()` 的 id / name / version 与元数据比对，不一致**只警告**
    （以 `get_info` 为准）—— 这是"元数据只是声明"在代码里的落点。
 7. 运行期重新启用一个插件时，宿主按同一张依赖图**先启用它的提供者**（深度优先、跳过
-   `core`、visited 防环）；提供者启用失败则整条启用失败，禁用不做级联。见
-   `document/SETTINGS.md` §3.1。
+   `core`、visited 防环）；提供者启用失败则整条启用失败。禁用走**级联**：先禁用所有
+   （传递）依赖它的已加载插件、最后禁用它自己；设置页在用户取消勾选时先弹确认框
+   （一并禁用 / 回退）。见 `document/SETTINGS.md` §3.1 与 §4.4 第 2 条。
 8. **没有具名能力的插件**（只声明 `shot.configurable`、在 `create` 里订阅事件）也必须有
    metadata 才会被加载：宿主对"五种具名能力都认不出来"的实例，只有 metadata 声明过它时
    才按 `PluginType::Generic` 兜底包装（见 `document/SETTINGS.md` §3.3）；没有 metadata
@@ -158,15 +159,23 @@ broker 查这些接口的提供者**"（不阻止加载，但要求宿主在顺�
 1. **加载顺序**：若插件 A 的 `consumes` 包含接口 I，则所有 metadata `interfaces` 含 I 的
    插件都必须排在 A **之前**（拓扑边 provider → consumer；多个提供者全部加边）。这样流水线
    `create()` 时提供者都已就绪。
-2. **禁用保护**：一个**已加载**插件的 `interfaces` 任一 id 出现在另一个**已加载**插件的
-   `consumes` 里时，宿主**禁止禁用前者**，失败原因键 `plugin.error.required_by`
-   （"被 <consumer id> 依赖"）。级联启用（启用 consumer 时先启用它 `requires` 的提供者）
-   不受影响。
+2. **禁用级联（设置页先确认）**：一个**已加载**插件的 `interfaces` 任一 id 出现在另一个
+   **已加载**插件的 `consumes` 里（或它被另一个已加载插件的 `requires` 按 id / `provides`
+   名依赖）时，它**不再被拒绝禁用**：设置页在用户取消勾选它时弹出确认框
+   「禁用 X 会同时禁用依赖它的 N 个插件：A、B…。一并禁用还是回退？」——
+   - 用户确认「一并禁用」：宿主按"依赖者先禁用、最后目标"的顺序级联禁用所有（传递）
+     依赖者（直接调 `shot.host.plugin_registry::set_enabled(id, 0)` 同样走级联）；
+   - 用户选择「回退」：设置页恢复勾选，不产生任何启停请求。
+
+   `disableOne` 内部仍保留"被依赖则拒绝"的检查作为**安全兜底**（级联顺序正确时不会
+   触发），失败原因键 `plugin.error.required_by` 只在级联异常时出现，不再是常规用户路径。
+   级联启用（启用 consumer 时先启用它 `requires` 的提供者）不受影响。
 3. **卸载顺序**：`PluginManager::unloadAll()` 的实例销毁改为**逆加载顺序**（消费者先死、
    提供者后死）。流水线插件的 `destroy()` 会 `join` 自己的 worker，所以正在执行的这一张图
    走完时提供者还活着；这是"执行期间能力表不被卸载"的机制，见 [`PIPELINE.md`](PIPELINE.md) §3.3。
-4. **展示**：`plugin_list` 每条追加 `"role"`（空串 = 无）与 `"consumes"`（数组）字段，
-   设置页插件页可显示；其它消费方忽略即可。
+4. **展示**：`plugin_list` 每条追加 `"role"`（空串 = 无）、`"consumes"`（数组）、
+   `"interfaces"`（数组，metadata 原文）与 `"dependents"`（数组，当前加载中且传递依赖它的
+   插件 id）字段，设置页插件页可据此显示/决定禁用时是否弹确认框；其它消费方忽略即可。
 
 字段规则与校验（构建期）：
 
@@ -176,7 +185,7 @@ broker 查这些接口的提供者**"（不阻止加载，但要求宿主在顺�
 | `consumes[]` | 可选；与 `interfaces` 同一套 id 规则（`shot.*` 必须是契约里真实存在的 interface id；第三方前缀不能以 `shot.` 开头） |
 
 **注意**：`consumes` 是**声明，不是权限**——broker 不检查调用方是否声明过，它只影响排序 /
-禁用保护 / 卸载顺序；恶意或写错的插件仍可以调任何接口。装插件即完全信任（§3、PIPELINE §6）。
+禁用级联 / 卸载顺序；恶意或写错的插件仍可以调任何接口。装插件即完全信任（§3、PIPELINE §6）。
 
 ## 5. 构建期校验（cmake/ValidatePluginMeta.cmake）
 

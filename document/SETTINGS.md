@@ -139,7 +139,9 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 
 ```
 已加载 ──set_enabled(id, 0)──▶ 待卸载（pending）
-  ├─ 有已加载插件 requires 它（id 或 provides 名）→ 拒绝，状态不变，plugins.changed 带原因
+  ├─ 级联：所有已加载的（传递）依赖者按"深层在前"先禁用，最后禁用目标
+  │    （设置页发请求前先弹确认框，见下方「禁用级联」）
+  ├─ 兜底：disableOne 仍检查"被依赖则拒绝"，级联顺序异常时返回 plugin.error.required_by
   ├─ UI 插件：先 post "host.shutdown" 再 deinit（插件返回前必须停线程、退订、销毁窗口）
   ├─ destroy 实例；同包还有别的已加载实例 → 只摘这个实例，DLL 留着
   ├─ 同包最后一个实例也没了 → module->shutdown() → 放掉最后一个 DLL 句柄（FreeLibrary）
@@ -164,6 +166,26 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 - 部分成功不回滚：级联里已启用的 provider 保持启用，宿主按实际状态写回
   `plugins.disabled`（配置与运行时保持一致），只是本次请求返回失败。
 
+**禁用级联（设置页先确认）**：禁用被其他已加载插件依赖的插件时，宿主不再直接拒绝，而是
+先禁用依赖者、最后禁用目标：
+
+- **依赖判定**与加载顺序用的是同一套依赖关系：依赖者的 `requires` 提供者名（插件 id 或
+  `metadata.provides` 名）命中目标，或依赖者的 `consumes` 与目标的 `metadata.interfaces`
+  有交集；只统计**加载中**的实例，递归取传递依赖、`visited` 防环、结果去重。
+- **设置页（用户路径）**：把某行从"已勾选"改为"未勾选"、且它的 `dependents`
+  （`plugin_list` 字段，见 [`LISTS.md`](LISTS.md) §5.6）非空时，先弹确认框：
+  「禁用 X 会同时禁用依赖它的 N 个插件：A、B…。一并禁用还是回退？」
+  - 「一并禁用」：保持该行取消勾选，正常点「应用」；宿主在 `set_enabled(id, 0)` 里级联
+    禁用所有已加载的（传递）依赖者，最后禁用目标（依赖者先走 §3.1 的热卸载流程，
+    `plugins.changed` 会逐条到达，设置页按 §3.2 刷新）；
+  - 「回退」：把该行勾选恢复为原状、关闭弹窗，**不产生任何启停请求**，状态栏提示
+    「已取消，插件保持启用」。
+- **其它路径**（插件直接调 `shot.host.plugin_registry::set_enabled(id, 0)`）同样走级联——
+  没有 ABI 变更。
+- **兜底**：`disableOne` 内部"被依赖则拒绝"的检查保留，`plugin.error.required_by` 只在
+  级联顺序异常时出现，不再是常规用户路径。任一依赖者禁用失败时，之前的保持已禁用、
+  本次请求返回失败（原因带出是哪个插件），`plugins.disabled` 按实际状态统一写回。
+
 **启动入口兜底**：常驻模式启动时，宿主检查注册表里 `tray.main` 是否为 LOADED；
 不是（被禁用 / 加载失败 / 未安装）就自动发布一次 `settings.open`，并在日志里写
 `tray.main 未加载（state=N / 未安装），自动发布 settings.open 作为入口兜底`。
@@ -176,7 +198,8 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 - 插件 `deinit` 必须自己停线程、退订事件总线、销毁窗口——热卸载让它从"建议"变成硬要求。
   `PluginType::Generic` 没有 `deinit`（见 §3.3）：订阅在 `create`、退订在 `destroy`；
   自己起后台线程的 Generic 插件必须在 `destroy` 里停线程并 `join`。
-- **被依赖的插件不允许单独禁用**：v1 直接拒绝并提示"被 X 依赖"，不做级联禁用。
+- **被依赖的插件不再拒绝禁用**：改走上面的「禁用级联」——设置页先弹确认框，确认后
+  依赖者先禁用、目标最后禁用；`disableOne` 保留"被依赖则拒绝"只作安全兜底。
 - **只有设置页自己不允许禁用**（`settings_ui.main`）：设置页把这一行置灰，宿主不为此
   增加特判。托盘 `tray.main` 是普通可启停插件——热卸载会注销托盘窗口类，重新加载时
   可以再注册，因此允许反复禁用/启用。
@@ -191,7 +214,7 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 ### 3.2 `plugins.changed` 负载
 
 `set_enabled` 真正执行完（成功或拒绝）后，宿主对**每个状态变化**各发布一条 JSON
-（UTF-8，不含 NUL）。一次 `set_enabled` 可能产生多条（级联启用的 provider 各一条），
+（UTF-8，不含 NUL）。一次 `set_enabled` 可能产生多条（级联启用 / 级联禁用的插件各一条），
 设置页不能假设一次点击只收到一条通知。
 
 ```json
@@ -249,7 +272,7 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
        ├─ 成功 → 宿主发布 config.applied（空负载，不回显 tag）
        └─ 失败 → 宿主发布 lists.updated（同 tag，results 为空、带 error）
   5. 配置阶段结束后再登记插件启停（shot.host.plugin_registry.set_enabled）
-     等 plugins.changed（一次启用可能级联多条）
+     等 plugins.changed（一次启用/禁用可能级联多条）
   6. 每一步都有 5 秒超时兜底；超时/失败都保留未应用的修改，可以重试
 ```
 
@@ -277,7 +300,7 @@ begin/rollback，失败时以内存里的最新值为准（宿主下一轮 tick 
 | `lists.updated` | 宿主 → 所有 | JSON：`{"list","tag","results":[{"owner","id","ok","reason"}],"error"?}` |
 | `lists.changed` | 宿主 → 所有 | JSON：`{"list"}`；`config_list` 被重建时通知设置页刷新 |
 | `config.applied` | 宿主 → 所有插件 | 空（`lists.commit` 成功后发布） |
-| `plugins.changed` | 宿主 → 所有插件 | JSON，见 §3.2；一次 `set_enabled` 可能发多条（级联启用） |
+| `plugins.changed` | 宿主 → 所有插件 | JSON，见 §3.2；一次 `set_enabled` 可能发多条（级联启用 / 级联禁用） |
 
 托盘菜单「打开设置」发布 `settings.open`；宿主不再在启动时自动打开设置页
 （`--settings` 只是调试入口，见 `README.md`「运行」）。
@@ -386,9 +409,11 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
   "写入失败：reason"并保留脏标记；插件已被卸载 → 该节灰掉；窗口位置/大小存宿主配置的
   `settings_ui.window`（`"x,y,w,h"`），下次显示时恢复。
 - **插件管理**：只有 `settings_ui.main` 自己那一行置灰（入口插件不能禁用自己）；禁用行
-  显示原因；勾选只改本地状态，应用时才 `set_enabled`。表格数据 = 注册表快照
-  （状态 / 启停 / 拒绝原因）+ `plugin_list`（description）；`plugin_list` 读不到时退回
-  注册表，只少描述行。
+  显示原因；勾选只改本地状态，应用时才 `set_enabled`。**取消勾选一个 `dependents` 非空的
+  行时先弹确认框**（「一并禁用」/「回退」）：确认则保持取消勾选（应用后宿主级联禁用依赖者），
+  回退则恢复勾选、不发启停请求；请求仍失败时在行上显示原因。表格数据 = 注册表快照
+  （状态 / 启停 / 拒绝原因）+ `plugin_list`（description / `dependents`）；`plugin_list`
+  读不到时退回注册表，只少描述行、不显示级联确认（无法判断依赖者，按普通禁用提交）。
 - **插件名称/描述的多语言**：表格里插件名按 `display(插件id, "plugin.name")` 解析，
   结果等于 key（没有译文）时回退 `plugin_list.name`（metadata 原文），再为空则显示 id；
   描述按 `display(插件id, "plugin.description")` 解析，回退 `plugin_list.description`，
@@ -447,7 +472,6 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 | --- | --- |
 | 单独的 reload 调用 / 消息 | 值已经通过 `lists.update` → `set_config` 推给插件；再加一层"请重读"只会多一种状态不同步 |
 | begin/commit 事务 | `lists.commit` 只负责落盘；v1 用 `config.applied` 兜底批量通知，插件各自在 `set_config` 里做单值副作用 |
-| 级联禁用 | 被依赖时直接拒绝更可解释。启用则按相反方向级联（见 §3.1）；禁用不做级联。 |
 | 在设置页安装/删除插件 | 只管理**已安装**插件的启停；安装属于另一个层（安装器） |
 | 多个设置窗口 | 单实例足够；多实例会带来"两处同时改同一项"的冲突 |
 | 把 `output.*` 塞进宿主设置 | 保存/剪贴板逻辑在各自插件里（`plugins/image_saver` / `plugins/clipboard`），配置跟着插件自己走 |

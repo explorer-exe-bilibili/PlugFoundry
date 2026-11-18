@@ -248,7 +248,7 @@ list id 的 schema 与消费方解释（见 §5）。因此给条目加字段只
 | --- | --- | --- | --- | --- |
 | `config_list` | 宿主生成（只读投影） | 宿主从 `core` + 所有 `shot.configurable` 实例生成；插件写值走 `lists.update`、落盘走 `lists.commit` | 设置页 | §5.1 |
 | `plugin_list` | 宿主生成（只读投影） | 宿主从 `PluginManager` 的已安装记录 + 每个包 DLL 尾部的 metadata 生成；插件不能 add/remove/update | 设置页 | §5.6 |
-| `tray_command_list` | 宿主预置 core 四项 + 插件贡献 | 宿主预置 core；插件 `lists.add` / `lists.remove` | 托盘 | §5.2 |
+| `tray_command_list` | 宿主预置 core 两项（打开设置 / 退出）+ 插件贡献（截屏 / 区域截屏由 `capture.pipeline` 贡献） | 宿主预置 core；插件 `lists.add` / `lists.remove` | 托盘 | §5.2 |
 | `i18n_source_list` | 插件 / 语言包贡献 | 插件在 `create()`/`init()` 里 `lists.add` 语言表（helper 拼好）；外部语言包由翻译插件贡献 `target`/`priority` 与 `@language/` 声明；宿主只读、合并生成 `i18n_list` | 宿主 | §5.3 |
 | `i18n_list` | 宿主生成（只读快照） | 宿主按当前语言把 core 文案 + `i18n_source_list` 投影；插件不能 add/remove | 设置页 / 托盘 / 插件 helper | §5.4 |
 | `hotkey_list` | 插件贡献（`hotkey.main` 自己贡献三条内置项） | 各插件 `lists.add` / `lists.remove`；`hotkey.main` 只读快照并据此注册全局热键 | `hotkey.main`（provider） | §5.5 |
@@ -486,14 +486,18 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 宿主生成的**已安装插件清单**，只读：插件 `lists.add` / `lists.remove` 一律被宿主拒绝
 （任意 `generated` 列表都拒绝写入口）。设置页的「插件」页签用它显示 metadata 描述；
 状态与启停仍以 `shot.host.plugin_registry` 为准（注册表带拒绝/失败原因文本，
-`plugin_list` 只投影静态声明与状态名）。
+`plugin_list` 只投影 metadata 声明、状态名与**当前加载关系**（`dependents`））。
 
 ```json
 [
   {"id":"capture.pipeline","name":"Capture Pipeline","description":"采集 → 处理 → 保存的截图流水线",
    "version":"0.2.0","state":"loaded","enabled":true,"entry":false,"role":"pipeline_host",
    "consumes":["shot.screen_capture","shot.image_processor","shot.image_saver"],
-   "provides":[],"requires":["core>=0.2.0"]}
+   "provides":[],"requires":["core>=0.2.0"],"interfaces":[],"dependents":[]},
+  {"id":"screen_capture.main","name":"Screen Capture","description":"抓取屏幕，把 BGRA8 像素写进宿主分配的缓冲",
+   "version":"0.3.0","state":"loaded","enabled":true,"entry":false,"role":"",
+   "consumes":[],"provides":[],"requires":["core>=0.1.0"],
+   "interfaces":["shot.screen_capture","shot.configurable"],"dependents":["capture.pipeline"]}
 ]
 ```
 
@@ -507,22 +511,32 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 | `enabled` | bool | ✅ | 用户是否启用（与注册表 `is_enabled` 语义一致；`failed` 仍可能是 `true`——用户没关它，只是这次没起来） |
 | `entry` | bool | ✅ | 是否是设置页入口插件（`id == "settings_ui.main"`）。宿主只投影标记，消费方据此把入口行置灰；"入口"不是通用 ABI 概念 |
 | `role` | string | ✅（无则 `""`） | metadata 的 `role`（如 `"pipeline_host"`）；没有 metadata 或没写时为空串。只用于展示/排查，见 [`PIPELINE.md`](PIPELINE.md) §3 |
-| `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"依赖哪些能力"，宿主已按它做过加载顺序/禁用保护/卸载顺序 |
+| `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"依赖哪些能力"，宿主已按它做过加载顺序/禁用级联（设置页先确认）/卸载顺序 |
 | `provides` | array&lt;string&gt; | ✅ | metadata 的 `provides` 名字列表；没有 metadata 时 `[]` |
 | `requires` | array&lt;string&gt; | ✅ | metadata 的 `requires` **原文**（含版本运算符，如 `"core>=0.1.0"`）；没有 metadata 时 `[]` |
+| `interfaces` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `interfaces` **原文**（本插件声明的能力接口 id，如 `"shot.screen_capture"`）；没有 metadata 时 `[]`。只读投影，不代表运行期一定实现了它（metadata 与真实回答不一致时宿主只 WARN） |
+| `dependents` | array&lt;string&gt; | ✅（无则 `[]`） | 当前**加载中**且（传递）依赖本插件的插件 id，按宿主级联禁用顺序（依赖链深层在前）排列；没有则 `[]`。判定覆盖 `requires` 的提供者名（插件 id / `provides` 名）与 `consumes` ∩ 本插件 `interfaces`，只统计加载中的实例——被禁用 / 加载失败的依赖者不算 |
+
+`interfaces` / `dependents` 是 0.2.0 在条目**末尾追加**的只读投影字段：前者是 metadata
+原文，后者由宿主按当前加载实例现算（`PluginManager::getLoadedDependents(id)`，与
+`shot.host.plugin_registry::set_enabled(false)` 的级联顺序同源）。消费方必须容忍字段缺失
+（老宿主）并安静降级为空数组；追加字段不改 list id / 条目 id，也不进 ABI。
 
 读写与刷新：
 
 - **谁写**：只有宿主（`HostListCatalog::rebuildPluginListLocked`）。插件不能 add/remove，
   也不能用 `lists.update` 写它（`lists.update` 只支持 `config_list`）。
 - **数据来源**：`PluginManager::getInstalledPlugins()`（含被禁用与加载失败的记录）+
-  每个包 DLL 尾部的 metadata（`description` / `provides` / `requires` 只在 metadata 里）。
-  宿主**不调用插件能力**；同一 DLL 声明多个插件时只读一次 metadata。
+  每个包 DLL 尾部的 metadata（`description` / `provides` / `requires` / `interfaces` 只在
+  metadata 里）。宿主**不调用插件能力**；同一 DLL 声明多个插件时只读一次 metadata。
+  `dependents` 是例外：它按**已加载实例**现算（`PluginManager::getLoadedDependents()`），
+  不来自 metadata，所以会随启停变化。
 - **顺序**：已安装记录顺序（扫描/加载顺序），插件被禁用后记录仍在，`state` 变
   `disabled`；加载失败记录变 `failed`。条目不会因为禁用而从列表里消失。
 - **刷新时机**：与 `config_list` 共用同一个重建入口——`HostRuntime::init` 插件加载完成、
   `HostRuntime::tick` 的插件启停、`lists.update` / `lists.commit`、语言目录变化。只有内容
-  真的变化才发布 `lists.changed`（`{"list":"plugin_list"}`）。语言切换**不会改这些原文**
+  真的变化才发布 `lists.changed`（`{"list":"plugin_list"}`）。插件启停会改变 `dependents`
+  （甚至从非空变空），消费方必须按 `lists.changed` 重读而不要缓存。语言切换**不会改这些原文**
   （名字/描述的译文由消费方按当前 `i18n_list` 解析），所以通常不需要因语言变化重建。
 - **降级**：列表读不到（老宿主 / 初始化早期读到 `[]`）时，设置页退回
   `shot.host.plugin_registry` 的 id / name / version / state，只是没有描述行，启停不受影响。

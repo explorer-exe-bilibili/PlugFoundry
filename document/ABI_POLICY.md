@@ -133,13 +133,16 @@ include guard）；插件源码照旧只写 `#include "plugin_api.h"`，子头�
   能力"。宿主用它：
   1. **加载顺序**：所有 metadata `interfaces` 含该接口的插件排在消费者之前（提供者
      先加载；多个提供者全部加边）。没有提供者**不阻塞加载**——`consumes` 不是硬依赖。
-  2. **禁用保护**：提供者的接口被某个已加载插件的 `consumes` 命中时，拒绝单独禁用
-     该提供者（复用 `plugin.error.required_by`）。
+  2. **禁用级联**：提供者的接口被某个已加载插件的 `consumes` 命中（或它被已加载插件的
+     `requires` 依赖）时，禁用不再被拒绝，而是级联：设置页先弹确认框，确认后宿主先禁用
+     所有已加载的（传递）依赖者、最后禁用该提供者；直接调 `set_enabled(id, 0)` 也走级联。
+     `plugin.error.required_by` 仅作为级联异常时的安全兜底。
   3. **卸载顺序**：`PluginManager::unloadAll()` 按逆加载顺序销毁实例，保证消费者先于
      提供者析构；UI 的 `host.shutdown` / `deinit` 通知顺序不变。
-  4. **展示**：`plugin_list` 每个条目带 `role`（空串=无）与 `consumes`（数组）。
+  4. **展示**：`plugin_list` 每个条目带 `role`（空串=无）、`consumes`（数组）、
+     `interfaces`（数组）与 `dependents`（数组，当前加载中且传递依赖它的插件 id）。
 - 与 `requires` 的区别：`requires` 是加载期硬依赖（提供者缺失/版本不满足 → 插件
-  加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、禁用保护与展示）。
+  加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、禁用级联与展示）。
 
 ## 5. 配置 key 约定
 

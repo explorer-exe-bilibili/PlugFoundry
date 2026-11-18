@@ -58,7 +58,9 @@ capture.failed {stage:"capture"|"save", reason:<当前界面语言>}
 本插件拿不到宿主的生命周期锁，提供者 DLL 的存活改由宿主的 `consumes` 语义保证：
 
 1. 加载顺序：`metadata.interfaces` 含这些 id 的插件一定排在本插件之前加载；
-2. 禁用保护：本插件加载期间禁止禁用这些提供者（`plugin.error.required_by`）；
+2. 禁用级联：用户禁用这些提供者时，设置页先弹确认框（「一并禁用」/「回退」）；确认后
+   宿主先禁用本插件（消费者），最后禁用提供者——不会出现"流水线还在、提供者没了"的
+   半坏状态。`plugin.error.required_by` 只作级联异常时的兜底；
 3. 卸载顺序：`unloadAll` 先销毁消费者（本插件），再销毁提供者。
 
 因此 worker 借到的 `self/table` 在本次流水线执行期间是有效的；本插件不做额外加锁。

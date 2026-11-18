@@ -1,6 +1,6 @@
 # 更新日志
 
-## 0.2.0 — 2026-11-17（流水线插件化）
+## 0.2.0 — 2026-11-18（流水线插件化）
 
 "宿主零流水线版本"：把截图编排从宿主搬进第一方插件，宿主只保留通用能力代理（broker）与
 通用 CLI。之后新增录屏/连拍/OCR 流水线只需插件 + metadata，宿主不再改。
@@ -43,9 +43,11 @@
 - **metadata `role` / `consumes` 语义**（`document/METADATA.md` §4.4、
   `document/PIPELINE.md`）：
   - 加载顺序：`consumes` 里的接口提供者先加载；
-  - 禁用保护：已加载 consumer 钉住的 provider 禁止禁用（`plugin.error.required_by`）；
+  - 禁用级联：已加载 consumer 依赖的 provider 仍可禁用，但设置页先弹出确认框
+    （「一并禁用」/「回退」），确认后由宿主按"依赖者先禁用、最后目标"级联；
+    `plugin.error.required_by` 降级为级联异常时的安全兜底；
   - 卸载顺序：`PluginManager::unloadAll()` 改为**逆加载顺序**（消费者先销毁、提供者后销毁）；
-  - `plugin_list` 条目追加 `role` / `consumes` 字段。
+  - `plugin_list` 条目追加 `role` / `consumes` / `interfaces` / `dependents` 字段。
 - **新列表 `cli_command_list`**（`document/LISTS.md` §5.7）：插件贡献命令行别名
   （`id` / `event` / `data` / `expect` / `fail` / `timeout_ms`），宿主只读快照。
 - **新文档** `document/PIPELINE.md`：broker API、`role`/`consumes`、第三方接口命名空间、
@@ -56,6 +58,12 @@
 
 ### 变更
 
+- **禁用被依赖插件改为设置页确认 + 级联禁用**：取消勾选一个被已加载插件（`requires` /
+  `consumes`）依赖的插件时，设置页弹出确认框（「一并禁用」/「回退」）：确认后宿主按
+  "依赖者先禁用、最后目标"级联禁用所有（传递）依赖者，回退则恢复勾选、不产生任何启停请求。
+  直接调 `shot.host.plugin_registry::set_enabled(id, 0)` 同样走级联；`plugin.error.required_by`
+  只作为级联异常时的安全兜底，不再是常规拒绝路径。`plugin_list` 条目追加只读
+  `interfaces` / `dependents` 字段（设置页据后者判断是否需要弹确认框）。无 ABI 变更。
 - 宿主 `src/`、`include/`（`plugin_api` 契约头除外）里不再有截图编排代码；`--capture`
   的实现只存在于插件与通用 CLI。
 - `document/CAPTURE.md` 重写为"流水线插件"版；根 README / README.en / AGENTS 同步
@@ -87,6 +95,13 @@
   `{"mode":"region"}` 占位请求不采集（只超时、不落盘）；解压
   `dist/Plugin-shot-0.2.0-win64.zip` 后 `--help` / `--publish capture.request` 均正常。
 - 旧 **ABI 2.0** 插件（其余 13 个插件工程）在 2.1 宿主上加载/运行正常。
+- **依赖级联（禁用被依赖插件）**：宿主探针验证 `plugin_list.screen_capture.main.dependents`
+  含 `capture.pipeline`，调 `set_enabled(screen_capture.main, 0)` 后两插件都 `disabled`，
+  日志为 `Plugin disabled by cascade: capture.pipeline (dependent of screen_capture.main)`，
+  无 `plugin.error.required_by` 拒绝；设置页真机全流程（Windows）跑通：勾掉
+  `screen_capture.main` → 弹窗「禁用被依赖的插件？」（正文列出「截图流水线」）→
+  「回退」恢复勾选且不发请求 → 再勾掉 →「一并禁用」+「应用」→ 宿主级联禁用两个插件，
+  `plugins.disabled` 同时含两 id；测试后 config 已恢复（sha256 与备份一致）。
 
 ### 兼容与升级
 
@@ -101,6 +116,8 @@
 - 0.2.0 预编译包仍只提供 Windows x64；Linux SDK / Linux 预编译包未发布（Linux 源码构建已验证）。
 - 录屏、标注、OCR、上传仍未实现；录屏现在应按 `document/PIPELINE.md` §5 作为新插件加，
   不需要改宿主。
+- 级联禁用后，被卸载插件的 `plugin.name` 译文随其语言表一起消失，设置页那一行会暂时
+  回退成 metadata 英文名（功能无影响，重新启用/重启即恢复）。
 
 ## 0.1.0 — 2026-11-15（更新：插件开发链路）
 

@@ -106,7 +106,7 @@ POSIX 上仍需确认的点（都留了代码里的 `// TODO:`）：
 | `plugins.changed` | 整表重新枚举注册表与配置列表（节可能增删），把负载里的 `reason` 显示在对应行，结束"应用中…" |
 | 点击热键项的「录入…」/ 结束录入 | 发布 `hotkey.suspend` / `hotkey.resume`（空负载）：让 hotkey 插件撤销 / 恢复全局注册，避免录入时按到旧组合键先触发真实动作（见 §4.1） |
 | 窗口跨屏拖动 | GLFW `content scale` 回调置脏标记 → 下一帧从默认样式基线重算 `ScaleAllSizes` + `FontScaleMain`（运行中 150% ↔ 100% 自动重缩放，不累积）；`settings.open` 恢复几何到另一块屏时也会先按目标屏 DPI 重建，第一帧就是对的 |
-| X / Esc | 只隐藏窗口：点 X 清掉 GLFW 的 should-close 标记，Esc 由键盘回调置位后统一 `glfwHideWindow`；线程、窗口、GL 上下文全部保留（正在录入热键时 Esc 先取消录入，见 §4.1） |
+| X / Esc | 只隐藏窗口：点 X 清掉 GLFW 的 should-close 标记，Esc 由键盘回调置位后统一 `glfwHideWindow`；线程、窗口、GL 上下文全部保留（正在录入热键时 Esc 先取消录入、正在等待禁用确认时 Esc 先回退确认，见 §4.1 / §4.3） |
 | `host.shutdown` / `deinit` | 先退订事件总线，再让事件循环退出并 `join` UI 线程，最后销毁窗口、终止 GLFW |
 
 窗口几何在每次隐藏（以及宿主退出时窗口仍开着）时写进**宿主配置**的
@@ -169,7 +169,8 @@ clamp 的坐标语义与边框处理（实测确认）：GLFW 的窗口位置/�
 metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时只显示注册表
 快照里的 id/name/version/state，不显示描述。勾选只改本地 pending，应用时才 `set_enabled`；
 入口插件（`settings_ui.main` 自己）的复选框置灰——禁用入口插件等于把当前设置页一起卸载，
-`document/SETTINGS.md` §3.1 明确这一行由设置页负责置灰，宿主不加特判。
+`document/SETTINGS.md` §3.1 明确这一行由设置页负责置灰，宿主不加特判。勾掉一个有**已加载
+依赖者**的插件（`plugin_list` 条目的 `dependents` 非空）会先弹确认框，见 §4.3。
 
 ### 4.1 热键组合录入（`options == "hotkey"`）
 
@@ -224,6 +225,28 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 后才覆盖。直接通过 `shot.host.config.get_config("core/theme_color")` 读磁盘值的插件
 会看到旧坏值，需要按自己的解析失败路径降级。
 
+### 4.3 被依赖插件的禁用确认
+
+宿主在应用 `set_enabled(false)` 时会级联禁用目标插件的全部（传递）依赖者（`consumes` /
+`requires` 语义，见 `document/SETTINGS.md` §3.1）。所以设置页勾掉一个"当前有已加载依赖者"
+的插件时不能当普通勾选处理：
+
+1. 判定只看 `plugin_list` 条目的 `dependents` 数组（宿主算好的、当前加载中的传递依赖者快照；
+   空数组 = 没有依赖者，走原来的普通勾选流程）。数据形状不进 ABI，设置页不自己算依赖拓扑。
+2. 勾掉且 `dependents` 非空：该行先保持未勾选（视觉上就是「待应用」），弹出**模态确认框**；
+   正文列出依赖者的显示名（与表格同一条解析链：`plugin.name` 译文 → metadata 名 → id，
+   最多列前 5 个、超出时加"等"，正文同时给出总数）。弹窗期间其它控件（含「应用」）不响应。
+3. 「一并禁用」：保持未勾选并关闭弹窗，不发任何启停请求；用户点「应用」后才走
+   `beginApplyPlugins` → 宿主级联（依赖者先禁用、目标最后）。`plugins.changed` 到达后
+   表格整表刷新，依赖者行变成「已禁用」。
+4. 「回退」（或 Esc）：把该行恢复勾选、关闭弹窗、**不发请求**，操作条提示
+   「已取消，插件保持启用」。
+5. 弹窗打开期间模型仍可能被 `plugins.changed` / `lists.changed` 整表重建：刷新时按插件 id
+   重新按上这一行的未勾选（否则待应用的取消勾选会被注册表当前状态冲掉）；目标插件从清单
+   消失、或刷新后 `dependents` 变空时，安静结束会话（后者按普通未勾选处理）。
+6. 关窗（X / Esc 被让给别处时）与宿主退出：窗口层按「回退」收尾，不会留下"本地看着已勾掉、
+   却再也没机会应用"的半状态。
+
 ## 5. 为什么这么设计
 
 | 决定 | 理由 |
@@ -246,6 +269,7 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 | 颜色控件用 `STRING + options` 以 `#` 开头，不新增 kind / ABI | 与热键同一套约定：预设值只是设置页的展示提示，存储值仍是 `#RRGGBB` 字符串；老宿主 / 老设置页按普通文本框渲染同一份值，配置无需迁移 |
 | 录入用模态弹窗而不是行内按键捕获 | ImGui 模态窗天然独占鼠标与键盘导航，满足"录入期间其它控件不响应"；行内状态要自己挡导航焦点，容易误触别的控件 |
 | 结束录入一定发 `hotkey.resume`（含关窗 / 宿主退出） | 漏发会让 hotkey 插件的全局热键永久停在暂停状态；`resume` 是幂等的，多发明发都安全 |
+| 禁用被依赖插件先弹确认，设置页不自己算依赖拓扑 | `plugin_list` 的 `dependents` 已是宿主算好的"加载中、传递依赖该插件"快照；设置页只决定交互（一并禁用 / 回退），级联顺序与安全兜底归宿主，数据形状不进 ABI |
 
 ## 6. 降级行为
 
@@ -256,6 +280,7 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 | 宿主没有 `shot.host.plugin_lists`（老宿主） | 配置区显示「宿主不支持列表服务（shot.host.plugin_lists）」降级，插件管理照常渲染 |
 | `config_list` 读不到 / 不是合法 JSON | 配置区显示具体降级原因（并记一条 WARN），插件管理照常渲染，不崩 |
 | `plugin_list` 读不到 / 不是合法 JSON | 插件表退回注册表快照（id/name/version/state），不显示描述；记一条 WARN，启停不受影响 |
+| `plugin_list` 条目缺 `dependents`（老宿主） | 依赖者按空数组处理：禁用时不弹确认，走该宿主原有的行为；描述与启停不受影响 |
 | 宿主没有 `shot.host.plugin_registry` | 显示"宿主未提供插件注册表服务"提示，配置表单照常渲染 |
 | 宿主没有事件总线 | 记一条 WARN，窗口不会自动弹出（只能靠宿主 `post_to_plugin` 投递 `settings.open`）；配置写不出去，插件启停仍可用 |
 | 配置提供者被热卸载 | 收到 `plugins.changed` 后整表重读；消失的节显示成灰色"插件已卸载"一节，下一次刷新消失 |
@@ -319,6 +344,7 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 - [ ] 收到 `lists.changed` / `config.applied` 才重建模型，没有在渲染循环里每帧读 `list_json`？
 - [ ] `lists.update` / `lists.commit` 都带本插件自增 `tag`，且只接受同 tag 的 `lists.updated`？
 - [ ] 未应用的本地修改在 `lists.changed` 刷新后仍然保留（按 owner+id 合并回脏值）？
+- [ ] 勾掉 `dependents` 非空的插件先弹确认、回退不发请求，弹窗期间刷新不会把该行重新勾上？
 - [ ] 事件总线回调里只做入队与唤醒，没有直接碰 GLFW / ImGui？
 - [ ] `deinit` / `host.shutdown` 返回前退订了事件总线、停了 UI 线程、销毁了窗口？
 - [ ] 异常没有越过 `extern "C"` 边界（`create` / `init` / `post` 都有 catch 兜底）？
