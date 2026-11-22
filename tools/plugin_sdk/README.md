@@ -32,19 +32,30 @@ tools/plugin_sdk/
 │   ├── saver_custom/       #   image_saver：目录 + 文件名模板 + PNG
 │   ├── capture_gdi/        #   screen_capture：Windows GDI（非 Windows 跳过）
 │   └── pipeline_lite/      #   pipeline_host：broker 借采集/保存能力的小流水线
+├── scripts/                # ★ Lua 脚本插件示例（零编译，进核心 SDK 的 scripts/）
+│   ├── example.timestamp_watermark/  #   时间戳水印（processor，host.time + drawRect/drawText）
+│   ├── example.mosaic_sensitive/     #   敏感区域马赛克（processor，img.mosaic）
+│   ├── example.tray_capture_action/  #   托盘命令 + 全局热键触发截图（action）
+│   ├── example.archive_by_date/      #   按日期归档截图（action，fs 复制/移动 + host.time）
+│   └── example.event_logger/         #   事件日志助手（action，配置 + i18n + 托盘自测）
 ├── licenses/               # 随 SDK 分发的第三方许可证（nlohmann / stb）
 └── new_plugin.cmake        # 脚手架：拷模板/示例 + 替换占位符（SDK 线维护）
 ```
 
-四类内容的区别：
+五类内容的区别：
 
-| | 模板（templates/） | demo（demos/） | 示例库（examples/） | 流水线模板（pipeline/templates/） |
-| --- | --- | --- | --- | --- |
-| 定位 | 骨架：作者要改名字/配置/文案 | 早期"一句话 demo" | 成品：按类型参考、能直接跑 | 骨架：一条"宿主不知道"的流水线 |
-| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 | 无，直接可编译 | 有（同一套占位符） |
-| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） | 固定（如 `processor_mosaic` / `"example.processor_mosaic"`） | 由 `new_plugin.cmake` 生成 |
-| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` | ✅ `<SDK>/examples/`（核心包） | ✅ 单独 zip 的 `<SDK>/pipeline/templates/` |
-| metadata 特点 | 具名能力 + `requires` | 同左 | 覆盖 generic / processor / saver / capture / pipeline_host | `role: pipeline_host` + `consumes`、`interfaces: []` |
+| | 模板（templates/） | demo（demos/） | 示例库（examples/） | 脚本示例（scripts/） | 流水线模板（pipeline/templates/） |
+| --- | --- | --- | --- | --- | --- |
+| 定位 | 骨架：作者要改名字/配置/文案 | 早期"一句话 demo" | 成品：按类型参考、能直接跑 | **零编译** Lua 脚本插件成品 | 骨架：一条"宿主不知道"的流水线 |
+| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 | 无，直接可编译 | 无，拷进宿主 `scripts/` 即生效 | 有（同一套占位符） |
+| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） | 固定（如 `processor_mosaic` / `"example.processor_mosaic"`） | 固定（目录名 = 脚本 id，如 `example.timestamp_watermark`） | 由 `new_plugin.cmake` 生成 |
+| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` | ✅ `<SDK>/examples/`（核心包） | ✅ `<SDK>/scripts/`（核心包） | ✅ 单独 zip 的 `<SDK>/pipeline/templates/` |
+| metadata 特点 | 具名能力 + `requires` | 同左 | 覆盖 generic / processor / saver / capture / pipeline_host | `provides`（processor 脚本）或空（动作脚本）+ `config` / `i18n` | `role: pipeline_host` + `consumes`、`interfaces: []` |
+
+> **简单需求先写 Lua**：只改像素或截图后做动作的插件优先用 `scripts/` 下的脚本示例
+> （不需要编译器/SDK，改完拷进宿主 `<exe>/scripts/` 并 `script_host.reload` 即可）；
+> 需要换采集/保存、做 UI、写流水线、第三方库、性能敏感时再用 templates/examples 的
+> C++ 路线。判断表与脚本示例清单见 `document/PLUGIN_TYPES.md` §1。
 
 ## 2. 占位符
 
@@ -180,10 +191,19 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 
 ## 7. 一句话需求 → 该抄哪个
 
+> **先看 Lua 脚本示例（`scripts/`，零编译）**：只改像素或截图后做动作的需求，直接拷
+> 脚本目录进宿主 `<exe>/scripts/` 就能用，不需要编译环境；下表的 C++ 示例留给需要
+> 换能力/UI/流水线/第三方库/性能敏感的场景。
+
 | 一句话需求 | 起点（完整示例优先） | 用到的能力 / 数据 |
 | --- | --- | --- |
-| "每次截图后，在图片右下角加上拍摄时间水印。" | `demos/watermark/` | `shot.image_processor` + `shot.configurable`；内置 5x7 点阵字体 |
-| "截图保存后自动按日期归档到「年-月-日」文件夹。" | `examples/action_archive/` | `shot.configurable` + 订阅 `capture.done` + 自己的 worker 线程 |
+| "每次截图后，在图片右下角加上拍摄时间水印。"（Lua） | `scripts/example.timestamp_watermark/` | processor 脚本；`host.time.*` + `img.drawRect/drawText` |
+| "把截图的敏感区域打码/马赛克"（Lua） | `scripts/example.mosaic_sensitive/` | processor 脚本；`img.mosaic` |
+| "截图保存后自动按日期归档"（Lua） | `scripts/example.archive_by_date/` | 动作脚本；`capture.done` + `host.fs.*` + `host.time.format` |
+| "加一个托盘命令 / 全局热键触发截图"（Lua） | `scripts/example.tray_capture_action/` | 动作脚本；`host.lists.add`（托盘/热键）+ `host.emit` |
+| "只订阅事件、加配置项、记录日志"（Lua） | `scripts/example.event_logger/` | 动作脚本；事件 + `metadata.config` + `metadata.i18n` |
+| "每次截图后，在图片右下角加上拍摄时间水印。"（C++） | `demos/watermark/` | `shot.image_processor` + `shot.configurable`；内置 5x7 点阵字体 |
+| "截图保存后自动按日期归档到「年-月-日」文件夹。"（C++） | `examples/action_archive/` | `shot.configurable` + 订阅 `capture.done` + 自己的 worker 线程 |
 | "给截图加个滤镜 / 调亮度 / 打马赛克" | `examples/processor_mosaic/` | `shot.image_processor` + `shot.configurable` |
 | "换个保存格式 / 目录 / 文件名规则" | `examples/saver_custom/` | `shot.image_saver` + `shot.configurable` + stb |
 | "只订阅事件、加配置项、给托盘加命令" | `examples/action_tray_hotkey/` | `lists.add`（托盘/热键/CLI）+ `capture.done` |
@@ -246,6 +266,26 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
   也还不含示例库目录（示例是本次未提交改动），所以默认源当前会给出可行动的报错；
   维护者提交/发布后即可直接使用。
 
+2026-11-23 追加 **Lua 脚本示例库（`scripts/`）**验证（与 `host.time.*` 脚本 API 同期）：
+
+- `export_sdk` / `package_sdk` exit 0；核心 zip 含 `scripts/` 下 5 个脚本目录
+  （`example.timestamp_watermark` / `mosaic_sensitive` / `tray_capture_action` /
+  `archive_by_date` / `event_logger`），`examples/index.json` 新增
+  `script_processor` / `script_action` 两类条目并指向 `scripts/<name>`；
+- 真实宿主（Release，隔离数据目录）`--test-plugin <宿主>/plugins/script_host.dll`
+  + `PLUGIN_SHOT_SCRIPTS_DIR=<scripts 根>`：5 个脚本全部 `enabled`，PASS；
+- 真实截图 `--publish capture.request --expect capture.done`：日志出现
+  `timestamp_watermark: process #1 2560x1600 ... text=2026-11-23 01:30:03` 与
+  `mosaic_sensitive: process #1 ... rect=2140,1440 420x160`；图片右下角马赛克块内
+  像素标准差 0.00（已打码）、水印条内检出白色文字像素 739 个（已画字）；
+- 动作脚本：`--publish example.tray_capture_action.capture` 触发 `capture.done`；
+  `example.archive_by_date` 在真实截图后把图片复制到 `<数据目录>/archive/2026-11-23/`
+  （sha256 与源图一致）；手动事件能等到 `example.archive_by_date.archived`；
+  `example.event_logger.ping` → `example.event_logger.pong`；
+- `examples/fetch.ps1` / `fetch.sh` 的 release 与 repo 两条源、C++ + Lua 混合目标
+  用本机镜像验证通过（`-Name example.timestamp_watermark`、`-Name all` 都正确落到
+  `<Dest>/<name>` 并提示脚本不用编译）。
+
 ## 9. 已知限制
 
 - **模板/ demo 只覆盖"核心包"能编译的东西**：`shot.screen_capture`、`shot.ui_provider`
@@ -265,6 +305,13 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 - [ ] 改了占位符集合后，同步改 `new_plugin.cmake` 与本文件 §2
 - [ ] 新增模板/ demo / 示例后，同步改本文件 §1、§7、`examples/index.json`、
       `document/PLUGIN_TYPES.md` 与 `cmake/export_sdk.cmake` 的导出/打包门禁
+- [ ] 新增/改名 `scripts/` 下的脚本示例后，同步改本文件 §1、§7、`examples/index.json`
+      （`type` 用 `script_processor` / `script_action`，`path` 指 `scripts/<name>`）、
+      `document/PLUGIN_TYPES.md` 的脚本清单、`examples/fetch.ps1|fetch.sh`（脚本名自动
+      从 `scripts/` 同级目录发现，一般不用改代码）与 `cmake/package_sdk.cmake` 的
+      scripts 门禁（≥4 个、每个有 metadata.json + main.lua）
+- [ ] 改脚本相关文档后重跑 `bash tools/verify/build.sh --target export_sdk` 与
+      `--target package_sdk`，确认核心 zip 里有 `scripts/` 与 docs（见 §8）
 - [ ] 改了 `pipeline/` 后，同步改 `document/README_SDK.md` §6.5、`document/SDK_DOCS.md`
       映射表与 `cmake/package_sdk.cmake` 的 Pipeline 门禁，并重跑 `package_sdk` 验证第三个 zip
 - [ ] 每次改完至少用 SDK zip 跑一次 §8 的六工程编译 + 两个 demo 自检 + pipeline 模板离线编译

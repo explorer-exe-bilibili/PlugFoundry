@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "example.archive_by_date",
+  "name": "截图按日期归档",
+  "description": "截图完成后按日期目录复制/移动截图（Lua 动作脚本，零编译；日期来自 host.time，旧宿主回退文件名）",
+  "version": "1.0.0",
+  "provides": [],
+  "scope": "capture.pipeline",
+  "order": 1000,
+  "config": [
+    { "key": "enabled", "label": "启用", "type": "bool", "default": "1" },
+    { "key": "mode", "label": "归档方式", "type": "enum", "default": "copy",
+      "options": "copy|move",
+      "tooltip": "copy = 原图保留（读+写一份）；move = 移动（原图删除）" },
+    { "key": "destination", "label": "归档根目录", "type": "path", "default": "",
+      "options": "directory",
+      "tooltip": "留空 = <宿主数据目录>/archive；相对路径以数据目录为基准" },
+    { "key": "folder_format", "label": "日期子目录格式", "type": "string",
+      "default": "%Y-%m-%d",
+      "tooltip": "host.time.format 的格式串；旧宿主没有时间 API 时回退从文件名解析日期" }
+  ],
+  "i18n": {
+    "zh-CN": {
+      "name": "截图按日期归档",
+      "description": "截图完成后按日期目录复制/移动截图（Lua 动作脚本，零编译；日期来自 host.time，旧宿主回退文件名）",
+      "config.mode.label": "归档方式",
+      "config.destination.label": "归档根目录",
+      "config.folder_format.label": "日期子目录格式"
+    },
+    "en-US": {
+      "name": "Archive screenshots by date",
+      "description": "Copies or moves each screenshot into a date-named folder (Lua action script, no build step; date comes from host.time, with a filename fallback on old hosts)",
+      "config.mode.label": "Archive mode",
+      "config.destination.label": "Archive root folder",
+      "config.folder_format.label": "Date sub-folder format"
+    }
+  }
+}

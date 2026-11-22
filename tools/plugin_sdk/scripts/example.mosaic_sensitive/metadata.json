@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "id": "example.mosaic_sensitive",
+  "name": "敏感区域马赛克",
+  "description": "给截图右下角区域（或自定义矩形）打马赛克（Lua processor 脚本，零编译）",
+  "version": "1.0.0",
+  "provides": ["shot.image_processor"],
+  "scope": "capture.pipeline",
+  "order": 100,
+  "config": [
+    { "key": "enabled", "label": "启用", "type": "bool", "default": "1" },
+    { "key": "region", "label": "区域模式", "type": "enum", "default": "bottom-right",
+      "options": "bottom-right|bottom-strip|custom",
+      "tooltip": "bottom-right = 右下角矩形；bottom-strip = 底部整条；custom = 用 X/Y/宽/高" },
+    { "key": "width", "label": "区域宽（右下角/自定义）", "type": "int", "default": "420",
+      "min": 1, "max": 100000, "step": 10 },
+    { "key": "height", "label": "区域高（全部模式）", "type": "int", "default": "160",
+      "min": 1, "max": 100000, "step": 10 },
+    { "key": "x", "label": "X（仅自定义）", "type": "int", "default": "0",
+      "min": 0, "max": 100000, "step": 1 },
+    { "key": "y", "label": "Y（仅自定义）", "type": "int", "default": "0",
+      "min": 0, "max": 100000, "step": 1 },
+    { "key": "block", "label": "马赛克块大小", "type": "int", "default": "16",
+      "min": 2, "max": 128, "step": 2, "tooltip": "每个色块的边长（像素），越大越糊" }
+  ],
+  "i18n": {
+    "zh-CN": {
+      "name": "敏感区域马赛克",
+      "description": "给截图右下角区域（或自定义矩形）打马赛克（Lua processor 脚本，零编译）",
+      "config.region.label": "区域模式",
+      "config.width.label": "区域宽（仅右下角）",
+      "config.height.label": "区域高（全部模式）",
+      "config.x.label": "X（仅自定义）",
+      "config.y.label": "Y（仅自定义）",
+      "config.block.label": "马赛克块大小"
+    },
+    "en-US": {
+      "name": "Sensitive-area mosaic",
+      "description": "Mosaics the bottom-right corner (or a custom rectangle) of screenshots (Lua processor script, no build step)",
+      "config.region.label": "Region mode",
+      "config.width.label": "Region width (bottom-right only)",
+      "config.height.label": "Region height (bottom-right / strip)",
+      "config.x.label": "X (custom only)",
+      "config.y.label": "Y (custom only)",
+      "config.block.label": "Mosaic block size"
+    }
+  }
+}

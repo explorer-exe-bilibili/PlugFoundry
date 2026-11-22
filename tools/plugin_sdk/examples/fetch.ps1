@@ -1,16 +1,22 @@
 ﻿<#
 .SYNOPSIS
-    按需获取 Plugin-shot 离线 SDK 的示例工程（单个或全部）。
+    按需获取 Plugin-shot 离线 SDK 的示例工程或 Lua 脚本示例（单个或全部）。
 
 .DESCRIPTION
     让 AI/用户不必下载完整宿主源码或 SDK，也能拿到"按类型参考"的示例：
       默认 -Source release：从 GitHub Release 下载
-        plugin-shot-sdk-<ver>-win64.zip，解压出 examples/<name>；
+        plugin-shot-sdk-<ver>-win64.zip，解压出 examples/<name>（C++ 工程）
+        或 scripts/<name>（Lua 脚本插件，零编译）；
       -Source repo：从 codeload 下载 main 分支 tar.gz，只抽
-        <repo>/tools/plugin_sdk/examples/<name>/（tar.exe 不可用时回退 zip）。
+        <repo>/tools/plugin_sdk/examples/<name>/ 或 tools/plugin_sdk/scripts/<name>/
+        （tar.exe 不可用时回退 zip）。
+
+    Lua 脚本示例没有 CMake 工程：拷进宿主 <exe>/scripts/ 即可，详见 SDK
+    docs/SCRIPTING.md 与 docs/PLUGIN_TYPES.md。
 
 .PARAMETER Name
-    示例名（examples/index.json 的 name，如 action_archive），或 "all" 取全部。
+    示例名（examples/index.json 的 name，如 action_archive、example.timestamp_watermark），
+    或 "all" 取全部。
 
 .PARAMETER Dest
     目标目录；每个示例复制到 <Dest>/<name>。默认当前目录。
@@ -32,6 +38,9 @@
 
 .EXAMPLE
     .\fetch.ps1 -Name action_archive -Dest .\examples
+
+.EXAMPLE
+    .\fetch.ps1 -Name example.timestamp_watermark -Dest .\scripts
 
 .EXAMPLE
     .\fetch.ps1 -Name all -Dest .\examples -Source repo
@@ -64,6 +73,8 @@ if ($env:PLUGIN_SHOT_FETCH_CODELOAD_BASE) {
 if ([string]::IsNullOrEmpty($scriptDir)) {
     $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 }
+# SDK / 仓库布局里 scripts/ 是 examples/ 的兄弟目录（Lua 脚本示例库）。
+$scriptsDir = [IO.Path]::GetFullPath((Join-Path (Join-Path $scriptDir "..") "scripts"))
 
 # ---------------------------------------------------------------------------
 # 小工具
@@ -88,21 +99,31 @@ function Resolve-SdkVersion {
     return "0.2.0"
 }
 
-function Get-ExampleNames {
+function Get-TargetNames {
+    # 可取的示例名 = examples/<name>（C++ 工程，有 metadata.json）+ scripts/<name>
+    # （Lua 脚本，有 metadata.json + main.lua）。两类都复制到 <Dest>/<name>。
     $names = @()
     foreach ($dir in Get-ChildItem -LiteralPath $scriptDir -Directory) {
         if (Test-Path -LiteralPath (Join-Path $dir.FullName "metadata.json")) {
             $names += $dir.Name
         }
     }
-    return ($names | Sort-Object)
+    if (Test-Path -LiteralPath $scriptsDir) {
+        foreach ($dir in Get-ChildItem -LiteralPath $scriptsDir -Directory) {
+            if ((Test-Path -LiteralPath (Join-Path $dir.FullName "metadata.json")) -and
+                (Test-Path -LiteralPath (Join-Path $dir.FullName "main.lua"))) {
+                $names += $dir.Name
+            }
+        }
+    }
+    return ($names | Sort-Object -Unique)
 }
 
 function Resolve-Targets {
     param([string]$Requested)
-    $all = @(Get-ExampleNames)
+    $all = @(Get-TargetNames)
     if ($all.Count -eq 0) {
-        throw "示例目录 $scriptDir 里没有可用的示例（缺 metadata.json）。"
+        throw "示例目录 $scriptDir 与脚本目录 $scriptsDir 里没有可用的示例。"
     }
     if ($Requested.Trim().ToLowerInvariant() -eq "all") {
         return $all
@@ -146,6 +167,29 @@ function Copy-ExampleDir {
     }
     Copy-Item -LiteralPath $SourceDir -Destination $target -Recurse -Force
     Write-Host "  -> $target"
+}
+
+function Get-TargetSource {
+    # SDK 根下按名字找源目录：examples/<name>（C++ 工程）或 scripts/<name>（Lua 脚本）。
+    param([string]$SdkDir, [string]$Example)
+    $candidate = Join-Path (Join-Path $SdkDir "examples") $Example
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+    $candidate = Join-Path (Join-Path $SdkDir "scripts") $Example
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+    return $null
+}
+
+function Find-RepoTargetSource {
+    # repo tar/zip 解压树里找 tools/plugin_sdk/{examples,scripts}/<name>。
+    param([string]$Root, [string]$Example)
+    $probe = @(Get-ChildItem -LiteralPath $Root -Recurse -Directory -Filter $Example `
+                   -ErrorAction SilentlyContinue |
+               Where-Object {
+                   $_.FullName -match ('[\\/]tools[\\/]plugin_sdk[\\/](examples|scripts)[\\/]' +
+                                       [regex]::Escape($Example) + '$')
+               })
+    if ($probe.Count -gt 0) { return $probe[0].FullName }
+    return $null
 }
 
 function Invoke-Download {
@@ -218,37 +262,40 @@ function Get-FromRelease {
     Write-Host "[fetch] 解压 $zipName"
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
 
-    # 单根目录的 zip；逐层找 examples/index.json（兼容平台后缀变化）。
-    $examplesDir = $null
+    # 找 SDK 根：release zip 是单根目录（含 manifest.json）；老 SDK 退而找 examples/index.json。
+    $sdkDir = $null
     foreach ($candidate in Get-ChildItem -LiteralPath $extractDir -Directory) {
-        $probe = Join-Path $candidate.FullName "examples"
-        if (Test-Path -LiteralPath (Join-Path $probe "index.json")) {
-            $examplesDir = $probe
+        if (Test-Path -LiteralPath (Join-Path $candidate.FullName "manifest.json")) {
+            $sdkDir = $candidate.FullName
             break
         }
     }
-    if ($null -eq $examplesDir) {
-        $probeFiles = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "index.json" -File |
-                        Where-Object { $_.DirectoryName -match '\\examples$' })
-        if ($probeFiles.Count -gt 0) { $examplesDir = $probeFiles[0].DirectoryName }
+    if ($null -eq $sdkDir) {
+        $probeFiles = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "manifest.json" -File)
+        if ($probeFiles.Count -gt 0) { $sdkDir = $probeFiles[0].DirectoryName }
     }
-    if ($null -eq $examplesDir) {
-        throw ("这个 release 资产里的 SDK 不含 examples/ 示例库（$zipName）。`n" +
+    if ($null -eq $sdkDir) {
+        $probeFiles = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "index.json" -File |
+                        Where-Object { $_.DirectoryName -match '[\\/]examples$' })
+        if ($probeFiles.Count -gt 0) { $sdkDir = Split-Path -Parent $probeFiles[0].DirectoryName }
+    }
+    if ($null -eq $sdkDir) {
+        throw ("这个 release 资产里的 SDK 不含示例库（$zipName）。`n" +
                "  SDK 版本 $VersionText 的 release 可能早于示例库发布；" +
-               "请改用 -Source repo 直接取仓库 main 的 examples/。")
+               "请改用 -Source repo 直接取仓库 main 的 examples/ 与 scripts/。")
     }
 
     foreach ($example in $Targets) {
-        $source = Join-Path $examplesDir $example
-        if (-not (Test-Path -LiteralPath $source)) {
-            throw "release 里的 SDK 不含示例 '$example'（$source）。请改用 -Source repo。"
+        $source = Get-TargetSource -SdkDir $sdkDir -Example $example
+        if ($null -eq $source) {
+            throw "release 里的 SDK 不含示例 '$example'（$sdkDir 下 examples/ 与 scripts/ 都没有）。请改用 -Source repo。"
         }
         Copy-ExampleDir -SourceDir $source -ExampleName $example -DestDir $DestDir
     }
 }
 
 # ---------------------------------------------------------------------------
-# repo 源：codeload tar.gz 只抽 tools/plugin_sdk/examples/<name>/
+# repo 源：codeload tar.gz 只抽 tools/plugin_sdk/{examples,scripts}/<name>/
 # ---------------------------------------------------------------------------
 
 function Get-FromRepo {
@@ -278,7 +325,7 @@ function Get-FromRepo {
 
     $usedTar = $false
     if ($null -ne $tarExe) {
-        Write-Host "[fetch] 用 tar 只抽取 tools/plugin_sdk/examples/<name>/（$tarExe）"
+        Write-Host "[fetch] 用 tar 只抽取 tools/plugin_sdk/{examples,scripts}/<name>/（$tarExe）"
         # bsdtar / GNU tar 都把位置参数当"要抽取的成员模式"；抽不到时不要依赖
         # 退出码或 stderr（NativeCommandError 在 Stop 模式下会终止脚本），
         # 下面统一按目录/文件是否存在判断，必要时回退 zip。
@@ -286,7 +333,9 @@ function Get-FromRepo {
         $ErrorActionPreference = "Continue"
         try {
             foreach ($example in $Targets) {
-                & $tarExe -xzf $tarball -C $extractDir "*/tools/plugin_sdk/examples/$example/*" 2>$null | Out-Null
+                & $tarExe -xzf $tarball -C $extractDir `
+                    "*/tools/plugin_sdk/examples/$example/*" `
+                    "*/tools/plugin_sdk/scripts/$example/*" 2>$null | Out-Null
             }
         } catch {
         } finally {
@@ -295,17 +344,18 @@ function Get-FromRepo {
         $usedTar = $true
     }
 
-    $examplesDir = $null
-    $probe = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "metadata.json" -File |
-               Where-Object { $_.DirectoryName -match '[\\/]examples[\\/][^\\/]+$' })
-    if ($probe.Count -gt 0) {
-        $examplesDir = Split-Path -Parent $probe[0].DirectoryName
+    $missingSource = $false
+    foreach ($example in $Targets) {
+        if ($null -eq (Find-RepoTargetSource -Root $extractDir -Example $example)) {
+            $missingSource = $true
+            break
+        }
     }
 
-    if ($null -eq $examplesDir) {
-        # tar 不可用（或 bsdtar 不支持 --include）：回退下载 zip 再解压。
+    if ($missingSource) {
+        # tar 不可用（或 bsdtar 不支持多模式）：回退下载 zip 再解压。
         if ($usedTar) {
-            Write-Warning "tar 没有抽出示例目录，回退 zip 解压"
+            Write-Warning "tar 没能抽出全部目标示例，回退 zip 解压"
         }
         $zipPath = Join-Path $TempDir "repo.zip"
         $zipUrl = "$CodeloadBase/$Repo/zip/refs/heads/$Ref"
@@ -314,26 +364,16 @@ function Get-FromRepo {
             Invoke-Download -Uri $zipUrl -OutFile $zipPath
         } catch {
             throw ("无法下载仓库 zip：$($_.Exception.Message)`n" +
-                   "  当前离线/无网络时请直接复制本机 SDK 的 examples/<name> 目录。")
+                   "  当前离线/无网络时请直接复制本机 SDK 的 examples/<name> 或 scripts/<name> 目录。")
         }
         Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
-        $probe = @(Get-ChildItem -LiteralPath $extractDir -Recurse -Filter "metadata.json" -File |
-                   Where-Object { $_.DirectoryName -match '[\\/]examples[\\/][^\\/]+$' })
-        if ($probe.Count -gt 0) {
-            $examplesDir = Split-Path -Parent $probe[0].DirectoryName
-        }
-    }
-
-    if ($null -eq $examplesDir) {
-        throw ("没有在仓库压缩包里找到 tools/plugin_sdk/examples/。`n" +
-               "  请确认 -Repo/-Ref 正确（当前 $Repo@$Ref），或手动下载：`n" +
-               "  https://github.com/$Repo/tree/$Ref/tools/plugin_sdk/examples")
     }
 
     foreach ($example in $Targets) {
-        $source = Join-Path $examplesDir $example
-        if (-not (Test-Path -LiteralPath $source)) {
-            throw "仓库里没有示例 '$example'（$source）。可用示例见 $examplesDir"
+        $source = Find-RepoTargetSource -Root $extractDir -Example $example
+        if ($null -eq $source) {
+            throw ("仓库里没有示例 '$example'（检查 -Repo/-Ref：$Repo@$Ref）。`n" +
+                   "  https://github.com/$Repo/tree/$Ref/tools/plugin_sdk/examples 或 .../scripts")
         }
         Copy-ExampleDir -SourceDir $source -ExampleName $example -DestDir $DestDir
     }
@@ -369,5 +409,8 @@ Write-Host ""
 Write-Host "[fetch] 完成：$($targets.Count) 个示例已复制到 $destDir"
 foreach ($example in $targets) {
     Write-Host ("  {0} -> {1}" -f $example, (Join-Path $destDir $example))
+    if (Test-Path -LiteralPath (Join-Path (Join-Path $destDir $example) "main.lua")) {
+        Write-Host "      （Lua 脚本：拷进宿主 <exe 目录>/scripts/，重启宿主或 --publish script_host.reload；不用编译）"
+    }
 }
-Write-Host "下一步：cmake -S <示例目录> -B <构建目录> -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK 根>"
+Write-Host "下一步：C++ 示例用 cmake -S <示例目录> -B <构建目录> -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK 根> 构建；Lua 脚本示例不需要编译。"

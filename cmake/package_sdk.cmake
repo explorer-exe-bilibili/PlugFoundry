@@ -195,6 +195,34 @@ if(_example_dir_count LESS 6)
 endif()
 message(STATUS "package_sdk: 示例库门禁通过（index.json + ${_example_dir_count} 个非空示例）")
 
+# scripts 脚本示例库（Lua，零编译）：至少 4 个目录，每个必须有 metadata.json + main.lua。
+# 为什么是硬门禁：examples/index.json 的 script_processor / script_action 条目、fetch
+# 脚本与 docs/PLUGIN_TYPES.md 都指向 <SDK>/scripts/<name>/；缺了用户按文档拿不到脚本
+# 示例，而"简单需求先写 Lua"是 SDK 的推荐路线（见 docs/PLUGIN_TYPES.md §1）。
+set(_scripts_dir "${_sdk_dir}/scripts")
+if(NOT IS_DIRECTORY "${_scripts_dir}")
+    message(FATAL_ERROR "package_sdk: 缺少 scripts/（Lua 脚本示例库，拒绝打包；检查 export 的 PLUGIN_SCRIPTS_DIR）")
+endif()
+set(_script_dir_count 0)
+file(GLOB _script_entries LIST_DIRECTORIES true "${_scripts_dir}/*")
+foreach(_script_entry IN LISTS _script_entries)
+    if(NOT IS_DIRECTORY "${_script_entry}")
+        continue()
+    endif()
+    get_filename_component(_script_name "${_script_entry}" NAME)
+    if(NOT EXISTS "${_script_entry}/metadata.json")
+        message(FATAL_ERROR "package_sdk: 脚本示例 scripts/${_script_name} 缺 metadata.json，拒绝打包")
+    endif()
+    if(NOT EXISTS "${_script_entry}/main.lua")
+        message(FATAL_ERROR "package_sdk: 脚本示例 scripts/${_script_name} 缺 main.lua，拒绝打包")
+    endif()
+    math(EXPR _script_dir_count "${_script_dir_count} + 1")
+endforeach()
+if(_script_dir_count LESS 4)
+    message(FATAL_ERROR "package_sdk: scripts/ 只有 ${_script_dir_count} 个脚本示例目录（要求 >= 4），拒绝打包")
+endif()
+message(STATUS "package_sdk: 脚本示例门禁通过（${_script_dir_count} 个 Lua 脚本示例）")
+
 # ---------------------------------------------------------------------------
 #  3. OpenCV 叠加包门禁（启用时才要求）：include/opencv4、lib、bin 均非空
 # ---------------------------------------------------------------------------

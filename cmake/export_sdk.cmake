@@ -14,6 +14,7 @@
 #          [-DOPENCV_VCPKG_LIB_DIR=...] [-DOPENCV_VCPKG_BIN_DIR=...] \
 #          [-DOPENCV_VCPKG_DEBUG_BIN_DIR=...] [-DOPENCV_VCPKG_DEBUG_LIB_DIR=...] \
 #          [-DPLUGIN_TEMPLATES_DIR=...] [-DPLUGIN_DEMOS_DIR=...] [-DPLUGIN_EXAMPLES_DIR=...]
+#          [-DPLUGIN_SCRIPTS_DIR=...]
 #          [-DPIPELINE_SDK_DIR=...]
 #          [-DSKILL_DIR=...]
 #          [-DLICENSES_DIR=...] [-DNEW_PLUGIN_SCRIPT=...]         \
@@ -35,7 +36,8 @@
 #    sdk/docs/                         从 document/ 抽取的插件作者文档
 #    sdk/templates/                    工程模板（由文档/模板线维护，缺失只 WARN）
 #    sdk/demos/                        完整示例工程 watermark / archive（缺失只 WARN）
-#    sdk/examples/                     按类型索引的完整示例工程（index.json + 示例目录）
+#    sdk/examples/                     按类型索引的完整示例工程（index.json + 6 个按类型示例）
+#    sdk/scripts/                      Lua 脚本插件示例（零编译：<name>/{metadata.json,main.lua,README.md}）
 #    sdk/skill/plugin-shot-dev/        DSH skill（缺失只 WARN）
 #    sdk/tools/new_plugin.cmake        脚手架脚本
 #  可选叠加包（-DWITH_OPENCV=ON 时才导出）：
@@ -322,6 +324,10 @@ endif()
 if(NOT DEFINED PLUGIN_EXAMPLES_DIR OR "${PLUGIN_EXAMPLES_DIR}" STREQUAL "")
     set(PLUGIN_EXAMPLES_DIR "${_repo_root}/tools/plugin_sdk/examples")
 endif()
+# Lua 脚本插件示例（零编译）：<name>/{metadata.json,main.lua,README.md}，由 script_host 加载。
+if(NOT DEFINED PLUGIN_SCRIPTS_DIR OR "${PLUGIN_SCRIPTS_DIR}" STREQUAL "")
+    set(PLUGIN_SCRIPTS_DIR "${_repo_root}/tools/plugin_sdk/scripts")
+endif()
 if(NOT DEFINED PIPELINE_SDK_DIR OR "${PIPELINE_SDK_DIR}" STREQUAL "")
     set(PIPELINE_SDK_DIR "${_repo_root}/tools/plugin_sdk/pipeline")
 endif()
@@ -590,6 +596,40 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+#  9.3.1 scripts/：Lua 脚本插件示例（零编译，script_host 加载）
+#
+#  与 examples/ 并列、分工不同：
+#    · examples/ = 需要编译成 DLL 的 C++ 示例工程（CMakeLists + src/）；
+#    · scripts/  = 纯文本 Lua 脚本插件（<name>/{metadata.json,main.lua,README.md}），
+#      拷进宿主 <exe>/scripts/ 即生效，不需要 CMake/编译器，也不需要 SDK 工具链。
+#  DSH/用户按 examples/index.json 的 script_processor / script_action 条目取用，
+#  examples/fetch.ps1|fetch.sh 同时支持两类（release 走 <SDK>/scripts/，repo 走
+#  tools/plugin_sdk/scripts/）。
+#
+#  缺失只 WARN（内容由示例线维护，导出不该被它卡住）；package_sdk 有硬门禁：
+#  scripts/ 下至少 4 个目录，且每个都有 metadata.json + main.lua。
+# ---------------------------------------------------------------------------
+if(IS_DIRECTORY "${PLUGIN_SCRIPTS_DIR}")
+    _copy_tree_dir("${PLUGIN_SCRIPTS_DIR}" "${SDK_OUTPUT_DIR}/scripts")
+    _tree_stats("${SDK_OUTPUT_DIR}/scripts" _script_count _script_bytes)
+    message(STATUS "export_sdk: ${_script_count} 个脚本文件 -> sdk/scripts")
+    set(_script_dir_count 0)
+    file(GLOB _script_entries LIST_DIRECTORIES true "${SDK_OUTPUT_DIR}/scripts/*")
+    foreach(_script_entry IN LISTS _script_entries)
+        if(IS_DIRECTORY "${_script_entry}"
+           AND EXISTS "${_script_entry}/metadata.json"
+           AND EXISTS "${_script_entry}/main.lua")
+            math(EXPR _script_dir_count "${_script_dir_count} + 1")
+        endif()
+    endforeach()
+    if(_script_dir_count LESS 4)
+        message(WARNING "export_sdk: sdk/scripts 下只有 ${_script_dir_count} 个脚本目录（要求 >= 4，打包门禁会拒绝）")
+    endif()
+else()
+    message(WARNING "export_sdk: 脚本示例目录不存在 ${PLUGIN_SCRIPTS_DIR}，SDK 不附 scripts/")
+endif()
+
+# ---------------------------------------------------------------------------
 #  9.4 pipeline SDK 叠加包：sdk/pipeline/（tools/plugin_sdk/pipeline/ 整树）
 #
 #  pipeline SDK 是核心 SDK 的"叠加包"，与 OpenCV 叠加包同一套玩法：它导出到
@@ -809,7 +849,7 @@ endif()
 # 独立叠加包（各自的 zip），不列进来，否则核心包的 files[] 会指向 zip 里没有的路径。
 _collect_file_hashes(_core_file_items "${SDK_OUTPUT_DIR}"
     README.md LICENSE NOTICE THIRD_PARTY_LICENSES
-    include third_party cmake docs templates demos examples skill tools)
+    include third_party cmake docs templates demos examples scripts skill tools)
 list(LENGTH _core_file_items _core_file_count)
 list(JOIN _core_file_items ",\n" _core_files_json)
 string(TIMESTAMP _generated_at "%Y-%m-%dT%H:%M:%SZ" UTC)

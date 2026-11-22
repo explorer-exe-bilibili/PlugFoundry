@@ -33,7 +33,8 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 根 `LICENSE` / `NOTICE` | `LICENSE` / `NOTICE` | 原文拷贝 | 宿主与第三方声明 |
 | `tools/plugin_sdk/templates/` | `templates/` | 整树拷贝 | `generic` / `image_processor` / `image_saver` / `lib_provider` |
 | `tools/plugin_sdk/demos/` | `demos/` | 整树拷贝 | `watermark` / `archive` 完整示例工程 |
-| `tools/plugin_sdk/examples/` | `examples/` | 整树拷贝（进核心包） | `index.json` + 6 个按类型示例 + `fetch.ps1` / `fetch.sh` 自取脚本 |
+| `tools/plugin_sdk/examples/` | `examples/` | 整树拷贝（进核心包） | `index.json` + 6 个 C++ 按类型示例 + 5 个 Lua `script_*` 示例条目 + `fetch.ps1` / `fetch.sh` 自取脚本 |
+| `tools/plugin_sdk/scripts/` | `scripts/` | 整树拷贝（进核心包） | 5 个 Lua 脚本插件示例（`example.*`，`metadata.json` + `main.lua` + `README.md`；零编译，由 `script_host` 加载）；`package_sdk` 门禁要求 ≥4 个且各有 metadata/main |
 | `tools/plugin_sdk/pipeline/` | `pipeline/`（Pipeline SDK 叠加包） | 整树拷贝（单独打 zip） | `pipeline_host` 模板 + 叠加包 README；**不进核心包**，见 `plugin-shot-pipeline-sdk-<ver>-<平台>.zip` |
 | `tools/plugin_sdk/new_plugin.cmake` | `tools/new_plugin.cmake` | 原文拷贝 | 纯 `cmake -P` 脚手架 |
 | `skills/plugin-shot-dev/` | `skill/plugin-shot-dev/` | 整树拷贝 | `SKILL.md` + `references/`（6 份） |
@@ -138,6 +139,11 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
       saver_custom / capture_gdi / pipeline_lite）已进 SDK、`index.json` 合法、能离线编译并
       用 `--test-plugin` PASS（至少抽查 action_archive / processor_mosaic / pipeline_lite）
 - [ ] `examples/fetch.ps1`（UTF-8+BOM+CRLF）与 `fetch.sh`（LF）随包导出，`-Name <name>` 可用
+- [ ] `scripts/` 五个 Lua 脚本示例（`example.timestamp_watermark` / `mosaic_sensitive` /
+      `tray_capture_action` / `archive_by_date` / `event_logger`）已进 SDK，每个目录有
+      `metadata.json` + `main.lua` + `README.md`；`examples/index.json` 的
+      `script_processor` / `script_action` 条目 `path` 指向 `scripts/<name>`；
+      `package_sdk` 的 scripts 门禁（≥4 个）通过
 - [ ] `docs/PLUGIN_TEST.md` 已导出（自检手册与宿主 `--test-plugin` 行为一致）
 - [ ] `docs/PIPELINE.md` 已导出（`sdk/docs/PIPELINE.md`；缺失时导出日志有 WARN）
 - [ ] `docs/SCRIPTING.md` 已导出（脚本插件指南；导出接入后核对与 `document/SCRIPTING.md` 一致）
@@ -169,7 +175,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 2. `include/shot_plugin_helpers/shot_i18n.h` 头注释仍写"插件工程需要
    `find_package(nlohmann_json)`"；SDK 模式已内置 nlohmann（`third_party/include`），
    注释待宿主侧同步。
-3. `demos/` 与 `examples/` 都已由 `export_sdk.cmake` 拷贝进 SDK（并计入 manifest.files）；
-   若某次导出日志出现"示例目录不存在"的 WARN，说明内容线还没产出，文档引用需回退到
-   `templates/`，且 `package_sdk` 的示例库门禁会拒绝打包。
+3. `demos/`、`examples/` 与 `scripts/` 都已由 `export_sdk.cmake` 拷贝进 SDK（并计入
+   manifest.files）；若某次导出日志出现"示例目录不存在"的 WARN，说明内容线还没产出，
+   文档引用需回退到 `templates/`，且 `package_sdk` 的示例库 / scripts 门禁会拒绝打包。
 4. 文档版本页眉未注入（§2.2）；发布前以 `manifest.json` 为准。

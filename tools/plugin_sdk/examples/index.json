@@ -64,5 +64,60 @@
     "path": "examples/pipeline_lite",
     "doc": "examples/pipeline_lite/README.md",
     "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "example.timestamp_watermark",
+    "type": "script_processor",
+    "description": "脚本（零编译）：截图角落半透明背景条 + 当前时间，位置/字号/时间格式/不透明度可配置",
+    "provides": ["shot.image_processor"],
+    "requires": ["script.host", "host.time"],
+    "platform": "all",
+    "path": "scripts/example.timestamp_watermark",
+    "doc": "scripts/example.timestamp_watermark/README.md",
+    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+  },
+  {
+    "name": "example.mosaic_sensitive",
+    "type": "script_processor",
+    "description": "脚本（零编译）：给截图右下角区域/底部整条/自定义矩形打马赛克，块大小可配置",
+    "provides": ["shot.image_processor"],
+    "requires": ["script.host"],
+    "platform": "all",
+    "path": "scripts/example.mosaic_sensitive",
+    "doc": "scripts/example.mosaic_sensitive/README.md",
+    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+  },
+  {
+    "name": "example.tray_capture_action",
+    "type": "script_action",
+    "description": "脚本（零编译）：贡献托盘命令 + 全局热键，触发后发 capture.request 截图；含整屏/区域模式",
+    "provides": ["tray_command_list", "hotkey_list", "capture.request"],
+    "requires": ["script.host", "tray.main", "hotkey.main", "capture.pipeline"],
+    "platform": "all",
+    "path": "scripts/example.tray_capture_action",
+    "doc": "scripts/example.tray_capture_action/README.md",
+    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+  },
+  {
+    "name": "example.archive_by_date",
+    "type": "script_action",
+    "description": "脚本（零编译）：截图后按日期目录复制/移动图片（fs.read+write 复制、fs.move 移动；日期取 host.time，旧宿主回退文件名）",
+    "provides": ["capture.done", "example.archive_by_date.archived"],
+    "requires": ["script.host", "host.fs", "host.time"],
+    "platform": "all",
+    "path": "scripts/example.archive_by_date",
+    "doc": "scripts/example.archive_by_date/README.md",
+    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+  },
+  {
+    "name": "example.event_logger",
+    "type": "script_action",
+    "description": "脚本（零编译）：订阅 capture.done/failed/lists.changed 写日志，贡献托盘命令自测，演示配置 + i18n",
+    "provides": ["tray_command_list", "example.event_logger.pong"],
+    "requires": ["script.host"],
+    "platform": "all",
+    "path": "scripts/example.event_logger",
+    "doc": "scripts/example.event_logger/README.md",
+    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   }
 ]

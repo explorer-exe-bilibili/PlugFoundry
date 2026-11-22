@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "id": "example.event_logger",
+  "name": "事件日志助手",
+  "description": "把 capture.done/failed、列表变化和自定义事件写进宿主日志，并贡献一条托盘命令用于自测（Lua 动作脚本，零编译）",
+  "version": "1.0.0",
+  "provides": [],
+  "scope": "capture.pipeline",
+  "order": 1000,
+  "config": [
+    { "key": "enabled", "label": "启用", "type": "bool", "default": "1" },
+    { "key": "level", "label": "日志级别", "type": "enum", "default": "info",
+      "options": "debug|info|warn",
+      "tooltip": "capture.done 等常规事件用该级别写日志" },
+    { "key": "prefix", "label": "日志前缀", "type": "string", "default": "event_logger" },
+    { "key": "log_lists", "label": "记录列表变化", "type": "bool", "default": "0",
+      "tooltip": "打开后 lists.changed 也会写日志（调试列表贡献时用，略吵）" }
+  ],
+  "i18n": {
+    "zh-CN": {
+      "name": "事件日志助手",
+      "description": "把 capture.done/failed、列表变化和自定义事件写进宿主日志，并贡献一条托盘命令用于自测（Lua 动作脚本，零编译）",
+      "config.level.label": "日志级别",
+      "config.prefix.label": "日志前缀",
+      "config.log_lists.label": "记录列表变化"
+    },
+    "en-US": {
+      "name": "Event logger helper",
+      "description": "Writes capture.done/failed, list changes and custom events to the host log, plus a tray command for self-testing (Lua action script, no build step)",
+      "config.level.label": "Log level",
+      "config.prefix.label": "Log prefix",
+      "config.log_lists.label": "Log list changes"
+    }
+  }
+}

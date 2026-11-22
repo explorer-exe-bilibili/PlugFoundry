@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "example.tray_capture_action",
+  "name": "托盘/热键截图入口",
+  "description": "用托盘命令和全局热键触发一次截图：脚本只贡献列表条目并发 capture.request（Lua 动作脚本，零编译）",
+  "version": "1.0.0",
+  "provides": [],
+  "scope": "capture.pipeline",
+  "order": 1000,
+  "config": [
+    { "key": "enabled", "label": "启用", "type": "bool", "default": "1" },
+    { "key": "tray", "label": "贡献托盘命令", "type": "bool", "default": "1",
+      "tooltip": "改完要重新加载脚本（v1 配置变化不会热重建贡献）" },
+    { "key": "hotkey", "label": "贡献全局热键", "type": "bool", "default": "1",
+      "tooltip": "默认 Ctrl+Alt+F9；用户可在设置页 hotkey.main 里改" },
+    { "key": "capture_mode", "label": "截图模式", "type": "enum", "default": "fullscreen",
+      "options": "fullscreen|region",
+      "tooltip": "region = 发空的 region 请求，让 region_selector 弹框选" }
+  ],
+  "i18n": {
+    "zh-CN": {
+      "name": "托盘/热键截图入口",
+      "description": "用托盘命令和全局热键触发一次截图：脚本只贡献列表条目并发 capture.request（Lua 动作脚本，零编译）",
+      "config.tray.label": "贡献托盘命令",
+      "config.hotkey.label": "贡献全局热键",
+      "config.capture_mode.label": "截图模式"
+    },
+    "en-US": {
+      "name": "Tray/hotkey capture trigger",
+      "description": "Triggers a capture from a tray command and a global hotkey; the script contributes list entries and publishes capture.request (Lua action script, no build step)",
+      "config.tray.label": "Contribute tray command",
+      "config.hotkey.label": "Contribute global hotkey",
+      "config.capture_mode.label": "Capture mode"
+    }
+  }
+}

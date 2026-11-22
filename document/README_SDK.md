@@ -36,6 +36,12 @@
 
 不需要 vcpkg、不需要网络、不需要 Python / PowerShell 脚本——只有 CMake + Ninja + MSVC。
 
+> **简单需求先写 Lua（零编译）**：只改像素（水印 / 马赛克 / 边框 / 文字）或截图后做件事
+> （归档 / 日志 / 托盘 / 热键 / 发事件）优先用**脚本插件**——SDK 的 `<SDK>/scripts/` 自带
+> 5 个现成示例，整个目录拷进宿主 `<exe>/scripts/` 即生效，**不需要 CMake、编译器或 SDK
+> 工具链**。需要换采集/保存、做 UI、写流水线、用第三方库或性能敏感时再走本文的 C++ 路线；
+> 判断表见 `docs/PLUGIN_TYPES.md` §1、脚本 API 见 `docs/SCRIPTING.md`。本节以下讲 C++ 插件。
+
 ---
 
 ## 1. 三个发布包：核心包 + 可选 OpenCV / Pipeline 叠加包
@@ -44,7 +50,7 @@ SDK 拆成三个可独立下载的 zip（同一版本、同一次发布）：
 
 | 包 | 文件 | 内容 | 什么时候需要 |
 | --- | --- | --- | --- |
-| **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 1.1 MB，含示例库） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、**示例库（`examples/`）**、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
+| **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 1.2 MB，含示例库） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、**示例库（`examples/` + Lua 脚本示例 `scripts/`）**、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
 | **OpenCV 叠加包** | `plugin-shot-sdk-<版本>-<平台>-opencv.zip`（约 13 MB） | `opencv/` 目录：OpenCV 4.12 头 + 白名单导入库（Release/Debug）+ 运行时 DLL（Release/Debug） | 插件源码里 `#include <opencv2/...>` 或链接 `opencv_*` 时 |
 | **Pipeline SDK 叠加包** | `plugin-shot-pipeline-sdk-<版本>-<平台>.zip`（约 30 KB） | `pipeline/` 目录：pipeline_host 模板 + 流水线 SDK 说明 | 要写**流水线插件**（`role: "pipeline_host"`，通过 broker 编排其它插件）时 |
 
@@ -160,15 +166,22 @@ plugin-shot-sdk-0.2.0-win64/
 ├── docs/                         # 插件作者文档（§9）
 │   ├── README_SDK.md             #   本文档副本
 │   ├── AUTHORING.md              #   SDK 专用入门手册（建议先读）
+│   ├── SCRIPTING.md              #   脚本插件（Lua，零编译）指南
 │   ├── METADATA.md  LISTS.md  EVENT_BUS.md  CAPTURE.md  PIPELINE.md
-│   ├── ABI_POLICY.md  I18N.md  SETTINGS.md  PLATFORMS.md  PLUGIN_TYPES.md
+│   ├── ABI_POLICY.md  I18N.md  SETTINGS.md  PLATFORMS.md  PLUGIN_TYPES.md  PLUGIN_TEST.md
 ├── templates/                    # 可直接编译的工程模板（§6.4）
 │   ├── generic/  image_processor/  image_saver/  lib_provider/
 ├── examples/                     # 按类型索引的完整示例库（§6.4.1）
 │   ├── index.json                #   机器可读索引：类型/一句话/能力/平台/路径
-│   ├── fetch.ps1  fetch.sh       #   按需只取一个示例（release / repo 两种源）
+│   ├── fetch.ps1  fetch.sh       #   按需只取一个示例（release / repo 两种源，含脚本示例）
 │   └── action_archive/ action_tray_hotkey/ processor_mosaic/
 │       saver_custom/ capture_gdi/ pipeline_lite/
+├── scripts/                      # ★ Lua 脚本插件示例（零编译，不需要 CMake/编译器；§6.4.2）
+│   ├── example.timestamp_watermark/   #   时间戳水印（processor）
+│   ├── example.mosaic_sensitive/      #   敏感区域马赛克（processor）
+│   ├── example.tray_capture_action/   #   托盘/热键触发截图（action）
+│   ├── example.archive_by_date/       #   按日期归档截图（action）
+│   └── example.event_logger/          #   事件日志助手（action，配置 + i18n）
 ├── demos/                        # 更早的两个"一句话 demo"（watermark / archive）
 ├── skill/plugin-shot-dev/        # DSH skill（让 AI 助手按 SDK 约定写插件）
 └── tools/
@@ -320,6 +333,48 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\\examples\\fetch.p
 构建与普通插件相同（§6.2）；示例的 README 里写了自检命令、配置项与可改点。
 非 Windows 平台构建 `capture_gdi` 时 CMake 会打印提示并跳过（不产生产物）。
 
+### 6.4.2 Lua 脚本示例库（`scripts/`，零编译）
+
+`examples/` 是需要编译的 C++ 示例；`scripts/` 是**不需要编译**的 Lua 脚本插件示例。
+每个目录 = 一个脚本插件（`metadata.json` + `main.lua` + `README.md`），由宿主的原生
+插件 `script_host`（`script.host`）加载：把整个目录拷进宿主 `<exe 目录>/scripts/`
+（或 `PLUGIN_SHOT_SCRIPTS_DIR` 指向的目录），重启宿主或发一次
+`--publish script_host.reload` 即生效——**不需要 CMake、MSVC 或本 SDK**。
+
+| 示例 | 类型（`index.json`） | 一句话用途 | 用到的脚本 API |
+| --- | --- | --- | --- |
+| `example.timestamp_watermark` | `script_processor` | 截图角落半透明背景条 + 当前时间，位置/字号/时间格式/不透明度可配置 | `host.time.*`、`img.drawRect/drawText` |
+| `example.mosaic_sensitive` | `script_processor` | 右下角 / 底部整条 / 自定义矩形打马赛克，块大小可配置 | `img.mosaic` |
+| `example.tray_capture_action` | `script_action` | 贡献托盘命令 + 全局热键，触发后发 `capture.request` 截图 | `host.lists.add`、`host.emit` |
+| `example.archive_by_date` | `script_action` | 截图后按日期目录复制/移动图片（fs 无 copy：`read`+`write` 复制、`move` 移动） | `host.fs.*`、`host.time.format`、`host.on` |
+| `example.event_logger` | `script_action` | 订阅 `capture.done/failed/lists.changed` 写日志 + 托盘命令自测 | `host.on`、`host.settings`、`host.i18n` |
+
+两种取法（与 C++ 示例共用 `fetch` 脚本，`-Name` 直接写脚本目录名）：
+
+```bat
+:: A) 本地 SDK 直接拷（最省事）
+xcopy <SDK 根>\scripts\example.timestamp_watermark <宿主目录>\scripts\example.timestamp_watermark /E /I
+
+:: B) fetch（-Source release 缺 scripts/ 时会提示改用 repo 源）
+powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\examples\fetch.ps1 ^
+    -Name example.timestamp_watermark -Dest %USERPROFILE%\src\scripts
+:: Linux/macOS/Git Bash：bash <SDK 根>/examples/fetch.sh -Name example.timestamp_watermark -Dest ./scripts
+```
+
+验证（不需要编译，命令与 `docs/SCRIPTING.md` §12.3 一致）：
+
+```bat
+:: 加载/配置自检：真实宿主 + 隔离数据目录；PLUGIN_SHOT_SCRIPTS_DIR 指向脚本根
+set PLUGIN_SHOT_SCRIPTS_DIR=<脚本根目录，其下有 <name> 子目录>
+Plugin-shot.exe --test-plugin <宿主目录>\plugins\script_host.dll --json-out report.json --keep-data
+
+:: 真实截图：日志里应出现 "timestamp_watermark: process #1 <宽>x<高> ..."
+Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed --timeout-ms 60000
+```
+
+脚本包格式 / `host.*` 与 `img` API / 状态机 / 权限边界见 `docs/SCRIPTING.md`；
+每个脚本示例的 README 有配置项表、安装/验证命令和"什么时候改用原生插件"。
+
 ### 6.5 Pipeline SDK 叠加包（写流水线插件）
 
 宿主 0.2.0 起把截图流水线从宿主搬成了插件：宿主只保留**通用能力代理（broker，
@@ -470,7 +525,8 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | 文档 | 什么时候读 |
 | --- | --- |
 | `docs/AUTHORING.md` | **先读这个**：SDK 专用入门手册，从模板到能力实现的全流程 |
-| `docs/PLUGIN_TYPES.md` | 需求→类型→示例索引；示例能力矩阵；**DSH 自取示例的三段式流程** |
+| `docs/SCRIPTING.md` | **简单需求先写 Lua**：脚本插件包格式、`host.*`/`img` API、安装验证与限制（不需要编译） |
+| `docs/PLUGIN_TYPES.md` | 需求→类型→示例索引（含 Lua 脚本示例）；示例能力矩阵；**DSH 自取示例的三段式流程** |
 | `docs/PLUGIN_TEST.md` | 宿主 `--test-plugin` 自检手册：检查项、JSON、退出码、局限 |
 | `docs/METADATA.md` | `metadata.json` 每个字段的语义与校验规则 |
 | `docs/ABI_POLICY.md` | interface id / 配置 key 登记表；什么算破坏性变更 |

@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "example.timestamp_watermark",
+  "name": "时间戳水印",
+  "description": "在截图角落画半透明背景条 + 当前时间（Lua processor 脚本，零编译）",
+  "version": "1.0.0",
+  "provides": ["shot.image_processor"],
+  "scope": "capture.pipeline",
+  "order": 50,
+  "config": [
+    { "key": "enabled", "label": "启用", "type": "bool", "default": "1" },
+    { "key": "position", "label": "水印位置", "type": "enum", "default": "bottom-right",
+      "options": "top-left|top-right|bottom-left|bottom-right|custom",
+      "tooltip": "custom = 用下面的 X / Y 指定背景条左上角" },
+    { "key": "x", "label": "X（仅自定义位置）", "type": "int", "default": "24",
+      "min": 0, "max": 100000, "step": 1 },
+    { "key": "y", "label": "Y（仅自定义位置）", "type": "int", "default": "24",
+      "min": 0, "max": 100000, "step": 1 },
+    { "key": "margin", "label": "边距", "type": "int", "default": "24",
+      "min": 0, "max": 10000, "step": 1, "tooltip": "四角位置距图片边缘的像素数" },
+    { "key": "font_size", "label": "字号", "type": "int", "default": "32",
+      "min": 8, "max": 256, "step": 1, "tooltip": "文字像素高度" },
+    { "key": "format", "label": "时间格式", "type": "string",
+      "default": "%Y-%m-%d %H:%M:%S",
+      "tooltip": "host.time.format 的格式串：%Y-%m-%d %H:%M:%S 等；不要含换行" },
+    { "key": "background", "label": "加半透明背景条", "type": "bool", "default": "1" },
+    { "key": "background_alpha", "label": "背景不透明度", "type": "int", "default": "150",
+      "min": 0, "max": 255, "step": 5, "tooltip": "0 = 全透明，255 = 不透明黑" },
+    { "key": "fallback_text", "label": "无时间 API 时的文字", "type": "string",
+      "default": "Plugin-shot",
+      "tooltip": "宿主 script_host 没有 host.time 时用它占位（日志里会提示）" }
+  ],
+  "i18n": {
+    "zh-CN": {
+      "name": "时间戳水印",
+      "description": "在截图角落画半透明背景条 + 当前时间（Lua processor 脚本，零编译）",
+      "config.position.label": "水印位置",
+      "config.x.label": "X（仅自定义位置）",
+      "config.y.label": "Y（仅自定义位置）",
+      "config.margin.label": "边距",
+      "config.font_size.label": "字号",
+      "config.format.label": "时间格式",
+      "config.background.label": "加半透明背景条",
+      "config.background_alpha.label": "背景不透明度",
+      "config.fallback_text.label": "无时间 API 时的文字"
+    },
+    "en-US": {
+      "name": "Timestamp watermark",
+      "description": "Draws a translucent bar plus the current time in a corner (Lua processor script, no build step)",
+      "config.position.label": "Position",
+      "config.x.label": "X (custom position only)",
+      "config.y.label": "Y (custom position only)",
+      "config.margin.label": "Margin",
+      "config.font_size.label": "Font size",
+      "config.format.label": "Time format",
+      "config.background.label": "Translucent background bar",
+      "config.background_alpha.label": "Background opacity",
+      "config.fallback_text.label": "Text when the time API is unavailable"
+    }
+  }
+}
