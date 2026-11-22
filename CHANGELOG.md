@@ -58,19 +58,53 @@
 
 ### 变更
 
-- **vcpkg 依赖新增 `lua`**（Lua 5.5 解释器，`script_host` 链接；运行期 `lua.dll` 与
-  `glfw3.dll` / `nfd.dll` 一样由 `copy_runtime_deps` 布置到 `bin/`，插件目录不含它）。
-- **插件工程数 14 → 15**（Windows 构建 14 个插件 DLL；Linux 构建 13 → 14 个 `.so`，
-  15 个工程除去仅 Windows 的 `long_capture`）。
+- **Windows 默认运行时布局改为「静态混合」**（0.3.0 合并 `feature/static-hybrid`）：
+  - 宿主与普通插件用主 vcpkg 树 `x64-windows-static-md` **静态链接**第三方库
+    （spdlog/fmt/nlohmann/glfw3/nfd/imgui/lua…），`bin/` 根目录**零第三方 DLL**（只剩
+    /MD 系统 CRT 依赖，宿主 exe 本身不再依赖 spdlog.dll / fmt.dll）；
+  - 唯一动态库集合收敛到包目录 `plugins/opencv_provider/runtime/`（OpenCV 用独立
+    `x64-windows` 动态树，`tools/opencv-dynamic/vcpkg.json`）；包目录插件加载前把
+    `<pkg>/runtime` 加入 DLL 搜索路径，卸载/退出时移除；热重扫同样支持包目录增删；
+  - `--test-plugin` 支持包目录插件；便携包与 SDK 叠加包同步新布局，根目录零 DLL 是
+    构建期硬断言（`cmake/copy_runtime_deps.cmake`）；
+  - 体积基本持平：旧动态布局根目录 25 个 DLL / 12.3MB → 0，exe +0.20MB、普通插件合计
+    +0.29MB，`bin` 总字节略降；全量构建 146 targets / ~93s（18 核）。
+  - `lua` 仍作为 vcpkg 依赖，但静态链接进 `script_host.dll`（`bin/` 不再有 `lua.dll`）；
+    Linux/macOS 根清单无 OpenCV，OpenCV 插件默认 OFF（需要时 `-DSHOT_ENABLE_OPENCV=ON`）。
+- **vcpkg 依赖新增 `lua`**（Lua 5.5 解释器，`script_host` 链接）。
+- **插件工程数 14 → 15**（Windows 构建 14 个插件：13 个平铺 DLL + `opencv_provider`
+  包目录；Linux 构建 13 → 14 个 `.so`，15 个工程除去仅 Windows 的 `long_capture`）。
 - 设置页「插件」页签从平铺表变为分组树（原生插件启停语义不变，脚本子项即时生效）。
+
+### 修复 / 小改动
+
+- **入口禁用级联排除脚本运行时**：`getLoadedDependents` 跳过 `role == "script_host"`
+  的提供者（按 metadata role、不写死插件 id）。禁用 `capture.pipeline` 的确认弹窗/级联
+  不再带上 Script Host，避免连带禁用整个脚本运行时；script_host 仍按普通插件参与加载
+  顺序、逆序卸载与热重扫消费者保护（真实宿主探针 3 轮验证）。
+- **设置页窄窗口文本**：插件表在 760×620@150% 下名称(id)/状态/脚本计数/版本/阶段数/
+  失败原因用 UTF-8 安全截断 + 省略号，悬停显示全文 tooltip；描述/失败原因最多 3/2 行；
+  列宽微调、无横向滚动条，宽窗口行为不变。
 
 ### 验证（0.3.0 本地）
 
-- `bash tools/verify/build.sh`：Windows / Linux（WSL Ubuntu 24.04）全量构建通过；
-  Linux 产出 14 个 `.so`（含 `script_host.so`）。
-- `--test-plugin plugins/script_host.dll`：**PASS 13 / FAIL 0 / SKIP 5**（隔离数据目录）。
-- 开发期脚本示例（不入库，`build/verify/script-demo/`）：processor 马赛克、事件+托盘动作、
-  语法错误、事件运行期错误、坏 metadata 五类均按预期加载/失败隔离/重载。
+- `bash tools/verify/build.sh`：Windows（静态混合 Release，根目录零 DLL）/ Linux
+  （WSL Ubuntu 24.04，14 个 `.so`）全量构建通过；Debug 配置同样全量构建通过
+  （`opencv_provider/runtime` 使用 `d` 后缀变体）。
+- `--test-plugin plugins/script_host.dll`：**PASS 13 / FAIL 0 / SKIP 5**（隔离数据目录）；
+  带开发期脚本目录时 PASS 26 / FAIL 0 / SKIP 2（processor/动作/坏脚本/坏 metadata 全路径）。
+- `--test-plugin plugins/opencv_provider/opencv_provider.dll`：PASS（包目录 + 动态
+  OpenCV runtime 加载），`example_processor` 自检也验证了包目录依赖复制。
+- 截图链路（HDR 桌面上 GDI 整屏）：`capture.request → capture.done` exit 0，PNG 2560×1600
+  落盘；脚本 processor 生效时 `processors > 0`。
+- 插件目录热重扫 e2e：平铺新增/替换/删除、包目录 `plugins/<pkg>/` 增删、消费者保护、
+  `opencv_provider` 运行期加入/移除/放回（OpenCV 初始化 2 次）全部 PASS。
+- 设置页真机（注入 `glfw3!SwapBuffers + glReadPixels` 截帧 + SendInput，规避 HDR 下
+  GDI/DXGI 抓 GL 窗口问题）：插件页树/共享标记、脚本子组、脚本即时启停、失败脚本
+  重载、禁用入口确认/回退、窄窗口省略号+tooltip 全部 PASS；依赖确认框不再列 Script Host。
+- 便携包解压冒烟：根目录 0 DLL、13 平铺插件 + `opencv_provider/runtime`、`--help` /
+  截图 / 三个 `--test-plugin` 全 PASS；SDK `export_sdk` / `package_sdk` 通过（docs 含
+  `SCRIPTING.md`、examples 6 个）。
 
 ### 已知限制
 
@@ -84,7 +118,12 @@
 5. processor 脚本只能改像素（v1 只支持 BGRA8），不能改尺寸/stride/格式；`provides` 里只有
    `shot.image_processor` 真正生效；
 6. 热重扫遇到"仍被已加载消费者依赖"的删除/替换会安全跳过，需要先禁用消费者或重启宿主；
-7. 设置页 0.3.0 没有"重新扫描插件"按钮：热重扫自动生效，手动触发用 `plugins.rescan` 事件。
+7. 设置页 0.3.0 没有"重新扫描插件"按钮：热重扫自动生效，手动触发用 `plugins.rescan` 事件；
+8. **HDR 截图未实现**：HDR 开启时 `screen_capture` 走 GDI 整屏（输出 DWM 合成后的 SDR
+   内容，内容正常但非高动态范围）；需要真正的 HDR 采集需新增 DXGI Desktop Duplication
+   后端 + 色调映射（插件内部改动，见 backlog）；
+9. **Linux/macOS 的 OpenCV 插件默认 OFF**：根 vcpkg 清单已无 `opencv4`，非 Windows 构建
+   不期待 `opencv_provider` 报版本；需要时自行提供系统 OpenCV 并 `-DSHOT_ENABLE_OPENCV=ON`。
 
 ## 0.2.0 — 2026-11-18（流水线插件化）
 
