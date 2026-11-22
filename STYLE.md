@@ -480,6 +480,7 @@ shot_add_plugin(my_plugin
 | 新增列表 / 列表事件协议（list id、JSON schema、`lists.*` 负载） | `document/LISTS.md` 的登记表与 schema、`document/EVENT_BUS.md` §4、贡献方/消费方插件的 `README.md`、`README.md`/`README.en.md` 的状态表 |
 | 插件启停级联 / 入口兜底 / `plugins.changed` 通知语义 | `document/SETTINGS.md` §3.1–§3.2、相关插件 `README.md`、`README.md`/`README.en.md` 的「设置页与插件启停」段 |
 | 流水线插件（`capture.pipeline`）/ 通用 broker / `capture.*` 事件 / CLI 别名 | `document/CAPTURE.md`、`document/PIPELINE.md`、`document/EVENT_BUS.md` §4、`README.md`/`README.en.md` 的运行说明与状态表 |
+| 脚本插件宿主（`plugins/script_host/**`）/ 脚本 API 语义（`host.*`、`img`、脚本 `metadata`、`plugin_children_list` / 启停事件） | `document/SCRIPTING.md`、`document/LISTS.md` §5.8、`document/EVENT_BUS.md` §4、`plugins/script_host/README.md`、`README.md`/`README.en.md` 的状态表 |
 | 采集 / 保存 / 托盘插件的新增或行为变化 | `document/ABI_POLICY.md` 登记表、`document/CAPTURE.md`、该插件 `README.md`、`README.md`/`README.en.md` 的状态表与目录树 |
 | 新增插件（clipboard / notify / hotkey / region_selector 等） | 该插件 `README.md`、`README.md`/`README.en.md` 的「当前状态」表与目录树；按能力同步 `document/CAPTURE.md`（消费方）或 `document/SETTINGS.md`（configurable） |
 | `PluginType::Generic` 加载规则 / 纯订阅者插件约定 | `document/SETTINGS.md` §3.3、`document/README_SDK.md`、`README.md`/`README.en.md` 的状态表 |

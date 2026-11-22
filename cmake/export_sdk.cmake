@@ -13,7 +13,7 @@
 #          [-DWITH_OPENCV=ON]                     \
 #          [-DHOST_MIN_VERSION=0.1.0]             \
 #          [-DVCPKG_DEBUG_BIN_DIR=...] [-DVCPKG_DEBUG_LIB_DIR=...] \
-#          [-DPLUGIN_TEMPLATES_DIR=...] [-DPLUGIN_DEMOS_DIR=...]
+#          [-DPLUGIN_TEMPLATES_DIR=...] [-DPLUGIN_DEMOS_DIR=...] [-DPLUGIN_EXAMPLES_DIR=...]
 #          [-DPIPELINE_SDK_DIR=...]
 #          [-DSKILL_DIR=...]
 #          [-DLICENSES_DIR=...] [-DNEW_PLUGIN_SCRIPT=...]         \
@@ -31,6 +31,7 @@
 #    sdk/docs/                         从 document/ 抽取的插件作者文档
 #    sdk/templates/                    工程模板（由文档/模板线维护，缺失只 WARN）
 #    sdk/demos/                        完整示例工程 watermark / archive（缺失只 WARN）
+#    sdk/examples/                     按类型索引的完整示例工程（index.json + 示例目录）
 #    sdk/skill/plugin-shot-dev/        DSH skill（缺失只 WARN）
 #    sdk/tools/new_plugin.cmake        脚手架脚本
 #  可选叠加包（-DWITH_OPENCV=ON 时才导出）：
@@ -295,6 +296,9 @@ endif()
 if(NOT DEFINED PLUGIN_TEMPLATES_DIR OR "${PLUGIN_TEMPLATES_DIR}" STREQUAL "")
     set(PLUGIN_TEMPLATES_DIR "${_repo_root}/tools/plugin_sdk/templates")
 endif()
+if(NOT DEFINED PLUGIN_EXAMPLES_DIR OR "${PLUGIN_EXAMPLES_DIR}" STREQUAL "")
+    set(PLUGIN_EXAMPLES_DIR "${_repo_root}/tools/plugin_sdk/examples")
+endif()
 if(NOT DEFINED PIPELINE_SDK_DIR OR "${PIPELINE_SDK_DIR}" STREQUAL "")
     set(PIPELINE_SDK_DIR "${_repo_root}/tools/plugin_sdk/pipeline")
 endif()
@@ -478,7 +482,7 @@ message(STATUS "export_sdk: 插件构建模块 -> sdk/cmake")
 # ---------------------------------------------------------------------------
 file(MAKE_DIRECTORY "${SDK_OUTPUT_DIR}/docs")
 set(_sdk_docs
-    README_SDK.md AUTHORING.md METADATA.md LISTS.md EVENT_BUS.md
+    README_SDK.md AUTHORING.md PLUGIN_TYPES.md METADATA.md LISTS.md EVENT_BUS.md
     CAPTURE.md PIPELINE.md I18N.md SETTINGS.md ABI_POLICY.md PLATFORMS.md PLUGIN_TEST.md)
 foreach(_doc IN LISTS _sdk_docs)
     if(EXISTS "${_repo_root}/document/${_doc}")
@@ -530,7 +534,40 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
-#  9.3 pipeline SDK 叠加包：sdk/pipeline/（tools/plugin_sdk/pipeline/ 整树）
+#  9.3 examples/：按类型索引的完整示例工程（index.json + 6 个示例目录）
+#
+#  examples/ 与 templates/ 的分工：templates 是带占位符的骨架，examples 是
+#  "直接能编译、按类型参考"的成品工程（action_archive / action_tray_hotkey /
+#  processor_mosaic / saver_custom / capture_gdi / pipeline_lite）。DSH/用户可以用
+#  <SDK>/tools/new_plugin.cmake -DEXAMPLE=<name> 直接拷进自己的工程，或者用
+#  examples/fetch.ps1|fetch.sh 只取需要的那个。
+#
+#  缺失只 WARN（内容由模板/文档线维护，导出不该被它卡住）；package_sdk 有硬门禁：
+#  examples/index.json 必须存在，且至少 6 个示例目录、每个目录非空。
+# ---------------------------------------------------------------------------
+if(IS_DIRECTORY "${PLUGIN_EXAMPLES_DIR}")
+    _copy_tree_dir("${PLUGIN_EXAMPLES_DIR}" "${SDK_OUTPUT_DIR}/examples")
+    _tree_stats("${SDK_OUTPUT_DIR}/examples" _example_count _example_bytes)
+    message(STATUS "export_sdk: ${_example_count} 个示例文件 -> sdk/examples")
+    if(NOT EXISTS "${SDK_OUTPUT_DIR}/examples/index.json")
+        message(WARNING "export_sdk: examples/index.json 不存在（示例索引缺失，打包门禁会拒绝）")
+    endif()
+    set(_example_dir_count 0)
+    file(GLOB _example_entries LIST_DIRECTORIES true "${SDK_OUTPUT_DIR}/examples/*")
+    foreach(_example_entry IN LISTS _example_entries)
+        if(IS_DIRECTORY "${_example_entry}" AND EXISTS "${_example_entry}/metadata.json")
+            math(EXPR _example_dir_count "${_example_dir_count} + 1")
+        endif()
+    endforeach()
+    if(_example_dir_count LESS 6)
+        message(WARNING "export_sdk: sdk/examples 下只有 ${_example_dir_count} 个示例目录（要求 >= 6，打包门禁会拒绝）")
+    endif()
+else()
+    message(WARNING "export_sdk: 示例目录不存在 ${PLUGIN_EXAMPLES_DIR}，SDK 不附 examples/")
+endif()
+
+# ---------------------------------------------------------------------------
+#  9.4 pipeline SDK 叠加包：sdk/pipeline/（tools/plugin_sdk/pipeline/ 整树）
 #
 #  pipeline SDK 是核心 SDK 的"叠加包"，与 OpenCV 叠加包同一套玩法：它导出到
 #  sdk/pipeline/，但**不进核心 zip**（package_sdk 会把核心 staging 里的 pipeline/
@@ -749,7 +786,7 @@ endif()
 # 独立叠加包（各自的 zip），不列进来，否则核心包的 files[] 会指向 zip 里没有的路径。
 _collect_file_hashes(_core_file_items "${SDK_OUTPUT_DIR}"
     README.md LICENSE NOTICE THIRD_PARTY_LICENSES
-    include third_party cmake docs templates demos skill tools)
+    include third_party cmake docs templates demos examples skill tools)
 list(LENGTH _core_file_items _core_file_count)
 list(JOIN _core_file_items ",\n" _core_files_json)
 string(TIMESTAMP _generated_at "%Y-%m-%dT%H:%M:%SZ" UTC)
@@ -816,6 +853,9 @@ message(STATUS "export_sdk: sdk_version=${SDK_VERSION} host_min_version=${HOST_M
                "opencv=${WITH_OPENCV} pipeline=${_pipeline_sdk_json}")
 if(NOT WITH_OPENCV)
     message(STATUS "export_sdk: 需要 OpenCV 的用户请用 -DSHOT_SDK_WITH_OPENCV=ON 重新导出（或 package_sdk）")
+endif()
+if(IS_DIRECTORY "${SDK_OUTPUT_DIR}/examples")
+    message(STATUS "export_sdk: 示例库 -> sdk/examples（index.json + ${_example_dir_count} 个示例）")
 endif()
 if(_pipeline_sdk_exported)
     message(STATUS "export_sdk: pipeline SDK 叠加包 -> sdk/pipeline（package_sdk 会单独打 zip）")

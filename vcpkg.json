@@ -24,6 +24,7 @@
     "glfw3",
     "nativefiledialog-extended",
     "stb",
-    "spdlog"
+    "spdlog",
+    "lua"
   ]
 }

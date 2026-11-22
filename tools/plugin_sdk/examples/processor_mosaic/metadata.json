@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 0 },
+  "plugins": [
+    {
+      "id": "example.processor_mosaic",
+      "name": "右下角马赛克示例",
+      "version": "1.0.0",
+      "description": "示例：给截图右下角区域打马赛克（块大小与区域占比可配置，纯像素处理）",
+      "interfaces": ["shot.image_processor", "shot.configurable"],
+      "requires": ["core>=0.1.0"],
+      "provides": []
+    }
+  ]
+}

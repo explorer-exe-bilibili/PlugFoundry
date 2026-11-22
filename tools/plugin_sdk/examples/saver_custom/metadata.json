@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 0 },
+  "plugins": [
+    {
+      "id": "example.saver_custom",
+      "name": "自定义 PNG 保存示例",
+      "version": "1.0.0",
+      "description": "示例：按自定义目录与文件名模板把截图保存为 PNG（stb_image_write）",
+      "interfaces": ["shot.image_saver", "shot.configurable"],
+      "requires": ["core>=0.1.0"],
+      "provides": []
+    }
+  ]
+}

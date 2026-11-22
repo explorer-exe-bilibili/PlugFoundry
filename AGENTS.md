@@ -5,8 +5,9 @@
 > `STYLE.md` 管"代码长什么样"，`AGENTS.md` 管"怎么干活、怎么验收、别踩哪些坑"。
 >
 > 上一任负责人（AI）的上下文快满了，这份是交接。当前基线：`main` 分支、
-> **版本 0.2.0**、契约 **ABI 2.1**、14 个插件工程；截图流水线已插件化
-> （`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`）。
+> **版本 0.2.0（0.3.0 未发布，见 CHANGELOG）**、契约 **ABI 2.1**、15 个插件工程；截图流水线
+> 已插件化（`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`），0.3.0 新增
+> 脚本插件宿主 `script_host`（Lua，零编译）、插件页分组树与插件目录热重扫。
 
 ---
 
@@ -20,6 +21,8 @@
 | 配置文件 | `%LOCALAPPDATA%\plugin-shot\config.json` |
 | 日志 | `%LOCALAPPDATA%\plugin-shot\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
 | CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
+| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGIN_SHOT_SCRIPTS_DIR` 覆盖；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停 |
+| 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
 | 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugin-shot-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
 | 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/Plugin-shot-<版本>-win64.zip` |
 | 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.1**） |
@@ -50,8 +53,9 @@ include/            宿主与契约头
   hostCapabilityBroker.h 通用能力代理（shot.host.capabilities：按 interface id 枚举已加载提供者）
   hostListCatalog.h  通用列表服务实现
 src/                宿主实现 + main.cpp
-plugins/            14 个插件工程，各自独立 CMakeLists + metadata.json
+plugins/            15 个插件工程，各自独立 CMakeLists + metadata.json
   capture_pipeline   截图流水线插件（id `capture.pipeline`；Generic，role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
+  script_host        脚本插件宿主（id `script.host`；Generic，role=script_host；原生 Lua 5.5 解释器，加载 scripts/ 下的零编译脚本：processor 提供 image_processor、动作脚本贡献托盘/热键/CLI/配置）
   example_processor  一 DLL 两插件（image_processor）+ 贡献一条托盘命令
   opencv_provider    lib_provider（把 OpenCV 带进进程）
   screen_capture     shot.screen_capture（Windows GDI 多屏；Linux Wayland portal + PipeWire / X11 XShmGetImage + XFixes，均已真机验证，Linux 单显示器）
@@ -65,11 +69,13 @@ plugins/            14 个插件工程，各自独立 CMakeLists + metadata.json
   long_capture       手动滚动长截图（Windows P1；真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）
   clipboard          截图 → 剪贴板（Windows CF_DIB；Linux 走 X11 selection，已验证，Wayland 经 XWayland）
   notify             截图结果气泡（Windows Shell 通知；Linux 用 libnotify，已验证）
-document/           设计文档（改代码必须同步，见 §4）；插件作者入口是 AUTHORING.md / PLUGIN_TEST.md
+document/           设计文档（改代码必须同步，见 §4）；插件作者入口是 AUTHORING.md / PLUGIN_TEST.md；
+                    脚本插件看 SCRIPTING.md，SDK 示例库看 PLUGIN_TYPES.md
 cmake/              构建规则（ShotPlugin.cmake / ValidatePluginMeta.cmake / export_sdk.cmake / package_sdk.cmake …）
 tools/verify/       真机验证脚本（带构建锁的 build 包装 + e2e 冒烟，见 tools/verify/README.md）
 tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline/）+ 两个一句话 demo
-                    （watermark/archive）+ new_plugin.cmake 脚手架 + 第三方许可证
+                    （watermark/archive）+ examples/ 示例库（6 个按类型示例 + index.json + fetch 脚本）
+                    + new_plugin.cmake 脚手架（-DTEMPLATE / -DEXAMPLE）+ 第三方许可证
 tools/package/      宿主便携包打包脚本（dist/）
 skills/plugin-shot-dev/   DSH 技能正文（下载 SDK→写插件→编译→自检→安装）
 dsh-plugin-shot-dev/      可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
@@ -243,7 +249,7 @@ shot::EventBus(host).publish("lists.add", R"json({
 
 ### 5.4 新增一类 UI 数据（新 list）
 
-1. 在 `document/LISTS.md` §5.8 登记新 list id + JSON schema；
+1. 在 `document/LISTS.md` §5.9 登记新 list id + JSON schema；
 2. 提供方用 `lists.add` 注册、变化时（数据变化后由宿主）发 `lists.changed`；
 3. 消费方读 `shot::PluginLists(host).json("<list id>")`；
 4. 需要写值就定义 `lists.update` 语义并在宿主 `HostListCatalog` 里实现对应分支
@@ -329,6 +335,23 @@ join。`host.shutdown` 事件要先响应。
    不被拒绝**，入口运行期按既有路径报 `capture.failed`；`plugin.error.required_by` 已删除）、
    退出/卸载时消费者先于提供者销毁——这是流水线执行安全的前提。
 
+### 5.11 写一个脚本插件（零编译，不走 SDK）
+
+1. **先判断该写脚本还是原生插件**：一次性像素效果 / 截图后动作 → 脚本插件；换采集/保存、
+   做 UI、写流水线、用第三方库、高性能/全图处理 → 原生插件（对照表见
+   [`document/SCRIPTING.md`](document/SCRIPTING.md) §1）；
+2. 脚本包 = `<脚本根>/<id>/{metadata.json,main.lua}`；脚本根默认 `<exe>/scripts`，开发期用
+   `PLUGIN_SHOT_SCRIPTS_DIR` 指向测试目录（不要写进 `plugins/`）；
+3. processor 脚本：metadata 写 `provides: ["shot.image_processor"]`，`main.lua` 定义全局
+   `process(img)`；动作脚本：`host.on("capture.done", ...)` + 可选 `host.lists.add`
+   贡献托盘/热键/CLI/i18n；配置项写在 `metadata.config`，脚本里用 `host.settings.*` 读写；
+4. 验证：先用 Python 校验 JSON；再跑
+   `PLUGIN_SHOT_SCRIPTS_DIR=<测试目录> Plugin-shot.exe --test-plugin plugins/script_host.dll`
+   （可加 `--keep-data` 保留隔离日志）看脚本加载/failed 原因；改完发
+   `--publish script_host.reload`；
+5. 交付：整个 `<id>/` 目录拷进用户 `scripts/` 即可（不编译、不打包 DLL、不改宿主）。
+   完整 API、`img` 边界、线程与错误处理见 [`document/SCRIPTING.md`](document/SCRIPTING.md)。
+
 ---
 
 ## 6. 构建与验证
@@ -372,6 +395,12 @@ Ninja 目录时必须串行；锁目录 `build/.build-lock` 里写 PID，能自�
 | `smoke_i18n_translator.ps1` | 外部语言包：翻译插件扫描官方/用户目录，`@language/` 与 `target` 条目、用户包优先级、坏包只 WARN（与翻译插件同期新增） |
 | `smoke_region_window.ps1` | 区域框选：悬停窗口吸附、单击截窗口（尺寸 = DWM 扩展边界）、拖动选区尺寸、边框/折角主题色（像素抽检）；自己开关目标窗口并恢复 config |
 | `smoke_plugin_test.ps1` | 插件自检：`--test-plugin` 对 `example_processor.dll` exit 0、JSON `result=pass`、plugins ≥ 2；负例（不存在的 DLL）exit 2。**唯一不杀宿主、不碰用户 config 的脚本** |
+
+脚本插件与插件热重扫**没有独立的冒烟脚本**（本轮也没新增）：脚本宿主用
+`--test-plugin plugins/script_host.dll` 走真实加载路径，脚本目录用 `PLUGIN_SHOT_SCRIPTS_DIR`
+指向 `build/verify/script-demo`（开发期示例，不入库），`--keep-data` 保留隔离日志
+（命令见 [`document/SCRIPTING.md`](document/SCRIPTING.md) §12.3）；热重扫手动验证是
+`--publish plugins.rescan` 后看日志 `Plugin rescan: ...` 与设置页是否刷新。
 
 > **CI 产物**：CI 现在会在三平台构建完成后上传 artifact（`plugin-shot-<platform>-release`，
 > 即 `build/<platform>/bin` 的 zip；Windows 另有 `plugin-shot-windows-dist-<版本>`，含宿主便携包
@@ -496,6 +525,17 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 29. **宿主不再有内置流水线**：`src/` / `include/`（`plugin_api` 契约头除外）里不应出现
     `capturePipeline` / 截图编排 / `--capture` 实现；`git grep` 到就说明改错了位置。
     新增截图相关行为改 `plugins/capture_pipeline`，新流水线改新插件（PIPELINE.md §5）。
+30. **插件目录热重扫是"安全优先"**：删除/替换的包若仍被**已加载消费者**依赖，
+    `PluginManager::rescanPlugins` 会整包跳过并 WARN（"消费者先于提供者销毁"的方向不允许
+    反过来），跳过的包保留旧指纹基线，下次重扫/手动触发再试；改热重扫逻辑前先读
+    [`document/SETTINGS.md`](document/SETTINGS.md) §3.4。另外，坏 DLL 不弹框靠 `main()`
+    最早期设置的 `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)`，**别删**：
+    无交互桌面下 Windows 的 "Bad Image" 硬错误框会让常驻进程永久挂起。
+31. **脚本宿主是单线程 Lua 锁 + 解释执行**：事件/timer/`process(img)` 共用一把锁，脚本在
+    事件回调里做同步 HTTP/全图处理会卡住其它脚本和流水线；性能敏感或全图处理写原生
+    `image_processor`。Lua 每次调用有约 4000 万条指令预算（防死循环）；`process` 失败只 WARN
+    并继续、事件/timer 错误会禁用该脚本；**没有文件监听**——改脚本后必须
+    `script_host.reload`（v1 已知限制，见 `document/SCRIPTING.md` §14）。
 
 ---
 
@@ -553,6 +593,13 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
    能力，贡献 `--capture` 等别名与托盘两条命令）；metadata 追加 `role`/`consumes`（加载顺序、
    入口禁用时的阶段子插件级联（设置页先确认）、逆序卸载、`plugin_list` 展示）；新增 pipeline
    SDK 叠加包与 `document/PIPELINE.md`。回归：三平台构建 + 集成 e2e（见 CHANGELOG 0.2.0）。
+2.7 ~~脚本插件宿主（0.3.0）~~ **已完成**：`plugins/script_host`（Lua 5.5，零编译脚本、
+   processor/动作脚本、`plugin_children_list`、错误隔离、指令预算）+ 设置页插件页分组树 +
+   插件目录热重扫 + SDK 示例库 / `document/PLUGIN_TYPES.md`；文档见 `document/SCRIPTING.md`，
+   回归见 CHANGELOG 0.3.0「验证」。
+2.8 **脚本宿主后续**（P1/P2）：①`scripts/` 文件自动监听（改脚本免手动 `script_host.reload`）；
+   ②`host.http.request` 的 Linux/macOS 实现（当前仅 Windows）；③设置页加「重新扫描插件」按钮
+   （事件 `plugins.rescan` 已就绪，0.3.0 只做事件与日志）；④脚本 SDK/模板与 skill 的脚本章节。
 3. **跨屏框选**（`region_selector` TODO）：现在只覆盖鼠标所在显示器，跨屏选择被夹在当前屏。
 4. ~~光标合成~~ **已完成**：`plugins/screen_capture` 可选 `include_cursor`（默认开），
    `GetCursorInfo` + `DrawIconEx` 合成；`tools/verify/smoke_cursor_capture.ps1` 用两处光标

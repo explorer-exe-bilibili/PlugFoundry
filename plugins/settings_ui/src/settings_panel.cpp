@@ -6,8 +6,8 @@
 //   settings_form.cpp         —— 操作条 + 配置节 + 控件渲染
 //   settings_hotkey.cpp       —— 热键组合录入控件（模态弹窗 + suspend/resume）
 //   settings_color.cpp        —— 颜色控件（预设色块 + 自定义取色弹窗）
-//   settings_plugin_table.cpp —— 插件管理页签（表格 + 描述）
-//   settings_apply.cpp        —— 应用状态机 / 事件 / 超时
+//   settings_plugin_table.cpp —— 插件管理页签（pipeline 分组树 + 脚本子组 + 描述 + 禁用确认弹窗）
+//   settings_apply.cpp        —— 应用状态机 / 事件 / 超时 / 脚本即时启停
 // 这个文件只留"进门"的那一层，避免又长回一个上帝类（STYLE.md §6.8）。
 
 #include "settings_panel.h"
@@ -20,6 +20,9 @@ namespace settings_ui {
 
 void SettingsPanel::Impl::render() {
     checkWaitTimeout();
+    // 脚本子项的即时启停/重新加载是独立的小状态机（不进 ApplyPhase）：超时兜底也要
+    // 每帧检查，否则运行时没确认时脚本控件会一直置灰。
+    checkScriptWaitTimeout();
 
     const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
@@ -39,7 +42,7 @@ void SettingsPanel::Impl::render() {
         renderDependentsDisablePopup();
         renderActionBar();
         ImGui::Separator();
-        // 顶层导航：常规（配置表单）/ 插件（已安装插件清单 + 描述）。
+        // 顶层导航：常规（配置表单）/ 插件（pipeline 分组树 + 描述）。
         // 操作条留在页签外面：「应用」同时提交配置与插件启停，切换页签不应让
         // 未应用的修改状态消失。每个页签各包一个滚动子窗口，表格/配置节再长
         // 也只滚动自己的内容区。

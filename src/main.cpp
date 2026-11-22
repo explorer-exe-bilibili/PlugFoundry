@@ -104,6 +104,14 @@ int main(int argc, char** argv) {
     SetConsoleCP(CP_UTF8);
 #endif
 
+#ifdef _WIN32
+    // 插件目录里可能有损坏/不是 PE 的第三方 DLL（宿主运行期还会重扫目录）。Windows
+    // loader 对无效镜像默认弹 "Bad Image" 硬错误对话框并阻塞加载线程——常驻宿主把
+    // 控制权交给系统弹窗，在无交互桌面的自动化环境里就是永久挂起。SEM_FAILCRITICALERRORS
+    // 让 LoadLibrary 直接返回 NULL，交给重扫路径记 WARN 并跳过这个 DLL。
+    SetErrorMode(SetErrorMode(0) | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+#endif
+
     // 命令行解析：宿主只认通用原语（--publish / --quit / --settings / 插件别名），
     // 不硬编码任何业务主题；纯文本解析，不碰宿主。
     // 自检模式必须在 core::getAppPath()/getDataPath() 之前分流：runPluginTest 内部

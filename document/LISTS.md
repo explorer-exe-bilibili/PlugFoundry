@@ -253,6 +253,7 @@ list id 的 schema 与消费方解释（见 §5）。因此给条目加字段只
 | `i18n_list` | 宿主生成（只读快照） | 宿主按当前语言把 core 文案 + `i18n_source_list` 投影；插件不能 add/remove | 设置页 / 托盘 / 插件 helper | §5.4 |
 | `hotkey_list` | 插件贡献（`hotkey.main` 自己贡献三条内置项） | 各插件 `lists.add` / `lists.remove`；`hotkey.main` 只读快照并据此注册全局热键 | `hotkey.main`（provider） | §5.5 |
 | `cli_command_list` | 插件贡献 | `plugins/capture_pipeline` 等插件 `lists.add` / `lists.remove`；宿主只读快照，把 `--<id>` 映射成"发布 `event` 并等待 `expect`" | 宿主（CLI 解析） | §5.7 |
+| `plugin_children_list` | 插件贡献（**托管子项**，非注册表插件） | `script.host` 贡献其脚本状态；其它"托管宿主"插件可用同一协议贡献自己的子项；宿主只读、不解释 owner 内容 | 设置页（插件树）/ 其它 UI | §5.8 |
 
 ### 5.1 `config_list`
 
@@ -487,6 +488,10 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 （任意 `generated` 列表都拒绝写入口）。设置页的「插件」页签用它显示 metadata 描述；
 状态与启停仍以 `shot.host.plugin_registry` 为准（注册表带拒绝/失败原因文本，
 `plugin_list` 只投影 metadata 声明、状态名与**当前加载关系**（`dependents`））。
+设置页还用它现算「插件页分组树」：`role == "pipeline_host"` 的条目作一级组、`consumes`
+决定组内能力小节、`interfaces` 决定提供者落在哪个小节（**展示位置是派生数据，不是归属/
+权限**；共享提供者在多条 pipeline 下重复显示、勾选同步；规则见
+[`SETTINGS.md`](SETTINGS.md) §6.2）。
 
 ```json
 [
@@ -594,7 +599,56 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 - 别名是**一次性**的：命中后打印 payload 并退出，不进入常驻（与 `--publish` 相同）。
 - 和 `tray_command_list` / `hotkey_list` 一样，插件卸载时宿主按 owner 自动清掉它的条目。
 
-### 5.8 登记一个新列表的规则
+### 5.8 `plugin_children_list`
+
+**托管子项状态列表**：不是注册表插件、但由某个原生插件在运行期管理的"子项"（目前唯一
+贡献方是 `script.host`，每条 = 一个 Lua 脚本）的状态投影。插件用 `lists.add` /
+`lists.remove` 贡献，宿主只读、不解释内容；设置页插件树据此显示脚本子组与即时启停
+（用法见 [`SETTINGS.md`](SETTINGS.md) §6.2），脚本作者看 [`SCRIPTING.md`](SCRIPTING.md)。
+
+```json
+[
+  {"id":"mosaic_blur","name":"右下角马赛克","description":"给截图右下角打马赛克",
+   "version":"1.0.0","state":"enabled","enabled":true,"order":50,
+   "provides":["shot.image_processor"],"scope":"capture.pipeline"},
+  {"id":"upload","name":"上传图床","version":"1.0.0","state":"failed","enabled":true,
+   "reason":"main.lua 编译失败: ..."},
+  {"id":"archive","name":"截图归档","version":"1.0.0","state":"disabled","enabled":false}
+]
+```
+
+| 字段 | 类型 | 必填 | 含义 |
+| --- | --- | --- | --- |
+| `id` | string | ✅ | 子项 id（在 owner 内唯一）；`plugin_children.set_enabled` 用它定位。脚本场景是脚本 id |
+| `name` | string | ✅ | 显示名（`script.host` 已按当前语言解析后投影） |
+| `description` | string | 否 | 描述；没有时不出现 |
+| `version` | string | ✅ | 子项版本（脚本缺省 `"0.0.0"`） |
+| `state` | string | ✅ | `loading` / `enabled` / `disabled` / `failed`（脚本状态机见 `SCRIPTING.md` §7） |
+| `enabled` | bool | ✅ | **用户期望的开关**，不是"当前是否在跑"：`failed` 的脚本通常仍为 `true`（用户没关它，只是这次没起来） |
+| `reason` | string | 否 | `failed` 时的原因（给用户/日志看）；其它状态不出现 |
+| `provides` | array&lt;string&gt; | 否 | 子项提供的能力接口 id（脚本 metadata 原文；设置页用它把脚本放进对应能力小节）；为空时不出现 |
+| `scope` | string | 否 | 归属的 pipeline id（纯动作脚本的展示位置）；为空时不出现 |
+| `order` | number | ✅（恒有，缺省 1000） | 执行顺序（脚本 processor 链顺序） |
+
+读写与刷新：
+
+- **谁写**：提交方插件（目前 `script.host`，owner = `script.host`；宿主校验 `owner` 必须是
+  当前已加载的插件 id）。宿主只读；不能用 `lists.update` 写它（`lists.update` 只支持
+  `config_list`）。
+- **只读消费**：设置页/其它 UI 读快照后按 `owner` + `id` 发
+  `plugin_children.set_enabled` 请求启停；**不要**自己改列表或缓存条目跨 `lists.changed`。
+- **刷新**：子项加载/启停/失败/重载后由提交方 upsert（消失项用 `lists.remove` 删），
+  宿主随后发 `lists.changed {"list":"plugin_children_list"}`；语言切换（`i18n_list` 重建）
+  后提交方重新投影 `name`/`description`，同样发 `lists.changed`。
+- **顺序**：提交方给的顺序（`script.host` 按子项 id 排序）；消费方应按语义（pipeline /
+  order / 名称）自己分组，不要依赖数组顺序。
+- **生命周期**：提交方插件卸载时宿主按 owner 清掉它的贡献；条目 id 不要求全局唯一，
+  只在 `(list, owner)` 内唯一。
+- **与 `plugin_list` 的分工**：托管子项**不是**注册表插件，不会出现在 `plugin_list` /
+  `plugin_registry` 里；运行时本体（如 `script.host`）仍是一条普通插件，`plugin_list` 的
+  `role == "script_host"` 行表示"运行时有/没有加载"，子项状态看本列表。
+
+### 5.9 登记一个新列表的规则
 
 1. 选 list id：全小写 + 下划线，建议以 `_list` 结尾；宿主内置列表用 `<名词>_list`
    （如 `config_list`），第三方列表加作者前缀避免与将来的内置列表撞名

@@ -116,12 +116,25 @@ cmake -DTEMPLATE=image_processor \
 5. 入口用 `cli_command_list` / `tray_command_list` / `hotkey_list` 贡献，不要改宿主 CLI；
    完整说明见叠加包 `pipeline/README.md` 与 SDK `docs/PIPELINE.md`。
 
-## 5. 模板之外：示例工程
+## 5. 模板之外：完整示例库（`examples/`）
 
-SDK 随包提供两个完整示例（在 `demos/`）：
+SDK 随核心包提供按类型索引的完整示例库：清单在 `examples/index.json`，需求→示例的
+对照表与自取流程见 `docs/PLUGIN_TYPES.md`。每个示例都是独立可编译工程，可以直接
+`cmake -DEXAMPLE=<name> -DDEST=<目录> -P <SDK>/tools/new_plugin.cmake` 拷出来。
 
-- `demos/watermark`：截图右下角时间水印（`image_processor` + 配置项 + i18n）。
-- `demos/archive`：按日期归档（Generic 订阅 `capture.done`，移动/复制 + 配置 + 防自归档）。
+| 示例 | 类型 | 一句话 |
+| --- | --- | --- |
+| `action_archive` | Generic | 订阅 `capture.done`，按日期目录移动/复制截图（配置项 + worker 线程） |
+| `action_tray_hotkey` | Generic（零能力） | 托盘命令 + 热键 + CLI 别名，事件回调只打日志 |
+| `processor_mosaic` | `shot.image_processor` | 截图右下角打马赛克（正负 stride 都处理） |
+| `saver_custom` | `shot.image_saver` | 自定义目录 + 文件名模板，PNG（stb） |
+| `capture_gdi` | `shot.screen_capture` | Windows GDI 虚拟桌面抓屏（非 Windows 构建跳过） |
+| `pipeline_lite` | `pipeline_host` | 订阅请求 → broker 借采集/保存 → 发布结果 |
+
+只想要一个示例、没有整包 SDK 时：`examples/fetch.ps1|fetch.sh -Name <name> -Dest <目录>`
+（默认 release 源，缺 examples 时用 `-Source repo`）；离线就复制本机 SDK 的
+`examples/<name>`。`demos/watermark` 与 `demos/archive` 是更早的两个"一句话 demo"，
+仍可参考（水印/归档），新写插件优先看 `examples/`。
 
 示例用于"跑通 + 抄结构"，不是 API 事实源；API 以 `include/` 与 `docs/AUTHORING.md` 为准。
 

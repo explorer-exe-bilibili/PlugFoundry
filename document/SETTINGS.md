@@ -265,6 +265,50 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
   `capture.done`）、`plugins/notify`（`shot.configurable` + 订阅
   `capture.done` / `capture.failed` / `app.quit`，通知线程在 `create` 起、`destroy` 收）。
 
+### 3.4 插件目录热重扫（0.3.0）
+
+宿主常驻期间往 `plugins/` 里新增/删除/替换插件包，不必重启宿主（实现：
+`include/hostRescan.h` + `src/hostRescan.cpp`）：
+
+```
+监视线程（每 1.5s stat 一次 plugins/*.dll 的 路径+大小+mtime）
+  └─ 发现指纹变化 → 等 250ms 稳定窗口 → 再扫一次，两次一致才置"请求重扫"标志
+       └─ requestMainThreadWork() 唤醒 main 循环（监视线程不碰 PluginManager / 不加载 DLL）
+            └─ main 线程 tick 里 HostRescanController::applyPending()（持生命周期锁）
+                 ├─ dropSnapshots()（放掉列表里的实例引用）
+                 ├─ PluginManager::rescanPlugins()
+                 ├─ 被卸载插件的列表贡献 removeOwner()
+                 ├─ 新插件 applyStoredLocked() 回灌已存配置
+                 ├─ rebuildConfigListLocked()（顺带重建 plugin_list）
+                 ├─ 注册表 refresh()
+                 └─ 逐条发布 plugins.changed（负载与 §3.2 完全一致）
+```
+
+变化处理规则（**安全优先**）：
+
+| 变化 | 行为 |
+| --- | --- |
+| 新增 DLL | 走与启动相同的加载路径（metadata/依赖排序/`plugins.disabled`）；**新插件默认启用**，`plugins.disabled` 里命中的只登记不加载 |
+| 删除 DLL | 卸载包内实例（`unloadPackage`）并发 `plugins.changed`；被删除插件的 `<id>/<key>` 配置与 `plugins.disabled` 条目**保留不主动删** |
+| 修改（指纹变了） | 按"删除 + 新增"处理，重新 `LoadLibrary` + 校验 + `init` + `create` |
+| 有已加载消费者 | 该包**整包跳过**并 WARN（消费者还加载时先卸提供者会踩悬空函数表，卸载方向要求消费者先死）；旧版本继续运行，提示"请先禁用消费者或重启宿主后再删除/替换"；跳过的包保留旧指纹基线，下次重扫/手动触发再试 |
+| 失败 | 单个包/插件失败只记录 `FAILED` + reason，其它包与宿主照常；加载失败的文件也会更新指纹基线，避免同一个坏 DLL 每轮重试刷日志 |
+
+- **手动入口**：`plugins.rescan` 事件，负载空或 `{"force":false}`（v1 两种都按普通重扫处理，
+  `force` 留给以后"目录没变也重载"）。任意线程可 publish，宿主订阅后回调在 main 线程只置
+  标志，与自动监视线程共用同一条 `applyPending` 路径（日志/通知一致）；CLI 可
+  `Plugin-shot.exe --publish plugins.rescan` 触发。
+- **线程纪律**：只有 main 线程会加载/卸载插件；与 `set_enabled` 共用生命周期锁，事件/列表
+  回调不会与重扫并发。
+- **退出顺序**：`HostRuntime` 析构先 `m_rescan.stop()`（停监视线程 + 退订 `plugins.rescan`），
+  再 `unloadAll()`——保证没有监视线程在插件卸载之后发起重扫。
+- **坏 DLL 不弹窗**：Windows 下宿主在 `main()` 最早期设置
+  `SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX)`，无效 PE/损坏 DLL 让
+  `LoadLibrary` 直接返回 NULL（只记 WARN + 跳过），不会弹 "Bad Image" 硬错误框把常驻进程
+  卡在无交互桌面上。
+- **设置页**：0.3.0 设置页没有"重新扫描"按钮（本轮只做事件与日志）；它靠 `plugins.changed`
+  刷新插件树/配置区，与普通启停路径完全一致。
+
 ## 4. 应用 / 取消
 
 设置页采用**本地编辑 + 应用/取消**：打开时把值读进本地副本，拖滑块只改副本，
@@ -366,10 +410,11 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 - **布局**：顶部 `BeginTabBar` 分「常规 / 插件」两个页签，操作条（应用 / 取消 /
   恢复全部默认 / 状态文本）固定在页签上方、两页共用一个提交状态：
   1. 「常规」：按提供者分节的配置表单（`CollapsingHeader`，宿主 `core` 在最前）；
-     宿主设置 → 每个可配置插件一节。
-  2. 「插件」：已安装插件表（启用 / 插件（名称 + id）/ 版本 / 状态），插件名下方用
-     `ImGui::TextWrapped` 显示描述；行高由 ImGui 按描述换行后的高度自动撑开
-     （不写死行高，长描述不会被裁掉）。
+     宿主设置 → 每个可配置插件一节（`script.host` 的脚本配置项也在这里，见 §6.2）。
+  2. 「插件」：**分组树**（pipeline 一级组 → 能力小节 → 提供者 + 「公共插件」），
+     数据由 `plugin_list` 的 `role` / `consumes` / `interfaces` 现算，规则见 §6.2；
+     没有 `pipeline_host` 行时回落成平铺表（与改造前一致）。原生插件行勾选后点
+     「应用」生效，`script.host` 的脚本子项**即时生效**。
 - **控件映射**（`ShotConfigDesc::kind`）：
 
 | kind | 控件 | 值格式 |
@@ -423,6 +468,10 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
   表格数据 = 注册表快照（状态 / 启停 / 拒绝原因）+ `plugin_list`（description /
   `dependents`）；`plugin_list` 读不到时退回注册表，只少描述行、不显示级联确认（无法判断
   子插件，按普通禁用提交）。
+- **插件页分组树（0.3.0）**：按作用域分组（pipeline → 能力小节 → 提供者，最后「公共插件」），
+  共享提供者在多条 pipeline 下重复显示且勾选同步；`script.host` 的脚本子项以「脚本插件
+  （script.host）」子组挂在对应小节/组/公共区末尾。**原生插件行仍走「应用」事务，脚本子项
+  即时生效**；完整规则、降级路径与即时启停/重载语义见 §6.2。
 - **插件名称/描述的多语言**：表格里插件名按 `display(插件id, "plugin.name")` 解析，
   结果等于 key（没有译文）时回退 `plugin_list.name`（metadata 原文），再为空则显示 id；
   描述按 `display(插件id, "plugin.description")` 解析，回退 `plugin_list.description`，
@@ -474,6 +523,97 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 采集侧另有自己的兜底：`screen_capture` 在每次 `describe` / `capture` 进入平台层时
 临时把调用线程的 DPI 上下文提升到 PMv2，返回前恢复；所以即使宿主线程原本是别的
 上下文，截图尺寸与像素也仍是物理值（见 `document/CAPTURE.md` §2.1）。
+
+### 6.2 插件页分组树与脚本子组（0.3.0）
+
+「插件」页签从平铺表改成**按作用域分组的树**（实现：`plugins/settings_ui/src/settings_plugin_table.cpp`，
+设计稿 `build/design/plugin-tree-ui.md` §2）。结构完全由 `plugin_list` 现算，**不改宿主、
+不进 ABI**；展示位置是派生数据，**不是归属/权限**。
+
+```
+▾ 截图流水线（capture.pipeline，role=pipeline_host）
+    ▾ 采集（shot.screen_capture）
+          screen_capture.main
+    ▾ 处理（shot.image_processor）
+          water.timestamp
+          example.invert
+        ▾ 脚本插件（script.host）
+              mosaic_blur            provides: shot.image_processor
+    ▾ 保存（shot.image_saver）
+          image_saver.main
+    ▾ 脚本插件（script.host）
+          upload_to_imgur        纯动作脚本，scope: capture.pipeline
+▾ 公共插件
+      设置页（settings_ui.main）
+      托盘（tray.main） / 热键（hotkey.main） / 剪贴板 / 通知 / 区域框选 / 翻译
+      script.host（脚本运行时本体，单独一行）
+      opencv.provider（lib_provider）
+    ▾ 脚本插件（script.host）
+          archive                无 scope 的公共脚本
+```
+
+规则：
+
+1. **一级组 = `role == "pipeline_host"` 的插件**（按 `plugin_list` 加载顺序），组头可展开/
+   折叠（默认展开，展开状态按插件 id 记在内存）；组头右侧显示阶段插件数
+   （`settings_ui.pipeline_stage_count`）。「公共插件」固定最后、平铺（不再细分类别）。
+2. **能力小节 = pipeline 的 `consumes`**（去重、保持声明顺序）：标题 = 接口 id 的 i18n
+   显示名（`settings_ui.iface.<接口 id>`；未知接口显示 id，悬停 `settings_ui.iface_tooltip`
+   显示接口 id）；没有原生提供者也没有脚本的小节整节约掉。
+3. **提供者归属**：插件 Q 出现在 pipeline P 的接口 I 小节 ⇔ `P.consumes` 含 I 且 Q 的
+   `interfaces` 含 I（**已安装即参与，含已禁用/加载失败的**，位置稳定）。同一插件在同一条
+   pipeline 组内只出现一次（命中多个小节时放第一个）。
+4. **共享（方案 B）**：被多条 pipeline 命中的提供者在**每条** pipeline 的对应小节都显示，
+   行尾灰字「共享」（`settings_ui.plugin_shared`）并悬停说明勾选状态同步
+   （`settings_ui.plugin_shared_tooltip`）。树里存的是**同一个 `PluginRow`**，任意一处勾选
+   只改这一行，所有显示位置天然同步；禁用共享提供者不会级联任何 pipeline。
+5. **pipeline 本体不嵌套在别的组里**：若一个 pipeline 被另一个 pipeline `consumes`，它作为
+   **提供者**出现在对方的对应小节（罕见），自身仍是一级组。
+6. **`script.host` 本体固定在「公共插件」一行**（`role == "script_host"`），即使它声明提供
+   `shot.image_processor` 也不进能力小节；行右侧显示脚本规模（`N 个脚本` / `N 个脚本（M 个
+   加载失败）`）或「运行时未加载」。
+7. **脚本子组**（数据来自 `script.host` 的 `plugin_children_list`，不是 `plugin_list`）：
+
+   | 脚本 | 展示位置 |
+   | --- | --- |
+   | `provides` 命中某个能力小节 | 该小节末尾再缩进一层「脚本插件（script.host）」+ 脚本行；被多条 pipeline 消费时每条都列（方案 B，共享标记） |
+   | 纯动作脚本（`provides` 为空）且 `scope == <pipeline id>` | 该 pipeline 组末尾（全部能力小节之后）的脚本子组 |
+   | 其余（无 `scope` / `scope` 指向不存在的 pipeline / `provides` 没匹配到） | 「公共插件」区末尾的脚本子组 |
+
+   脚本行 = 缩进 + 启用勾选 / 名称(id) + 描述 / 版本 / 状态（已运行、已禁用、加载中、
+   加载失败 + `reason` 悬停）；失败行带「重新加载」按钮。同一脚本在同一条 pipeline 组内
+   不重复（命中多个小节时放第一个）。
+8. **降级**：没有任何 `pipeline_host` 行（老宿主 / 读不到 `plugin_list` / 条目缺
+   `role`/`consumes`/`interfaces`）时树不可用，插件页回落成**平铺表**（位置与行为与改造前
+   一致）；`plugin_children_list` 读不到/不是合法 JSON 时脚本子组不显示真实脚本，有
+   `script.host` 本体行时公共区只显示「运行时未加载」占位行；`script.host` 被禁用/卸载后
+   脚本列表被宿主清空，各 pipeline 的脚本子组消失、公共区显示同一个占位提示，重新启用后
+   随 `plugin_list` / `plugin_children_list` 刷新自动恢复。
+
+**启停语义**：
+
+| 节点 | 行为 |
+| --- | --- |
+| pipeline 根 / 公共插件（原生） | 改本地 pending，点「应用」→ `plugin_registry::set_enabled`；勾掉 `dependents` 非空的行先弹确认框（§3.1） |
+| 原生能力提供者（含共享提供者） | 同上；共享提供者在多处显示同一个 pending，任意一处勾选同步 |
+| 脚本子项（托管子项） | **即时生效**，不进「应用」事务：勾选/取消 → 发 `plugin_children.set_enabled {owner:"script.host", id, enabled}` |
+
+脚本即时启停的等待与失败处理（实现同 `settings_ui` 的脚本状态机）：
+
+1. 发事件；等待期**所有脚本控件置灰**、目标行状态显示「处理中…」（同一时间只处理一个
+   脚本操作）；
+2. `script.host` 启停/重载后更新 `plugin_children_list`，宿主发 `lists.changed`；设置页收到
+   后重读脚本列表并重建树，按列表里的 `enabled` / `state` 结算（状态条显示「脚本已启用 /
+   已禁用 / 脚本已启用，但加载失败」等）；
+3. **5 秒超时兜底**：等不到 `lists.changed` 就报「等待脚本启停超时」，控件恢复可点——状态
+   以运行时列表为准，不假装成功；
+4. 发布失败（总线不可用/队列满）、脚本已不存在、运行时未加载等都有单独的状态栏文案；
+5. 「重新加载」按钮发布 `script_host.reload`（空负载 = 全部脚本）并提示「正在重新加载
+   脚本…」，收到 `lists.changed` 后结算（仍失败的脚本继续显示失败原因）。
+
+**多语言**：原生插件名/描述按 `display(插件id,"plugin.name"/"plugin.description")` 解析
+（§6「插件名称/描述的多语言」）；脚本名/描述由 `script.host` 在投影
+`plugin_children_list` 时就按当前语言解析好，设置页直接显示。
 
 ## 7. 刻意不做的事
 

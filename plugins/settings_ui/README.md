@@ -3,8 +3,10 @@
 无主窗口架构下的设置页：窗口、OpenGL 上下文和 ImGui 全部由插件自己创建和管理，
 宿主只调 `init` / `deinit` / `post_to_plugin`，既不知道插件开了几个线程，也拿不到窗口句柄。
 配置项来自宿主列表服务 `shot.host.plugin_lists` 的 `config_list` JSON 快照，插件启停来自
-`shot.host.plugin_registry`；写值与提交是事件（`lists.update` / `lists.commit`），本插件
-**不直接调用任何其它插件**——所有读写都由宿主转调（契约与线程模型见
+`shot.host.plugin_registry`，脚本子项来自 `script.host` 贡献的 `plugin_children_list`；
+写值与提交是事件（`lists.update` / `lists.commit`），脚本启停/重载也是事件
+（`plugin_children.set_enabled` / `script_host.reload`），本插件**不直接调用任何其它插件**
+——所有读写都由宿主转调（契约与线程模型见
 `document/LISTS.md`、`document/SETTINGS.md`、`document/EVENT_BUS.md`）。
 
 窗口层用 **GLFW**（跨平台：Windows / Linux / macOS 同一套代码），渲染用
@@ -31,12 +33,12 @@ plugins/settings_ui/
     ├── settings_geometry.cpp       # 窗口几何持久化 + 屏幕内 clamp
     ├── settings_dialog.cpp         # nativefiledialog-extended 的封装与降级
     ├── settings_panel.cpp          # SettingsPanel 公共接口转发 + render() 顶层框架
-    ├── settings_model.cpp          # config_list JSON 解析 + 模型刷新 + 跨文件共用的值解析/格式化工具
+    ├── settings_model.cpp          # config_list 解析 + 插件清单合并 + 插件页分组树/脚本子组 + plugin_children_list 解析 + 模型刷新
     ├── settings_form.cpp           # 操作条 + 配置节 + 7 种 kind 的控件渲染
     ├── settings_hotkey.cpp         # STRING + options="hotkey" 的"按组合键录入"控件（模态弹窗 + suspend/resume）
     ├── settings_color.cpp          # STRING + options="#..." 的颜色控件（预设色块 + 自定义取色弹窗 + hex 输入）
-    ├── settings_plugin_table.cpp   # 插件管理页签（表格 + 描述）
-    └── settings_apply.cpp          # 应用状态机（lists.update / commit）、取消 / 恢复默认、事件 / 等待超时
+    ├── settings_plugin_table.cpp   # 插件管理页签（pipeline 分组树 + 脚本子组/即时启停 + 被依赖插件的禁用确认弹窗）
+    └── settings_apply.cpp          # 应用状态机（lists.update / commit）、取消 / 恢复默认、事件 / 等待超时、脚本即时启停
 ```
 
 公共头一个类一个（`SettingsWindow` / `SettingsPanel` 各占一个），`*_impl.h` 与
@@ -129,8 +131,11 @@ clamp 的坐标语义与边框处理（实测确认）：GLFW 的窗口位置/�
 分「常规 / 插件」两个页签（`document/SETTINGS.md` §6）：
 
 - 「常规」：按提供者分 `CollapsingHeader` 的滚动内容，宿主 `core` 固定在最前；
-- 「插件」：已安装插件表（启用 / 插件名 + id / 版本 / 状态），名称下方用
-  `TextWrapped` 显示描述，行高由 ImGui 按描述换行后的高度自动撑开。
+- 「插件」：按作用域分组的插件树（pipeline → 能力小节 → 提供者 + 最后的「公共插件」），
+  组头可展开/折叠（默认展开），名称下方用 `TextWrapped` 显示描述，行高由 ImGui 按
+  描述换行后的高度自动撑开；`script.host` 的脚本子项以「脚本插件（script.host）」子组
+  挂在对应小节/组/公共区末尾（勾选即时生效）。分组规则、共享显示、脚本子组与平铺回落
+  见 §4.4 / §4.5。
 
 | `SHOT_CONFIG_KIND_*` | 控件 | 值格式 |
 | --- | --- | --- |
@@ -167,7 +172,8 @@ clamp 的坐标语义与边框处理（实测确认）：GLFW 的窗口位置/�
 原因）。名称按 `display(插件id,"plugin.name")` 解析，没译文时回退 metadata 名；描述按
 `display(插件id,"plugin.description")` 解析，回退宿主生成的 `plugin_list` 里的
 metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时只显示注册表
-快照里的 id/name/version/state，不显示描述。勾选只改本地 pending，应用时才 `set_enabled`；
+快照里的 id/name/version/state，不显示描述。**原生插件**的勾选只改本地 pending，应用时才
+`set_enabled`；**脚本子项**的勾选即时生效（见 §4.5），两种行的视觉与状态列规则一致；
 入口插件（`settings_ui.main` 自己）的复选框置灰——禁用入口插件等于把当前设置页一起卸载，
 `document/SETTINGS.md` §3.1 明确这一行由设置页负责置灰，宿主不加特判。勾掉一个有**已加载
 子插件**的插件（`plugin_list` 条目的 `dependents` 非空）会先弹确认框，见 §4.3。
@@ -235,11 +241,11 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 1. 判定只看 `plugin_list` 条目的 `dependents` 数组（宿主算好的、当前加载中的子插件快照；
    空数组 = 没有子插件，走原来的普通勾选流程）。数据形状不进 ABI，设置页不自己算依赖拓扑。
 2. 勾掉且 `dependents` 非空：该行先保持未勾选（视觉上就是「待应用」），弹出**模态确认框**；
-   正文列出子插件的显示名（与表格同一条解析链：`plugin.name` 译文 → metadata 名 → id，
+   正文列出子插件的显示名（与插件页同一条解析链：`plugin.name` 译文 → metadata 名 → id，
    最多列前 5 个、超出时加"等"，正文同时给出总数）。弹窗期间其它控件（含「应用」）不响应。
 3. 「一并禁用」：保持未勾选并关闭弹窗，不发任何启停请求；用户点「应用」后才走
    `beginApplyPlugins` → 宿主级联（目标先禁用、子插件随后禁用）。`plugins.changed` 到达后
-   表格整表刷新，子插件行变成「已禁用」。
+   插件页整表刷新，子插件行变成「已禁用」。
 4. 「回退」（或 Esc）：把该行恢复勾选、关闭弹窗、**不发请求**，操作条提示
    「已取消，插件保持启用」。
 5. 弹窗打开期间模型仍可能被 `plugins.changed` / `lists.changed` 整表重建：刷新时按插件 id
@@ -252,6 +258,86 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 确认框、不被拒绝、也不影响入口；入口下次运行按 `capture.failed` 报缺能力。所以
 `dependents` 非空**不等于**"这个插件有依赖者、不能单独禁用"，它只表示"禁用它会一并禁用
 这些子插件"。
+
+### 4.4 插件页分组树（pipeline → 能力小节 → 提供者）
+
+「插件」页签按**展示范围**分组（设计稿 `build/design/plugin-tree-ui.md` §2；原生插件树与
+脚本子组均已实现，脚本部分见 §4.5）。结构完全由 `plugin_list` 已有字段计算，**不改宿主、
+不加 ABI**：
+
+| 层级 | 判定 | 渲染 |
+| --- | --- | --- |
+| pipeline 组（一级组） | `plugin_list` 条目 `role == "pipeline_host"`，顺序 = 插件加载顺序 | 组头行：启用勾选 / 展开箭头 + 名称(id) / 版本 / 状态，名称后显示「N 个阶段插件」（N = 该组各小节去重后的提供者数，含已禁用的）；默认展开，折叠状态按插件 id 记在插件内存里，模型刷新不重置 |
+| 能力小节 | pipeline 条目的 `consumes`（去重、保持声明顺序） | 一节一行缩进标题，标题 = 接口 id 的 i18n 显示名（`settings_ui.iface.<接口 id>`；未知接口显示 id，悬停显示接口 id）；没有原生提供者也没有脚本的小节不显示 |
+| 提供者行 | 其它已安装插件 Q 满足 `Q.interfaces` 含该小节接口 | 缩进渲染，复用普通行（勾选 / 名称(id) / 描述 / 版本 / 状态）；已禁用的插件也在（位置稳定） |
+| 公共插件 | 不是组头、也不在任何小节里的其余已安装行 | 固定最后，平铺（用户确认：公共不细分） |
+
+**脚本运行时宿主固定在公共插件**：`role == "script_host"` 的原生运行时宿主（当前是
+`script.host`）本体只在「公共插件」平铺一行，不作为任何 pipeline 能力小节的提供者——即使它
+声明提供某个接口（当前声明 `shot.image_processor`）也不进「处理」小节。该判定只看 role、
+不写死插件 id，以后加 python/wasm 运行时宿主可复用同一语义。本体行第 4 列右侧显示脚本规模
+（「N 个脚本」/「N 个脚本（M 个加载失败）」）或「运行时未加载」；脚本实例的展示与即时启停
+见 §4.5。
+
+**共享（方案 B）**：同一个提供者被多条 pipeline 命中时，在每条 pipeline 的对应小节下都
+显示，并用灰字「共享」标记（悬停说明勾选状态在所有位置同步）。树里存的是同一个
+`PluginRow` 对象而不是副本：任意一处勾选只改这一个 `enabledPending`，其它显示位置下一帧
+自然同步，点「应用」也只走一次 `set_enabled`。**同一插件在同一条 pipeline 组内只出现一次**
+（接口命中多个小节时归第一个小节），避免组内重复。
+
+**展示位置不是归属/权限**：树只决定显示在哪，不改变启停语义——共享提供者被禁用不会连带
+禁用任何 pipeline（软依赖）；禁用 pipeline 的确认框仍只按宿主 `plugin_list.dependents`
+（独占的阶段子插件）级联，共享提供者不会被一起禁用，所以确认框没有额外提示（保持 §4.3
+现状）。禁用单个提供者同样不级联 pipeline，入口下次执行按 `capture.failed` 报缺能力。
+
+**兼容/回落**：`plugin_list` 读不到、老宿主没有 `role` / `consumes` / `interfaces` 字段、
+或当前没有任何 `pipeline_host` 插件时，树不可用，插件页回落成原来的平铺表（无小节、
+无「公共插件」标题），行为与改造前一致。这三个字段的 schema 见 `document/LISTS.md` §5.6。
+
+**新增接口要配的展示名**：pipeline 新增 `consumes` 条目后，如果希望小节标题本地化，在
+`kLangTables[]` 的两张表里加 `settings_ui.iface.<接口 id>`（如
+`settings_ui.iface.shot.screen_capture` = 采集 / Capture）；不配时直接显示接口 id。
+
+### 4.5 脚本子组与即时启停（`script.host`）
+
+脚本不是已安装插件：`script.host` 是原生运行时宿主，它把 `scripts/` 目录下的 Lua 脚本加载成
+**托管子项**，并贡献只读列表 `plugin_children_list`（owner `script.host`，条目
+`{id,name,description?,version,state,reason?,provides?,scope?,order?,enabled}`；见
+`plugins/script_host/README.md`）。设置页只读这份列表，**不改宿主、不加 ABI**：
+
+| 层级 / 行为 | 判定 | 渲染 |
+| --- | --- | --- |
+| 能力小节里的脚本子组 | 脚本 `provides` 含该小节接口（如 `shot.image_processor`） | 该小节末尾再缩进一层：「脚本插件（script.host）」标题 + 脚本行；同一脚本被多条 pipeline 消费时每条都列（方案 B），灰字「共享」 |
+| pipeline 组末尾的脚本子组 | 纯动作脚本（`provides` 为空）且 `scope == <pipeline id>` | 组内全部能力小节之后：「脚本插件（script.host）」标题 + 脚本行 |
+| 公共插件区末尾的脚本子组 | 其余脚本（无 `scope` / `scope` 指向不存在的 pipeline / `provides` 没有匹配到任何 pipeline） | 「公共插件」平铺行之后：「脚本插件（script.host）」标题 + 脚本行 |
+| 脚本行 | —— | 缩进 + 启用勾选 / 名称(id) + 描述 / 版本 / 状态（已运行、已禁用、加载中、加载失败 + `reason` tooltip；失败行带「重新加载」按钮） |
+| 运行时未加载 | `plugin_list` 里 `role == "script_host"` 的本体行不存在或未加载（被禁用/卸载） | 公共区脚本子组显示「运行时未加载」占位行，本体行右侧显示同一提示；此时脚本列表已被宿主清空，无法再按 pipeline 分组 |
+
+**同一 pipeline 组内不重复**：脚本提供多个接口且都被同一条 pipeline 消费时只放第一个命中的
+小节（与原生提供者的组内去重规则一致），跨 pipeline 才重复显示并标「共享」。
+
+**即时生效（不走「应用」事务）**：脚本是运行时内部的子项，宿主的
+`shot.host.plugin_registry` 里没有它们，所以勾选**立刻**生效：
+
+1. 勾选/取消 → 发 `plugin_children.set_enabled`
+   `{"owner":"script.host","id":"<脚本 id>","enabled":true|false}`（事件总线，广播）；
+2. `script_host` 在自己的脚本线程里启停该脚本（停 = 退订事件 / 取消 timer / 撤回列表贡献 /
+   调 `on_unload`；起 = 重新加载 Lua），然后更新 `plugin_children_list`；
+3. 宿主处理完 `lists.add` 后发 `lists.changed {list:"plugin_children_list"}`；设置页收到后
+   只重读脚本列表并重建树，按列表里的 `enabled` 结算等待状态（「脚本已启用 / 已禁用」）；
+4. 等待期间**所有脚本控件置灰**、目标行状态显示「处理中…」（同一时间只处理一个脚本操作），
+   拿到 `lists.changed` 后恢复；5 秒等不到（运行时没加载 / 事件丢失 / 列表没有变化）按超时
+   兜底，状态条报「等待脚本启停超时」，控件恢复可点。
+
+**加载失败与重新加载**：`state == "failed"` 的行显示「加载失败」，`reason`（Lua 编译错误 /
+metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高）；行内「重新加载」按钮发
+`script_host.reload`（空负载 = 重新加载全部脚本）并提示「正在重新加载脚本…」，收到
+`lists.changed` 后结算（仍失败的脚本继续显示失败原因）。改脚本文件后点一次即可生效
+（文件自动监听是 `script_host` 的后续工作，见其 README「已知限制」）。
+
+**多语言**：脚本名/描述由运行时就地按当前语言解析后写进 `plugin_children_list`（脚本的
+`metadata.i18n`），设置页直接显示；语言切换后运行时会在下次 `lists.changed(i18n_list)` 时
+重投影列表。
 
 ## 5. 为什么这么设计
 
@@ -275,6 +361,10 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 | 颜色控件用 `STRING + options` 以 `#` 开头，不新增 kind / ABI | 与热键同一套约定：预设值只是设置页的展示提示，存储值仍是 `#RRGGBB` 字符串；老宿主 / 老设置页按普通文本框渲染同一份值，配置无需迁移 |
 | 录入用模态弹窗而不是行内按键捕获 | ImGui 模态窗天然独占鼠标与键盘导航，满足"录入期间其它控件不响应"；行内状态要自己挡导航焦点，容易误触别的控件 |
 | 结束录入一定发 `hotkey.resume`（含关窗 / 宿主退出） | 漏发会让 hotkey 插件的全局热键永久停在暂停状态；`resume` 是幂等的，多发明发都安全 |
+| 插件页树从 `plugin_list` 的 `role` / `consumes` / `interfaces` 现算 | 展示位置是派生数据、不是归属关系：同一提供者可被多条 pipeline 重复显示，但状态始终是同一个 `PluginRow`；只读投影，不进 ABI、宿主零改动 |
+| 脚本子组从 `plugin_children_list` 的 `provides` / `scope` 现算 | 与原生插件同一套"展示位置是派生数据"原则：脚本不是注册表插件，运行时列表是唯一事实来源；`provides` 命中能力小节、`scope` 决定纯动作脚本归属，设置页不维护第二份归属表 |
+| 脚本启停走 `plugin_children.set_enabled` / `script_host.reload`，不进「应用」事务 | 脚本是运行时内部子项，宿主的 `plugin_registry` 不认识它们；塞进 `ApplyPhase` 会让"应用"状态机去等一个不属于它的异步结果，即时生效也是设计稿 §3 的明确要求 |
+| 脚本子组是否可展示由「本体行状态 + `plugin_children_list`」共同决定 | 列表服务只给数据、不给"运行时是否可用"；本体行被禁用/卸载时列表会被清空，靠 `role == "script_host"` 的行状态区分"没有脚本"与"运行时没加载"，才能给出准确降级提示 |
 | 禁用入口插件先弹确认，设置页不自己算子插件集合 | `plugin_list` 的 `dependents` 已是宿主算好的"当前加载中、作为该插件子插件（提供它 `consumes` 的能力）"快照；设置页只决定交互（一并禁用 / 回退），级联顺序与安全兜底归宿主，数据形状不进 ABI |
 
 ## 6. 降级行为
@@ -285,8 +375,15 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 | --- | --- |
 | 宿主没有 `shot.host.plugin_lists`（老宿主） | 配置区显示「宿主不支持列表服务（shot.host.plugin_lists）」降级，插件管理照常渲染 |
 | `config_list` 读不到 / 不是合法 JSON | 配置区显示具体降级原因（并记一条 WARN），插件管理照常渲染，不崩 |
-| `plugin_list` 读不到 / 不是合法 JSON | 插件表退回注册表快照（id/name/version/state），不显示描述；记一条 WARN，启停不受影响 |
+| `plugin_list` 读不到 / 不是合法 JSON | 插件页退回注册表快照（id/name/version/state）并回落成平铺表（没有分组树），不显示描述；记一条 WARN，启停不受影响 |
+| `plugin_list` 条目缺 `role` / `consumes` / `interfaces`（老宿主 / 旧条目） | 分组树不可用：没有 `pipeline_host` 行时插件页回落平铺表；描述与启停不受影响 |
 | `plugin_list` 条目缺 `dependents`（老宿主） | 子插件按空数组处理：禁用时不弹确认，走该宿主原有的行为；描述与启停不受影响 |
+| `plugin_children_list` 读不到 / 不是合法 JSON | 脚本子组不显示真实脚本（有 `script.host` 本体行时公共区只显示「运行时未加载」占位行），记一条 WARN；原生插件与配置管理不受影响 |
+| `script.host` 被禁用 / 卸载 | 脚本列表被宿主清空：各 pipeline 的脚本子组消失，公共区脚本子组显示「运行时未加载」占位行，本体行右侧显示同一提示；重新启用后随 `plugin_list` / `plugin_children_list` 刷新自动恢复 |
+| 脚本启停 / 重新加载 5 秒等不到 `lists.changed(plugin_children_list)` | 超时兜底：状态条报超时，脚本控件恢复可点（状态以运行时列表为准，不会假装成功） |
+| 等待期间脚本被删除 / 改名 | 收到列表刷新后找不到目标脚本：状态条提示「脚本已不存在」，等待结束（不会一直置灰） |
+| 等待期间脚本运行时被禁用 / 卸载 | 收到 `plugins.changed` 后立即收尾并提示「脚本运行时未加载，启停/重新加载没有执行」，不等 5 秒超时 |
+| 宿主没有事件总线（老宿主） | 脚本启停 / 重新加载发不出去：状态条报「请求没有发出去」，脚本控件不进入等待（原生插件启停同样不可用） |
 | 宿主没有 `shot.host.plugin_registry` | 显示"宿主未提供插件注册表服务"提示，配置表单照常渲染 |
 | 宿主没有事件总线 | 记一条 WARN，窗口不会自动弹出（只能靠宿主 `post_to_plugin` 投递 `settings.open`）；配置写不出去，插件启停仍可用 |
 | 配置提供者被热卸载 | 收到 `plugins.changed` 后整表重读；消失的节显示成灰色"插件已卸载"一节，下一次刷新消失 |
@@ -321,11 +418,20 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
   **ENUM 的候选值本身就是 i18n key**（插件负责命名空间，如 `format.png` /
   `source.monitor`）：设置页只解析显示，存储与写值都是原始 key，不做拼接/剥离；
   插件读配置时需兼容旧版本存下的技术值（如 `png` / `monitor`）。
-- 插件表的名字/描述也按同一规则解析：名字用 `plugin.name`，描述用
+- 插件页的名字/描述也按同一规则解析：名字用 `plugin.name`，描述用
   `plugin.description`（owner 都是插件 id）；解析不到时分别回退 `plugin_list` 里的
   metadata name / description（`document/LISTS.md` §5.6）。
-- 刷新：`lists.changed` 接受 `config_list` / `i18n_list` / `plugin_list`——语言快照变化时
-  重读配置区与插件表，`config_list` / `plugin_list` 变化时重读对应模型。
+- 插件页分组树的标记同样走 `tr`：能力小节标题 `settings_ui.iface.<接口 id>`（未知接口
+  回退成接口 id）、「共享」/「N 个阶段插件」/「公共插件」/接口 id 悬停提示；新增 key 必须
+  同时补 zh-CN / en-US 两张表，且 printf 说明符与中文 fallback 一致（`trFormat` 会校验）。
+- 脚本子组的文案同样是 `settings_ui.script_*` key：子组标题/悬停说明、「处理中…」、四种
+  状态（已运行/已禁用/加载中/加载失败）、「原因：%s」、「重新加载」及其提示、
+  「N 个脚本（M 个加载失败）」/「运行时未加载」、成功/超时/发不出去等状态条文案；新增时
+  两张表一起补，`%d` / `%s` 数量必须与中文 fallback 一致。
+- 刷新：`lists.changed` 接受 `config_list` / `i18n_list` / `plugin_list` /
+  `plugin_children_list`——语言快照变化时重读配置区与插件表，`config_list` / `plugin_list`
+  变化时重读对应模型；`plugin_children_list` 变化时只重读脚本列表并重建展示树，然后结算
+  进行中的脚本启停/重载。
 - 降级：`i18n` 为空（老宿主 / 未启动）时 `tr` 返回中文原文、`resolve` 原样返回 key，
   界面行为与改造前一致。**日志不翻译**（e2e 按中文日志断言）。
 
@@ -337,6 +443,11 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 | 每帧写回插件（无「应用」按钮） | 拖滑块会打断插件，且无法批量提交与撤销 |
 | 回滚已经写入的配置项 | `lists.update` 是逐项语义：失败的项标红并保留脏标记，成功项不回滚——界面上能逐项看到结果，比整批回滚更可解释 |
 | 在设置页安装/删除插件 | 只管理**已安装**插件的启停，安装属于安装器层 |
+| 按 pipeline 单独启用/禁用同一个共享提供者 | 启停状态是**插件 id 粒度**的（宿主注册表只有这一份）；树里重复显示的是同一个 `PluginRow`，按 pipeline 拆状态需要新语义/ABI，也与"软依赖"设计冲突 |
+| 在设置页编辑 / 安装脚本 | 脚本是磁盘上的 Lua 文件：编辑用编辑器、加载归 `script_host`（手动「重新加载」）；设置页只做展示与启停，安装脚本属于用户目录操作 |
+| 按 pipeline 单独启停同一个脚本 | 脚本启停是**脚本 id 粒度**的（运行时里一个脚本一份状态）；树里重复显示的是同一行，勾选在所有显示位置同步——与共享原生提供者同一套语义 |
+| 自动监听脚本文件变化 | 文件监听是 `script_host` 的后续工作；本页只提供「重新加载」按钮（`script_host.reload`），不做定时轮询 |
+| 把分组树当归属/依赖去做级联启停 | 树只算展示位置（`consumes × interfaces`）；级联仍只按宿主 `dependents`（独占阶段子插件），共享提供者不级联 |
 | 自己写各平台窗口层 | GLFW 已经把这层做稳了；再写一份只会多三份平台代码 |
 | 生成 `imgui.ini` / `imgui_log.txt` | 窗口几何进宿主配置；日志走宿主日志服务 |
 | 链接 spdlog | 插件只能通过 `host->log`（`shot::Logger`）写日志（`STYLE.md` §6.4） |
@@ -351,6 +462,11 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 - [ ] `lists.update` / `lists.commit` 都带本插件自增 `tag`，且只接受同 tag 的 `lists.updated`？
 - [ ] 未应用的本地修改在 `lists.changed` 刷新后仍然保留（按 owner+id 合并回脏值）？
 - [ ] 勾掉 `dependents` 非空的插件先弹确认、回退不发请求，弹窗期间刷新不会把该行重新勾上？
+- [ ] 树里的共享提供者仍指向同一个 `PluginRow`（pending 从任意一处勾选都同步），且同一 pipeline 组内没有重复行？
+- [ ] 脚本子组只从 `plugin_children_list` 读数据、只发 `plugin_children.set_enabled` / `script_host.reload`，没有把脚本混进宿主的 `plugin_registry` / 「应用」事务？
+- [ ] 脚本勾选等待 `lists.changed(plugin_children_list)` 期间控件置灰、目标行显示「处理中…」，且 5 秒超时兜底（运行时没加载时不会永久卡住）？
+- [ ] 脚本运行时被禁用/卸载时，公共区脚本子组与本体行都显示「运行时未加载」，重新启用后能随列表刷新恢复？
+- [ ] 新增 `consumes` 接口时补了 `settings_ui.iface.<接口 id>` 的两张语言表（或确认可以直接显示 id）？
 - [ ] 事件总线回调里只做入队与唤醒，没有直接碰 GLFW / ImGui？
 - [ ] `deinit` / `host.shutdown` 返回前退订了事件总线、停了 UI 线程、销毁了窗口？
 - [ ] 异常没有越过 `extern "C"` 边界（`create` / `init` / `post` 都有 catch 兜底）？

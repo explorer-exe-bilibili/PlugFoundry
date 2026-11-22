@@ -5,11 +5,13 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "PluginInstances/base.h"
+#include "hostRescanFingerprint.h"
 #include "plugin_meta.h"
 
 struct ShotModule;
@@ -90,6 +92,52 @@ struct InstalledPlugin {
 };
 
 /**
+ * @brief 一次目录重扫里一条需要通知消费方的插件状态变化。
+ *
+ * 宿主把它转成 `plugins.changed`（负载格式与 HostPluginRegistry 完全一致），所以
+ * state 用 SHOT_PLUGIN_STATE_*、reason 用消息 id + 参数（发布时按界面语言渲染）。
+ * 被删除的插件记录已经不存在，state 记 DISABLED = "不再加载"，reason 为空。
+ */
+struct PluginRescanChange {
+    /** @brief 变化种类；只影响日志口径，消费方按 state 处理。 */
+    enum class Kind {
+        Added,    /**< 新增包里的插件，已加载 */
+        Removed,  /**< 包被删除，记录已清理 */
+        Reloaded, /**< 包被替换后重新加载成功 */
+        Failed,   /**< 新增/替换后没能加载起来（记录保留 FAILED） */
+        Disabled  /**< 新增但命中 plugins.disabled：只登记、不加载 */
+    };
+
+    Kind kind = Kind::Added;  /**< 变化种类 */
+    std::string id;           /**< 插件 id */
+    uint32_t state = 0;       /**< 重扫后的 SHOT_PLUGIN_STATE_* */
+    Reason reason;            /**< 失败/禁用原因；正常时为空 */
+};
+
+/**
+ * @brief 一次插件目录重扫的执行结果：给宿主做日志、事件通知与列表重建用。
+ *
+ * 计数按"插件"统计（一个 DLL 可以声明多个插件）；被安全跳过的包按 DLL 统计。
+ * 管理器只负责生命周期（STYLE §6.6），plugins.changed、列表目录的重建由
+ * HostRescanController 拿着这份报告完成。
+ */
+struct PluginRescanReport {
+    std::vector<PluginRescanChange> changes;   /**< 逐插件状态变化 */
+    std::vector<std::string> unloadedIds;      /**< 本轮被卸载（销毁过实例）的插件 id */
+    std::vector<std::string> skippedPackages;  /**< 因仍有已加载消费者而跳过的 DLL 路径 */
+    std::size_t addedCount = 0;     /**< 新增并加载成功的插件数 */
+    std::size_t removedCount = 0;   /**< 随包删除而移除的插件数 */
+    std::size_t reloadedCount = 0;  /**< 替换后重新加载成功的插件数 */
+    std::size_t failedCount = 0;    /**< 新增/替换后加载失败的插件数 */
+    std::size_t disabledCount = 0;  /**< 新增但被配置禁用（只登记）的插件数 */
+
+    /** @brief 是否有需要宿主后续处理的变化（移除/新增/重载/失败/禁用）。 */
+    bool hasChanges() const noexcept { return !changes.empty(); }
+    /** @brief 本轮是否有插件从"未加载"变成"已加载"（需要回灌已存配置）。 */
+    bool loadedAny() const noexcept { return addedCount + reloadedCount > 0; }
+};
+
+/**
  * @brief 插件生命周期管理器：扫描目录、按依赖顺序加载、运行期启停、按类型索引。
  *
  * 一个 DLL 是一个插件包；管理器按 DLL 路径缓存模块句柄与 metadata，热加载单个包时
@@ -150,6 +198,9 @@ class PluginManager {
     std::vector<Record> m_records;                         /**< 全部已安装插件记录 */
     std::unordered_map<std::string, std::size_t> m_recordIds; /**< 插件 id -> 记录下标 */
     std::vector<std::string> m_disabled;                   /**< 被禁用的插件 id 列表 */
+    std::string m_pluginDir;                               /**< loadPlugins 记住的插件目录 */
+    /** 已处理的插件文件指纹（路径 -> 大小 + mtime）；rescanPlugins 的对比基线。 */
+    std::map<std::string, Host::PluginFileFingerprint> m_dllFingerprints;
 
     /**
      * @brief 从宿主配置读禁用列表（`plugins.disabled`，JSON 字符串数组）。
@@ -363,6 +414,50 @@ class PluginManager {
                                uint32_t index, const std::string& id, const std::string& name,
                                const std::string& version, bool hasMetadata);
 
+    /**
+     * @brief 找出一个包内插件的"已加载消费者"，用于删/替换前的安全判定。
+     *
+     * 判定与 getLoadedDependents 同方向（v2 语义：消费者声明 consumes 的接口由
+     * 提供者 metadata.interfaces 声明），但不过互斥过滤——卸载前的安全性是"只要有
+     * 一个活着的消费者就不能先卸提供者"，不是"这个提供者是否专用"。
+     * 同一个包内的插件互相消费不算（包内按逆加载顺序销毁，消费者先死）。
+     *
+     * @param[in] dllPath 包路径。
+     * @return 消费者记录快照；没有消费者时为空。
+     */
+    std::vector<InstalledPlugin> findPackageConsumers(const std::string& dllPath) const;
+
+    /**
+     * @brief 卸载一个包的全部插件并删除记录（保留配置与禁用列表）。
+     *
+     * 顺序与 unloadAll 一致：UI 插件先收 host.shutdown + deinit → 逆加载顺序销毁
+     * 实例 → shutdown 模块 → 释放 DLL；最后删除这个包的记录与 id 索引。插件回调
+     * 全部在数据锁之外执行。被删除插件的配置项与 plugins.disabled 条目**不动**，
+     * 用户重新装回同一个插件时不丢设置（这也是"不主动删用户配置"的约定）。
+     *
+     * @param[in]  dllPath    包路径；不存在时是空操作。
+     * @param[out] removedIds 被删除记录的插件 id（删除前收集，按记录顺序）。
+     * @param[out] reason     失败原因；成功时清空。
+     * @return true = 包已卸载（或本来就不存在）；false = 没有可卸载的东西。
+     */
+    bool unloadPackage(const std::string& dllPath, std::vector<std::string>& removedIds,
+                       Reason& reason);
+
+    /**
+     * @brief 把一批新出现的插件包登记成记录并加载，结果写进 report。
+     *
+     * 与启动加载的区别：已有插件保持不动，只为这批文件建记录、做局部拓扑排序。
+     * 一个包失败只影响它自己（失败记录照常保留，注册表/设置页能看到原因）。
+     * plugins.disabled 照旧生效：命中的插件只登记、不加载。
+     *
+     * @param[in]  dllPaths      这批要加载的 DLL 路径，调用方已按路径排序。
+     * @param[in]  replacedPaths 其中属于"替换后重载"的路径（影响计数口径与日志）。
+     * @param[out] report        结果：changes / 计数。
+     * @note 只允许宿主 main 线程调用；插件回调在数据锁之外执行。
+     */
+    void loadPackages(const std::vector<std::string>& dllPaths,
+                      const std::set<std::string>& replacedPaths, PluginRescanReport& report);
+
 public:
     /** @brief 构造空管理器；不加载任何插件。 */
     PluginManager() = default;
@@ -386,6 +481,27 @@ public:
      * @return true = 扫描完成（个别插件失败只跳过并记录）；false = 目录不可用。
      */
     bool loadPlugins(const std::string& dir);
+
+    /**
+     * @brief 重新扫描插件目录并应用变化：新增加载、删除/替换卸载（只允许 main 线程）。
+     *
+     * 与启动扫描的差别是"增量 + 安全优先"：
+     *  - 新增 DLL 走启动同一套加载路径（metadata/占位、依赖排序、禁用列表），
+     *    新插件默认启用；
+     *  - 删除 DLL：卸载其插件实例；替换（指纹变了）按"删除 + 新增"处理。
+     *    **只要有已加载消费者 consumed 的接口属于这个包，本次就整体跳过并 WARN**
+     *    （消费者仍加载时先卸提供者会踩悬空函数表，v2 语义要求消费者先死）；
+     *  - 失败隔离：单个包/插件失败只记 reason，不影响其它包；
+     *  - 不主动删用户配置：被删插件的 `<id>/<key>` 与 plugins.disabled 条目保持原样。
+     *
+     * 调用方（HostRescanController）负责之后发 plugins.changed、重建
+     * config_list/plugin_list；管理器只做生命周期（STYLE §6.6）。
+     *
+     * @param[out] report 结果：逐插件变化、计数、被跳过的包。
+     * @return true = 本次确实处理了变化（含只有跳过的情况）；false = 目录没变或不可读。
+     * @note 只允许在宿主 main 线程、持生命周期锁时调用；要求此前已成功 loadPlugins。
+     */
+    bool rescanPlugins(PluginRescanReport& report);
 
     /**
      * @brief 卸载全部已加载插件：按逆加载顺序销毁实例、shutdown 模块、释放 DLL。

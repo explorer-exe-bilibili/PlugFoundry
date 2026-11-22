@@ -1,5 +1,7 @@
 // settings_model —— 设置页的数据模型：从宿主列表服务的 config_list JSON 与插件注册表
-// 重建本地编辑缓冲；同时提供跨 .cpp 共用的纯值工具（解析/格式化/颜色 hex/默认值）。
+// 重建本地编辑缓冲，并用 plugin_list 的 metadata 投影构建「插件」页签的分组树；
+// 同时读 script.host 的 plugin_children_list 构建「脚本插件」子组，并提供跨 .cpp 共用的
+// 纯值工具（解析/格式化/颜色 hex/默认值）。
 //
 // 这里不碰 ImGui、不碰窗口/平台 API：模型只有字符串与脏标记，渲染在 settings_form.cpp，
 // 提交在 settings_apply.cpp。
@@ -8,6 +10,11 @@
 //   {"owner","owner_name","id","label","kind","value","default",
 //    "options","min","max","step","tooltip"}
 // 宿主按 owner 分组、按它自己的顺序返回；本文件再把它们收成 ProviderSection 模型。
+//
+// plugin_children_list 的条目 schema（plugins/script_host/README.md，owner = script.host）：
+//   {"id","name","version","state","enabled","order","description?","reason?",
+//    "provides?","scope?"}
+// 它是脚本运行时贡献的只读列表：脚本不是已安装插件，独立存成 ScriptRow（见 Impl::scripts）。
 
 #include <algorithm>
 #include <cmath>
@@ -103,6 +110,36 @@ std::uint32_t jsonKind(const nlohmann::json& object) {
 }
 
 /**
+ * @brief 宽容地读一个布尔字段（plugin_children_list 的 enabled）。
+ *
+ * 协议规定是 JSON 布尔，但跨版本边界时数字/字符串也认（与 settings_apply.cpp 的
+ * jsonBool 同一套宽容规则）：读错一个开关最多显示成另一种勾选状态，不该让整条脚本
+ * 从子组里消失。缺失 / null / 类型不认识时返回 fallback。
+ *
+ * @param[in] object   一个 plugin_children_list 条目。
+ * @param[in] field    字段名。
+ * @param[in] fallback 字段缺失或不可解析时的回退值。
+ * @return 解析出的布尔值。
+ */
+bool jsonBoolField(const nlohmann::json& object, const char* field, bool fallback) {
+    const auto it = object.find(field);
+    if (it == object.end() || it->is_null()) {
+        return fallback;
+    }
+    if (it->is_boolean()) {
+        return it->get<bool>();
+    }
+    if (it->is_number_integer()) {
+        return it->get<long long>() != 0;
+    }
+    if (it->is_string()) {
+        const std::string text = it->get<std::string>();
+        return text == "1" || text == "true" || text == "TRUE";
+    }
+    return fallback;
+}
+
+/**
  * @brief 读一个字符串数组字段（plugin_list 的 dependents 等）。
  *
  * 老宿主没有这个字段、或者字段类型不对时安静返回空数组：依赖确认是增强体验，
@@ -135,14 +172,16 @@ std::vector<std::string> jsonStringArray(const nlohmann::json& object, const cha
  *
  * 为什么只合并这些字段：状态/启停的权威仍是 shot.host.plugin_registry（含拒绝原因
  * 文本），plugin_list 只补 metadata 里才有、注册表结构体没有的字段——description
- * （表格里显示）与 dependents（禁用被依赖插件前的确认弹窗要列依赖者）。列表缺失、
+ * （表格里显示）、dependents（禁用被依赖插件前的确认弹窗要列依赖者）以及
+ * role / interfaces / consumes（插件页分组树用它算展示位置，设计稿 §2）。列表缺失、
  * 老宿主没有这个 list id、JSON 坏掉时都安静降级：表格继续用注册表快照渲染
- * （id/name/version/state），只是少一行描述、禁用时不弹确认（老宿主本来也没有
- * 级联语义），不影响启停。
+ * （id/name/version/state），只是少一行描述、没有分组树、禁用时不弹确认（老宿主
+ * 本来也没有级联语义），不影响启停。
  *
  * @param[in]     host 宿主服务表（只用于坏 JSON 的 WARN 日志，可为 nullptr）。
  * @param[in]     text plugin_list 的 JSON 数组文本。
- * @param[in,out] rows 已经由注册表建好的行；命中 id 时写入 description / dependents。
+ * @param[in,out] rows 已经由注册表建好的行；命中 id 时写入 description / dependents /
+ *                     role / interfaces / consumes。
  */
 void mergePluginListFields(const ShotHostServices* host, std::string_view text,
                            std::vector<PluginRow>& rows) {
@@ -153,7 +192,7 @@ void mergePluginListFields(const ShotHostServices* host, std::string_view text,
         nlohmann::json::parse(text.begin(), text.end(), nullptr, /*allow_exceptions=*/false);
     if (document.is_discarded() || !document.is_array()) {
         shot::Logger(host).warn(
-            "settings_ui：plugin_list 不是合法 JSON 数组，插件描述与依赖信息暂不可用"
+            "settings_ui：plugin_list 不是合法 JSON 数组，插件描述、依赖与分组信息暂不可用"
             "（表格按注册表快照降级）");
         return;
     }
@@ -167,15 +206,42 @@ void mergePluginListFields(const ShotHostServices* host, std::string_view text,
         }
         const std::string description = jsonText(entry, "description");
         std::vector<std::string> dependents = jsonStringArray(entry, "dependents");
+        std::string role = jsonText(entry, "role");
+        std::vector<std::string> interfaces = jsonStringArray(entry, "interfaces");
+        std::vector<std::string> consumes = jsonStringArray(entry, "consumes");
         for (PluginRow& row : rows) {
             if (row.status.id == id) {
                 row.description = description;
                 row.dependents = std::move(dependents);
+                row.role = std::move(role);
+                row.interfaces = std::move(interfaces);
+                row.consumes = std::move(consumes);
                 break;
             }
         }
     }
 }
+
+/**
+ * @brief 字符串列表里是否已有某个值。
+ *
+ * 插件/接口数量很小（十几个），线性查找比引入额外容器更直观；只服务本 TU 的树构建，
+ * 所以放匿名命名空间。
+ */
+bool hasString(const std::vector<std::string>& values, const std::string& value) {
+    return std::find(values.begin(), values.end(), value) != values.end();
+}
+
+/** @brief 插件行是否声明实现了某个接口（按 plugin_list 的 interfaces 投影判定）。 */
+bool providesInterface(const PluginRow& row, const std::string& interfaceId) {
+    return hasString(row.interfaces, interfaceId);
+}
+
+// 分组树只认两个 metadata role 字面量（document/LISTS.md §5.6 / PIPELINE.md）：
+//   · pipeline_host = 一级组（组头 + 能力小节）；
+//   · script_host   = 脚本运行时宿主本体，固定在「公共插件」一行，不作为能力小节的提供者。
+// 字面量在 settings_panel_impl.h（渲染层也要按 role 判断本体行），这里只留一句说明，
+// 避免两处各写一份字符串。
 
 }  // namespace
 
@@ -566,8 +632,77 @@ void SettingsPanel::Impl::refreshConfig() {
     }
 }
 
+bool SettingsPanel::Impl::parseScriptListJson(std::string_view text,
+                                              std::vector<ScriptRow>& out) {
+    out.clear();
+    if (text.empty()) {
+        return false;
+    }
+    const nlohmann::json document =
+        nlohmann::json::parse(text.begin(), text.end(), nullptr, /*allow_exceptions=*/false);
+    if (document.is_discarded() || !document.is_array()) {
+        return false;
+    }
+    for (const nlohmann::json& entry : document) {
+        if (!entry.is_object()) {
+            continue;
+        }
+        const std::string id = jsonText(entry, "id");
+        // id 是脚本的身份（启停事件、子组去重、配置键都用它）：缺了就没法交互，跳过这一条，
+        // 别让一条脏数据把整个脚本子组判成"读不到列表"。
+        if (id.empty()) {
+            continue;
+        }
+        ScriptRow script;
+        script.id = id;
+        script.name = jsonText(entry, "name");
+        if (script.name.empty()) {
+            script.name = id;
+        }
+        script.description = jsonText(entry, "description");
+        script.version = jsonText(entry, "version");
+        script.state = jsonText(entry, "state");
+        script.reason = jsonText(entry, "reason");
+        script.provides = jsonStringArray(entry, "provides");
+        script.scope = jsonText(entry, "scope");
+        script.order = static_cast<int>(jsonNumber(entry, "order", 1000.0));
+        // enabled 缺失时按状态推断（loading 视为用户仍希望启用）：老运行时没有这个字段时，
+        // 勾选框至少与状态一致，不会把"已运行"显示成未勾选。
+        script.enabled =
+            jsonBoolField(entry, "enabled", script.state == kScriptStateEnabled ||
+                                               script.state == kScriptStateLoading);
+        out.push_back(std::move(script));
+    }
+    return true;
+}
+
+void SettingsPanel::Impl::refreshScripts() {
+    scripts.clear();
+    if (host == nullptr) {
+        return;  // 服务表都没有：脚本子组整体不可用（渲染时按"没有脚本运行时"降级）
+    }
+    shot::PluginLists lists(host);
+    if (!lists.available()) {
+        return;  // 老宿主没有列表服务：安静降级（树本身也回落平铺表）
+    }
+    const std::string text = lists.json(kScriptChildrenListId);
+    if (text.empty()) {
+        // 运行时未加载 / 还没有任何脚本（列表要等第一次 lists.add 才注册）/ 老运行时
+        // 不贡献这个列表：都按"没有脚本数据"处理，由插件行状态决定是否显示占位行。
+        return;
+    }
+    if (!parseScriptListJson(text, scripts)) {
+        shot::Logger(host).warn(
+            "settings_ui：plugin_children_list 不是合法 JSON 数组，脚本子组暂不可用"
+            "（插件与配置管理不受影响）");
+        scripts.clear();
+    }
+}
+
 void SettingsPanel::Impl::refreshPlugins() {
     plugins.clear();
+    scripts.clear();  // 脚本数据来自运行时贡献的列表，随插件清单一起重建（本体可能刚卸载）
+    pluginTree = PluginTree{};  // 树里的指针指向 plugins/scripts，整表重建前先清掉，避免悬空
     registryUnavailable = false;
     if (host == nullptr) {
         registryUnavailable = true;
@@ -593,11 +728,9 @@ void SettingsPanel::Impl::refreshPlugins() {
         plugins.push_back(std::move(row));
     }
 
-    // 描述与依赖者来自宿主生成的 plugin_list（document/LISTS.md §5.6）：注册表结构体
-    // 没有这些字段，而"数据形状不进 ABI"不允许为它们加字段。读不到列表（老宿主 /
-    // 初次启动）时行里的 description / dependents 保持空，表格只少一行描述、禁用
-    // 时不弹确认（老宿主没有级联语义），启停与状态显示不受影响。名字/描述的译文在
-    // 渲染时按插件 id 解析，模型里存的是 metadata 原文——语言切换不需要重读列表。
+    // 分组树的分组信息（role / consumes / interfaces）也来自同一个 plugin_list：
+    // 读不到列表时这些字段为空 → 没有 pipeline_host 行 → 树不可用，渲染回落成
+    // 原来的平铺表（老宿主行为不变）。
     shot::PluginLists lists(host);
     if (lists.available()) {
         mergePluginListFields(host, lists.json("plugin_list"), plugins);
@@ -613,6 +746,189 @@ void SettingsPanel::Impl::refreshPlugins() {
             dependentsDisableConfirm = DependentsDisableConfirm{};
         }
     }
+
+    // 脚本子项（plugin_children_list）是运行时贡献的另一份只读列表：插件清单变了
+    // （例如 script.host 刚加载/卸载）也一并重读，保证脚本子组与运行时状态一致。
+    refreshScripts();
+
+    // 行都建好（含 plugin_list 合并 + 脚本列表）之后才能建树：树里存的是行/脚本指针。
+    rebuildPluginTree();
+}
+
+void SettingsPanel::Impl::rebuildPluginTree() {
+    pluginTree = PluginTree{};
+
+    // 0) 脚本运行时本体：role == "script_host" 的插件行（v1 只有一个）。脚本子组能不能
+    //    展开成真实脚本由它决定：本体被禁用/卸载时脚本列表不可信，渲染层显示「运行时未加载」。
+    for (PluginRow& row : plugins) {
+        if (row.role == kScriptHostRole) {
+            pluginTree.scriptHost = &row;
+            pluginTree.scriptRuntimeLoaded =
+                row.enabledNow && row.status.state == SHOT_PLUGIN_STATE_LOADED;
+            break;
+        }
+    }
+    // 脚本只有运行时加载成功才可信：本体被禁用/卸载时它的列表已被宿主清空，渲染层用
+    // 「运行时未加载」占位行；这里也不再往小节/分组里放脚本，避免翻出禁用前的残留行。
+    const bool scriptsUsable = (pluginTree.scriptHost != nullptr) && pluginTree.scriptRuntimeLoaded;
+
+    // 1) 一级组 = role == "pipeline_host" 的已安装行，保持插件加载顺序。
+    std::vector<PluginRow*> pipelines;
+    for (PluginRow& row : plugins) {
+        if (row.role == kPipelineHostRole) {
+            pipelines.push_back(&row);
+        }
+    }
+    if (pipelines.empty()) {
+        return;  // available 保持 false：渲染回落平铺表（老宿主 / 没有流水线插件的环境）
+    }
+    pluginTree.available = true;
+
+    // 提供者/脚本被多少条 pipeline 命中：同一条 pipeline 里算一次（组内去重），
+    // 跨 pipeline 才累加；≥2 就是「共享」（方案 B，设计稿 §2 规则 3/7）。
+    std::map<std::string, int> pipelineHits;       // 原生提供者
+    std::map<std::string, int> scriptPipelineHits;  // 脚本
+    // 所有出现在任何能力小节里的提供者 id：公共插件 = 不在这个集合、也不是组头的行。
+    std::vector<std::string> sectionProviderIds;
+
+    for (PluginRow* pipelineRow : pipelines) {
+        PluginPipelineGroup group;
+        group.pipeline = pipelineRow;
+        std::vector<std::string> placedIds;  // 本条 pipeline 组内已经出现过的提供者（组内去重）
+        std::vector<std::string> sectionIds;  // 本条 pipeline 已建的小节接口（consumes 去重）
+        for (const std::string& interfaceId : pipelineRow->consumes) {
+            if (interfaceId.empty() || hasString(sectionIds, interfaceId)) {
+                continue;  // 空接口 / consumes 里重复声明的接口：只保留第一个小节
+            }
+            sectionIds.push_back(interfaceId);
+            PluginCapabilitySection section;
+            section.interfaceId = interfaceId;
+            for (PluginRow& row : plugins) {
+                if (&row == pipelineRow) {
+                    continue;  // "其它已安装行"：pipeline 自己不在自己的小节里
+                }
+                // 脚本运行时宿主本体固定在「公共插件」一行（设计稿 §2 规则 6）：它虽然
+                // 声明提供某个接口（当前 script.host 声明 shot.image_processor），但不作为
+                // 任何 pipeline 能力小节的提供者；脚本实例放在小节末尾的脚本子组里
+                // （见下面第 2 段），不在这里伪装成原生提供者。
+                // 只按 role 判定、不写死插件 id，以后加 python/wasm 运行时宿主可复用。
+                if (row.role == kScriptHostRole) {
+                    continue;
+                }
+                if (!providesInterface(row, interfaceId)) {
+                    continue;
+                }
+                // 同一条 pipeline 组内只出现一次：接口命中多个小节时归第一个小节。
+                if (hasString(placedIds, row.status.id)) {
+                    continue;
+                }
+                placedIds.push_back(row.status.id);
+                section.providers.push_back(&row);
+            }
+            for (const PluginRow* provider : section.providers) {
+                sectionProviderIds.push_back(provider->status.id);
+                ++pipelineHits[provider->status.id];
+            }
+            group.sections.push_back(std::move(section));
+        }
+
+        // 2) 脚本提供者：provides 命中哪个能力小节的接口，就放到该小节末尾的脚本子组。
+        //    与原生提供者同一套组内去重（接口命中多个小节时归第一个小节）；被多条
+        //    pipeline 同时消费的接口在每个 pipeline 的小节下都列一次（方案 B，§2 规则 6）。
+        std::vector<std::string> placedScriptIds;  // 本条 pipeline 组内已经出现过的脚本
+        if (scriptsUsable) {
+            for (ScriptRow& script : scripts) {
+                if (script.provides.empty() || hasString(placedScriptIds, script.id)) {
+                    continue;
+                }
+                for (PluginCapabilitySection& section : group.sections) {
+                    if (!hasString(script.provides, section.interfaceId)) {
+                        continue;
+                    }
+                    section.scripts.push_back(&script);
+                    placedScriptIds.push_back(script.id);
+                    ++scriptPipelineHits[script.id];
+                    break;
+                }
+            }
+        }
+        // 3) 纯动作脚本（provides 为空）且 scope == 本条 pipeline：组末尾的脚本子组。
+        //    能力脚本已经在小节里，不会落到这里（provides 空/非空互斥）。
+        if (scriptsUsable) {
+            for (ScriptRow& script : scripts) {
+                if (!script.provides.empty() || script.scope != pipelineRow->status.id) {
+                    continue;
+                }
+                if (hasString(placedScriptIds, script.id)) {
+                    continue;
+                }
+                group.actionScripts.push_back(&script);
+                placedScriptIds.push_back(script.id);
+                ++scriptPipelineHits[script.id];
+            }
+        }
+        group.stagePluginCount = placedIds.size();
+        pluginTree.pipelines.push_back(std::move(group));
+    }
+
+    for (const auto& entry : pipelineHits) {
+        if (entry.second >= 2) {
+            pluginTree.sharedPluginIds.push_back(entry.first);
+        }
+    }
+    for (const auto& entry : scriptPipelineHits) {
+        if (entry.second >= 2) {
+            pluginTree.sharedScriptIds.push_back(entry.first);
+        }
+    }
+
+    // 4) 公共插件：不是 pipeline 组头、也没有出现在任何能力小节里的已安装行，平铺在最后。
+    //    role == "script_host" 的运行时宿主本体也从这里出现（它在上面被排除出所有小节，
+    //    所以落在这里），且只在公共插件区显示一行。
+    for (PluginRow& row : plugins) {
+        if (row.role == kPipelineHostRole) {
+            continue;  // pipeline 自己有组头位置，即使它也被别的 pipeline 当提供者展示
+        }
+        if (hasString(sectionProviderIds, row.status.id)) {
+            continue;
+        }
+        pluginTree.publicPlugins.push_back(&row);
+    }
+
+    // 5) 公共脚本：没有进任何 pipeline 的脚本（无能力匹配 / 无 scope / scope 指向的
+    //    pipeline 不存在）放到公共插件区末尾的脚本子组。scope 指向被卸载的 pipeline 时
+    //    不会凭空多出一个组，安静落到公共区。运行时未加载时整体不放（渲染占位行）。
+    if (scriptsUsable) {
+        for (ScriptRow& script : scripts) {
+            if (scriptPipelineHits.count(script.id) != 0) {
+                continue;
+            }
+            pluginTree.publicScripts.push_back(&script);
+        }
+    }
+}
+
+bool SettingsPanel::Impl::isPipelineExpanded(const std::string& pluginId) const {
+    const auto it = pipelineExpanded.find(pluginId);
+    // 缺省展开：map 里只记用户折叠/展开过的组，模型刷新（plugins.changed）不会重置交互状态。
+    return (it == pipelineExpanded.end()) ? true : it->second;
+}
+
+bool SettingsPanel::Impl::isSharedPlugin(const std::string& pluginId) const {
+    return hasString(pluginTree.sharedPluginIds, pluginId);
+}
+
+bool SettingsPanel::Impl::isSharedScript(const std::string& scriptId) const {
+    return hasString(pluginTree.sharedScriptIds, scriptId);
+}
+
+ScriptRow* SettingsPanel::Impl::findScriptRow(const std::string& scriptId) {
+    for (ScriptRow& script : scripts) {
+        if (script.id == scriptId) {
+            return &script;
+        }
+    }
+    return nullptr;
 }
 
 bool SettingsPanel::Impl::hasPendingConfigChanges() const {

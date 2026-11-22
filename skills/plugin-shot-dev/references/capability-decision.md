@@ -10,20 +10,25 @@
 3. **要换"保存"本身（格式/目录/命名/质量）？** → `shot.image_saver`（`image_saver` 模板）。
    注意：内置保存器先加载，换保存器通常要禁用内置 `image_saver.main`，影响所有截图。
 
-| 需求原话（示例） | 实现位置 | 模板 |
-| --- | --- | --- |
-| "右下角加时间水印" / "打码" / "模糊" / "调色" / "加边框" | `ShotImageProcessorV1::process` 原地改像素 | `image_processor` |
-| "按日期归档到文件夹" | 订阅 `capture.done`，拿 `path` 移动/复制 | `generic` |
-| "另存一份宽度 1280 的图" | 订阅 `capture.done`，自带 stb 解码→缩放→写文件 | `generic`（SDK 已含 stb） |
-| "截图后复制到剪贴板 / 弹通知" | 订阅 `capture.done`（剪贴板/通知 API 自己调） | `generic` |
-| "托盘多一个菜单项" | `create` 里 `lists.add` 到 `tray_command_list` | `generic` 片段 |
-| "功能热键（如长截图/自定义动作）" | `create` 里 `lists.add` 到 `hotkey_list`（**不要自己 RegisterHotKey**） | `generic` 片段 |
-| "加几个设置项" | 实现 `shot.configurable` | 任意模板 |
-| "把 OpenCV 带进进程供别的插件用" | `shot.lib_provider` + metadata `provides` | `lib_provider` |
-| "新增一条流水线：录屏/连拍/批处理编排" | metadata `role: "pipeline_host"` + `consumes: [<接口 id>...]`，worker 里用 `shot.host.capabilities`（`count`/`get`）取其它插件的能力表 | `pipeline_host`（pipeline 叠加包） |
-| "换保存格式/目录/命名" | `shot.image_saver` + `shot.configurable` | `image_saver` |
-| "自定义窗口/覆盖层/托盘" | `shot.ui_provider` | 无模板 |
-| "替换抓屏（GDI → 别的 API）" | `shot.screen_capture` | 无模板 |
+> **零编译路径**：只想改像素 / 截图后做件事时，也可以写 `scripts/` 下的 Lua 脚本插件
+> （`script_host` 加载，不需要 SDK、不需要编译）；取舍与 API 见 `document/SCRIPTING.md`
+> §1/§13（SDK 文档内为 `docs/SCRIPTING.md`）。下表只覆盖需要编译的 DLL 插件。
+
+| 需求原话（示例） | 实现位置 | 模板 | 完整示例 |
+| --- | --- | --- | --- |
+| "右下角加时间水印" / "打码" / "模糊" / "调色" / "加边框" | `ShotImageProcessorV1::process` 原地改像素 | `image_processor` | `examples/processor_mosaic` |
+| "按日期归档到文件夹" | 订阅 `capture.done`，拿 `path` 移动/复制 | `generic` | `examples/action_archive` |
+| "另存一份宽度 1280 的图" | 订阅 `capture.done`，自带 stb 解码→缩放→写文件 | `generic`（SDK 已含 stb） | 参考 `examples/action_archive` |
+| "截图后复制到剪贴板 / 弹通知" | 订阅 `capture.done`（剪贴板/通知 API 自己调） | `generic` | 参考 `examples/action_archive` |
+| "托盘多一个菜单项" | `create` 里 `lists.add` 到 `tray_command_list` | `generic` 片段 | `examples/action_tray_hotkey` |
+| "功能热键（如长截图/自定义动作）" | `create` 里 `lists.add` 到 `hotkey_list`（**不要自己 RegisterHotKey**） | `generic` 片段 | `examples/action_tray_hotkey` |
+| "给命令行加个别名" | `create` 里 `lists.add` 到 `cli_command_list` | `generic` 片段 | `examples/action_tray_hotkey` |
+| "加几个设置项" | 实现 `shot.configurable` | 任意模板 | `examples/action_archive` |
+| "把 OpenCV 带进进程供别的插件用" | `shot.lib_provider` + metadata `provides` | `lib_provider` | 无（模板即最小实现） |
+| "新增一条流水线：录屏/连拍/批处理编排" | metadata `role: "pipeline_host"` + `consumes: [<接口 id>...]`，worker 里用 `shot.host.capabilities`（`count`/`get`）取其它插件的能力表 | `pipeline_host`（pipeline 叠加包） | `examples/pipeline_lite` |
+| "换保存格式/目录/命名" | `shot.image_saver` + `shot.configurable` | `image_saver` | `examples/saver_custom` |
+| "自定义窗口/覆盖层/托盘" | `shot.ui_provider` | 无模板 | 无示例（工作量大，先确认） |
+| "替换抓屏（GDI → 别的 API）" | `shot.screen_capture` | 无模板 | `examples/capture_gdi`（仅 Windows） |
 
 ## 2. 能力契约速查（ABI 2.1）
 
@@ -102,5 +107,6 @@ bus.publish("lists.add", R"json({
 - 自己 `RegisterHotKey`：与 `hotkey.main` 抢注册、卸载不干净 → 用 `hotkey_list`。
 - 新增 ABI 字段/服务表达菜单项：违反"数据形状不进 ABI" → 用 `lists.add`。
 
-相关文档（SDK `docs/`）：`AUTHORING.md`、`CAPTURE.md`、`EVENT_BUS.md`、`LISTS.md`、
-`I18N.md`、`SETTINGS.md`、`METADATA.md`、`ABI_POLICY.md`。
+相关文档（SDK `docs/`）：`PLUGIN_TYPES.md`（需求→类型→示例 + 自取流程，**先看**）、
+`AUTHORING.md`、`CAPTURE.md`、`EVENT_BUS.md`、`LISTS.md`、`I18N.md`、`SETTINGS.md`、
+`METADATA.md`、`ABI_POLICY.md`。

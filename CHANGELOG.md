@@ -1,5 +1,91 @@
 # 更新日志
 
+## 0.3.0 — 未发布（脚本插件 / 插件页分组树 / 插件目录热重扫 / SDK 示例库）
+
+"不编译也能加插件"版本：新增原生插件 `script_host`（内置 Lua 5.5 解释器，把 `scripts/`
+下的脚本当插件加载），插件页改成按作用域分组的树，宿主支持运行期插件目录热重扫；离线 SDK
+增加按类型索引的示例库。契约仍是 **ABI 2.1**（本版本不改 ABI），新增一个 vcpkg 依赖 `lua`。
+
+### 新增
+
+- **脚本插件宿主 `plugins/script_host/`**（id `script.host`，`role: "script_host"`，
+  `interfaces: ["shot.image_processor", "shot.configurable"]`）：
+  - 原生 Lua **5.5** 解释器（vcpkg `lua`），加载 `scripts/<id>/{metadata.json,main.lua}`；
+    脚本**不需要编译**、不需要 SDK 工具链，改完发一次 `script_host.reload` 生效；
+  - 对宿主只暴露**一张** `shot.image_processor` 表：内部按脚本 `order` 串起所有启用的
+    processor 脚本，单个脚本失败只 WARN 并继续（与宿主处理器语义一致）；流水线通过 broker
+    照常收集，不需要脚本专用代码；
+  - 纯动作脚本：`host.on/off/emit`、`host.lists.add/remove`（托盘 / 热键 / CLI / i18n）、
+    `host.config.*`、`host.settings.*`、`host.fs.*`（数据/图片/scripts 目录白名单）、
+    `host.http.request`（仅 Windows）、`host.timer.*`、`host.paths.*`、`host.i18n.text`、
+    `host.log`；processor 脚本另有 `img` 对象（`getPixel/setPixel`、`fill`、`drawRect`、
+    `drawImage`、`drawText`、`mosaic`、`blur`；只能改像素，不能改尺寸/stride/格式）；
+  - 状态机 `loading/enabled/disabled/failed(reason)` + 错误隔离（脚本失败只 WARN/禁用该脚本，
+    不崩宿主）+ 运行期指令预算（每次调用约 4000 万条指令，防死循环）；
+  - 新增只读列表 `plugin_children_list`（owner `script.host`，每脚本
+    `{id,name,description?,version,state,reason?,provides?,scope?,order,enabled}`，
+    变化后发 `lists.changed`）；新事件 `plugin_children.set_enabled`（托管子项即时启停）与
+    `script_host.reload`（手动重载全部/单个脚本）；
+  - 目录解析：`PLUGIN_SHOT_SCRIPTS_DIR` 优先，否则宿主 exe 旁 `/scripts`（插件 DLL 在
+    `plugins/` 下时自动上跳一层）；脚本目录不存在只记 INFO。
+- **设置页插件页分组树**（`plugins/settings_ui`）：
+  - 一级组 = `role: "pipeline_host"` 的插件，组内按 `consumes` 分能力小节（采集/处理/保存…），
+    其它插件归「公共插件」；没有 `pipeline_host` 行时回落平铺表；
+  - 被多条 pipeline 命中的共享提供者在每条下都显示、灰字「共享」、勾选状态同步（方案 B）；
+  - `role: "script_host"` 的本体固定在「公共插件」一行；脚本按 `provides` / `scope` 进入能力
+    小节末尾、pipeline 组末尾或公共区末尾的「脚本插件（script.host）」子组；
+  - 脚本子项**即时生效**（发 `plugin_children.set_enabled`，等 `lists.changed`，5 秒超时
+    兜底），失败行提供「重新加载」（`script_host.reload`）；原生插件仍走「应用」事务。
+- **插件目录热重扫**（宿主）：
+  - 运行期每 **1.5s** 轮询 `plugins/*.dll` 的（路径, 大小, mtime）指纹，发现变化后等
+    **250ms** 稳定窗口，再在 main 线程、持生命周期锁执行 `PluginManager::rescanPlugins`；
+  - 新增 DLL → 加载并重建 `plugin_list` / `config_list`、发 `plugins.changed`；删除/修改 →
+    只有在**没有已加载消费者**时才卸载/重载，否则整包 WARN 跳过（先禁用消费者或重启）；
+    单个包/插件失败只影响自己；新插件默认启用（`plugins.disabled` 里只登记不加载）；
+  - 手动入口事件 `plugins.rescan`（空或 `{"force":false}`，main 线程执行），由宿主订阅；
+  - 退出顺序：先停监视线程、再 `unloadAll`；加载失败会更新指纹基线，避免同一个坏 DLL
+    每轮重试刷日志；
+  - Windows 下 `main()` 最早期设置 `SetErrorMode(SEM_FAILCRITICALERRORS |
+    SEM_NOOPENFILEERRORBOX)`：坏 DLL 让 `LoadLibrary` 直接失败，不弹 "Bad Image" 框/不卡宿主。
+- **离线 SDK 示例库**：`tools/plugin_sdk/examples/` 6 个按类型索引的完整示例工程
+  （`action_archive` / `action_tray_hotkey` / `processor_mosaic` / `saver_custom` /
+  `capture_gdi` / `pipeline_lite`）+ 机器可读 `index.json` + `fetch.ps1` / `fetch.sh` 自取脚本；
+  `new_plugin.cmake -DEXAMPLE=<name>` 可直接拷一个示例开工；新增 `document/PLUGIN_TYPES.md`
+  （需求→类型→示例索引、示例能力矩阵、DSH 自取三段式）。
+- **文档**：新增 `document/SCRIPTING.md`（脚本包格式、metadata、`host.*`/`img` API、状态机、
+  列表/事件契约、线程与错误处理、示例与 DSH 写脚本指引）；`LISTS.md` / `EVENT_BUS.md` /
+  `SETTINGS.md` / `METADATA.md` / `PIPELINE.md` 同步登记脚本相关列表/事件/分组规则。
+
+### 变更
+
+- **vcpkg 依赖新增 `lua`**（Lua 5.5 解释器，`script_host` 链接；运行期 `lua.dll` 与
+  `glfw3.dll` / `nfd.dll` 一样由 `copy_runtime_deps` 布置到 `bin/`，插件目录不含它）。
+- **插件工程数 14 → 15**（Windows 构建 14 个插件 DLL；Linux 构建 13 → 14 个 `.so`，
+  15 个工程除去仅 Windows 的 `long_capture`）。
+- 设置页「插件」页签从平铺表变为分组树（原生插件启停语义不变，脚本子项即时生效）。
+
+### 验证（0.3.0 本地）
+
+- `bash tools/verify/build.sh`：Windows / Linux（WSL Ubuntu 24.04）全量构建通过；
+  Linux 产出 14 个 `.so`（含 `script_host.so`）。
+- `--test-plugin plugins/script_host.dll`：**PASS 13 / FAIL 0 / SKIP 5**（隔离数据目录）。
+- 开发期脚本示例（不入库，`build/verify/script-demo/`）：processor 马赛克、事件+托盘动作、
+  语法错误、事件运行期错误、坏 metadata 五类均按预期加载/失败隔离/重载。
+
+### 已知限制
+
+1. 脚本 `host.http.request` 只在 **Windows** 实现（WinHTTP）；Linux/macOS 返回明确错误；
+2. 脚本**没有文件自动监听**：改 `main.lua` / `metadata.json` 后必须发 `script_host.reload`
+   （或重启宿主）；
+3. `host.fs.*` 只做**词法**白名单（数据/图片/scripts 目录），不解析符号链接——是防手滑，
+   不是安全沙箱；
+4. 所有 Lua 调用共用**一把锁**（脚本单线程）：某个脚本在事件回调里做同步 HTTP 长请求会
+   阻塞其它脚本与 `process(img)`（HTTP 有 30s 上限）；
+5. processor 脚本只能改像素（v1 只支持 BGRA8），不能改尺寸/stride/格式；`provides` 里只有
+   `shot.image_processor` 真正生效；
+6. 热重扫遇到"仍被已加载消费者依赖"的删除/替换会安全跳过，需要先禁用消费者或重启宿主；
+7. 设置页 0.3.0 没有"重新扫描插件"按钮：热重扫自动生效，手动触发用 `plugins.rescan` 事件。
+
 ## 0.2.0 — 2026-11-18（流水线插件化）
 
 "宿主零流水线版本"：把截图编排从宿主搬进第一方插件，宿主只保留通用能力代理（broker）与

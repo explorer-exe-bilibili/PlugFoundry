@@ -165,6 +165,36 @@ if(_template_dir_count LESS 1)
 endif()
 message(STATUS "package_sdk: 门禁通过（docs ${_doc_count} 份，模板 ${_template_dir_count} 个）")
 
+# examples 示例库：index.json 必须存在 + 至少 6 个示例目录 + 每个目录非空。
+# 为什么是硬门禁：DSH 技能按 index.json 找"按类型的参考示例"，
+# tools/new_plugin.cmake -DEXAMPLE 与 examples/fetch.ps1 也都依赖它；
+# 示例库半缺时文档/技能会给出一条走不通的路径，比打包失败更难排查。
+set(_examples_dir "${_sdk_dir}/examples")
+if(NOT EXISTS "${_examples_dir}/index.json")
+    message(FATAL_ERROR "package_sdk: 缺少 examples/index.json（示例索引，拒绝打包；检查 export 的 PLUGIN_EXAMPLES_DIR）")
+endif()
+set(_example_dir_count 0)
+file(GLOB _example_entries LIST_DIRECTORIES true "${_examples_dir}/*")
+foreach(_example_entry IN LISTS _example_entries)
+    if(NOT IS_DIRECTORY "${_example_entry}")
+        continue()
+    endif()
+    get_filename_component(_example_name "${_example_entry}" NAME)
+    file(GLOB_RECURSE _example_files LIST_DIRECTORIES false "${_example_entry}/*")
+    list(LENGTH _example_files _example_file_count)
+    if(_example_file_count EQUAL 0)
+        message(FATAL_ERROR "package_sdk: 示例目录 examples/${_example_name} 是空目录，拒绝打包")
+    endif()
+    if(NOT EXISTS "${_example_entry}/metadata.json")
+        message(FATAL_ERROR "package_sdk: 示例目录 examples/${_example_name} 缺 metadata.json，拒绝打包")
+    endif()
+    math(EXPR _example_dir_count "${_example_dir_count} + 1")
+endforeach()
+if(_example_dir_count LESS 6)
+    message(FATAL_ERROR "package_sdk: examples/ 只有 ${_example_dir_count} 个示例目录（要求 >= 6），拒绝打包")
+endif()
+message(STATUS "package_sdk: 示例库门禁通过（index.json + ${_example_dir_count} 个非空示例）")
+
 # ---------------------------------------------------------------------------
 #  3. OpenCV 叠加包门禁（启用时才要求）：include/opencv4、lib、bin 均非空
 # ---------------------------------------------------------------------------

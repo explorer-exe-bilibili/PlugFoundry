@@ -8,6 +8,7 @@
 #include "hostCapabilityBroker.h"
 #include "hostListCatalog.h"
 #include "hostPluginRegistry.h"
+#include "hostRescan.h"
 #include "pluginManager.h"
 
 // ============================================================================
@@ -20,10 +21,11 @@
 //  它还负责把列表协议的时间点串起来（一个关注点一个类，事件处理在目录里，
 //  装配时间点在运行期里）：
 //   · init：读语言偏好 → 加载插件 → 回灌已存配置 → 重建 config_list/i18n_list
-//           → 订阅 lists.* 与 app.quit；
-//   · tick：执行 pending 启停 → 清理被卸载插件的列表贡献 → 回灌重新启用的配置
-//           → 重建 config_list → 需要时重建 i18n_list（并在语言变化后刷新注册表）
-//           → 统一 flush lists.changed → 脏配置落盘。
+//           → 订阅 lists.* 与 app.quit → 启动插件目录监视与 plugins.rescan 订阅；
+//   · tick：执行 pending 启停 → 应用插件目录重扫（新增/删除/替换 DLL）→ 清理被
+//           卸载插件的列表贡献 → 回灌重新启用的配置 → 重建 config_list → 需要时
+//           重建 i18n_list（并在语言变化后刷新注册表）→ 统一 flush lists.changed
+//           → 脏配置落盘。
 //
 //  线程模型：init / tick 只在宿主 main 线程调用（与事件分发同线程）；列表服务、
 //  注册表服务与能力代理的函数可以在任意插件线程调用。业务流水线（截图/录屏/……）
@@ -36,9 +38,9 @@ namespace Host {
  * @brief 宿主运行期：持有插件管理器、宿主服务与能力代理。
  *
  * 构造即注册列表目录/插件注册表/能力代理三张服务表（plugins 查询
- * host->query_interface 就能拿到）；init 里订阅 lists.* 与 app.quit；析构时先注销
- * 服务并退订，最后按逆加载顺序卸载全部插件——反过来会让还在跑的插件线程调到
- * 已销毁的对象。
+ * host->query_interface 就能拿到）；init 里订阅 lists.* 与 app.quit、启动插件目录
+ * 监视；析构时**先停监视线程**，再注销服务并退订，最后按逆加载顺序卸载全部插件
+ * ——反过来会让还在跑的插件线程调到已销毁的对象。
  */
 class HostRuntime {
 public:
@@ -52,7 +54,7 @@ public:
 
     /**
      * @brief 启动装配：加载插件 → 绑定列表目录 → 回灌已存配置 → 重建 config_list
-     *        → 绑定注册表 → 订阅 lists.* 与 app.quit → 启动采集流水线。
+     *        → 绑定注册表 → 订阅 lists.* 与 app.quit → 启动插件目录监视。
      *
      * @param[in] pluginDir 插件目录（相对路径按宿主进程当前目录解析）。
      * @return true = 装配完成（个别插件失败只记录，不算失败）；false = 目录不可用。
@@ -60,11 +62,11 @@ public:
     bool init(const std::string& pluginDir);
 
     /**
-     * @brief 主循环每轮调用一次：执行 pending 的插件启停、flush lists.changed、
-     *        并把配置变更落盘。
+     * @brief 主循环每轮调用一次：执行 pending 的插件启停、应用插件目录重扫
+     *        （新增/删除/替换 DLL）、flush lists.changed，并把配置变更落盘。
      *
-     * 启停整段持有生命周期锁；列表变更的清理与重建也在这段锁内做（因为要读插件
-     * 配置）；配置落盘只在有脏数据时做。
+     * 启停与重扫整段持有生命周期锁；列表变更的清理与重建也在这段锁内做（因为要读
+     * 插件配置）；配置落盘只在有脏数据时做。
      * @note 只允许在宿主 main 线程调用。
      */
     void tick();
@@ -108,6 +110,8 @@ private:
     HostCapabilityBroker m_capabilityBroker; /**< shot.host.capabilities：跨插件借能力表 */
     HostListCatalog m_listCatalog;      /**< shot.host.plugin_lists 服务 + lists.* 协议 */
     HostPluginRegistry m_pluginRegistry;/**< shot.host.plugin_registry 服务 */
+    /** 插件目录热重扫：监视线程只置请求，真正的加载/卸载在 tick 里持锁执行。 */
+    HostRescanController m_rescan;
     bool m_quitRequested = false;       /**< 是否收到 app.quit；只由 main 线程读写 */
     bool m_quitSubscribed = false;      /**< 是否已订阅 app.quit；析构时据此退订 */
     bool m_listsSubscribed = false;     /**< 是否已订阅 lists.*；与 app.quit 共用 user */

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 1 },
+  "plugins": [
+    {
+      "id": "example.pipeline_lite",
+      "name": "小型流水线示例",
+      "version": "1.0.0",
+      "description": "示例：订阅请求事件，经 broker 借采集/保存能力完成抓屏落盘（pipeline_host，需要宿主 0.2.0+）",
+      "role": "pipeline_host",
+      "consumes": ["shot.screen_capture", "shot.image_saver"],
+      "interfaces": [],
+      "requires": ["core>=0.2.0"],
+      "provides": []
+    }
+  ]
+}

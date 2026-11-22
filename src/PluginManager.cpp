@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -97,6 +98,24 @@ ShotEvent makeShutdownEvent() {
         .data_len    = 0,
         .flags       = 0,
     };
+}
+
+/**
+ * @brief 把插件 id 列表拼成逗号分隔的文本，只用于日志。
+ *
+ * 与任何类无关、只在本 TU 用，按 STYLE §6.7 的例外放匿名命名空间。
+ * @param[in] ids 插件 id 列表。
+ * @return 形如 "a, b" 的文本；空列表返回空串。
+ */
+std::string joinPluginIds(const std::vector<std::string>& ids) {
+    std::string text;
+    for (const std::string& id : ids) {
+        if (!text.empty()) {
+            text += ", ";
+        }
+        text += id;
+    }
+    return text;
 }
 
 }  // namespace
@@ -769,7 +788,661 @@ bool PluginManager::loadPlugins(const std::string& dir) {
     }
     // 第一次运行还没有这个键：写一次空数组，让配置文件从一开始就是完整的。
     persistDisabledList();
+    // 记住目录与文件指纹基线：运行期热重扫（rescanPlugins）靠它判断"多了/少了/换了
+    // 哪个文件"。指纹在加载完成后取，所以加载期间被替换的文件下一次重扫能发现。
+    std::map<std::string, Host::PluginFileFingerprint> fingerprints;
+    Host::scanPluginFiles(dir, fingerprints);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_pluginDir = dir;
+        m_dllFingerprints = std::move(fingerprints);
+    }
     return true;
+}
+
+bool PluginManager::rescanPlugins(PluginRescanReport& report) {
+    report = PluginRescanReport{};
+
+    // 目录和基线在锁内各取一份快照：本函数只在 main 线程跑，但查询线程会并发读
+    // 这些成员，取快照比长期持锁安全。
+    std::string dir;
+    std::map<std::string, Host::PluginFileFingerprint> known;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        dir = m_pluginDir;
+        known = m_dllFingerprints;
+    }
+    if (dir.empty()) {
+        spdlog::warn("Plugin rescan: 还没有成功加载过插件目录，忽略本次请求");
+        return false;
+    }
+    std::map<std::string, Host::PluginFileFingerprint> current;
+    if (!Host::scanPluginFiles(dir, current)) {
+        spdlog::warn("Plugin rescan: 插件目录 {} 不可读，跳过本轮", dir);
+        return false;
+    }
+
+    // ---- 分类：目录现状 vs 上次基线。路径是 map 的 key，天然排好序 ----
+    std::vector<std::string> addedPaths;
+    std::vector<std::string> removedPaths;
+    std::vector<std::string> modifiedPaths;
+    for (const auto& [path, fingerprint] : current) {
+        const auto it = known.find(path);
+        if (it == known.end()) {
+            addedPaths.push_back(path);
+        } else if (!(it->second == fingerprint)) {
+            modifiedPaths.push_back(path);
+        }
+    }
+    for (const auto& [path, fingerprint] : known) {
+        (void)fingerprint;
+        if (current.find(path) == current.end()) {
+            removedPaths.push_back(path);
+        }
+    }
+    if (addedPaths.empty() && removedPaths.empty() && modifiedPaths.empty()) {
+        return false;  // 指纹没变：安静的幂等调用
+    }
+    spdlog::info("Plugin rescan: 插件目录有变化（新增 {} / 删除 {} / 修改 {} 个文件）",
+                 addedPaths.size(), removedPaths.size(), modifiedPaths.size());
+
+    // ---- 第一步：卸载被删除/被替换的包；有活消费者就整包跳过 ----
+    std::set<std::string> unloadCandidates(removedPaths.begin(), removedPaths.end());
+    unloadCandidates.insert(modifiedPaths.begin(), modifiedPaths.end());
+    std::set<std::string> unloadedPaths;    /**< 已成功卸载（记录已删）的包 */
+    std::set<std::string> visiting;         /**< 递归卸载的访问中集合，兜住 consumes 成环 */
+    std::map<std::string, std::vector<std::string>> unloadedIdsByPath; /**< 包 -> 卸载的插件 id */
+    std::map<std::string, std::string> skipText;  /**< 包 -> 中文跳过原因（只用于日志） */
+    std::vector<std::string> unloadTargets = removedPaths;
+    unloadTargets.insert(unloadTargets.end(), modifiedPaths.begin(), modifiedPaths.end());
+
+    // 递归卸载：包 P 有"也要卸载"的消费者 Q 时，必须先卸 Q 再卸 P（v2 卸载方向）。
+    // / 返回 false = P 被仍在加载的外部消费者挡住，P 保持原状。
+    std::function<bool(const std::string&)> unloadWithConsumers =
+        [&](const std::string& path) -> bool {
+        if (unloadedPaths.count(path) != 0) {
+            return true;
+        }
+        const auto knownSkip = skipText.find(path);
+        if (knownSkip != skipText.end()) {
+            return false;
+        }
+        if (!visiting.insert(path).second) {
+            skipText[path] = "consumes 依赖成环，无法确定卸载顺序";
+            return false;
+        }
+        std::vector<std::string> consumersToUnload;
+        std::vector<std::string> blockers;
+        for (const InstalledPlugin& consumer : findPackageConsumers(path)) {
+            if (unloadCandidates.count(consumer.dllPath) != 0) {
+                consumersToUnload.push_back(consumer.dllPath);
+            } else {
+                blockers.push_back(consumer.id);
+            }
+        }
+        if (!blockers.empty()) {
+            skipText[path] = "仍被已加载消费者 " + joinPluginIds(blockers) +
+                             " 依赖（消费者加载期间不能先卸提供者）";
+            visiting.erase(path);
+            return false;
+        }
+        for (const std::string& consumerPath : consumersToUnload) {
+            if (unloadWithConsumers(consumerPath)) {
+                continue;
+            }
+            skipText[path] = "其消费者包 " + consumerPath + " 无法安全卸载";
+            visiting.erase(path);
+            return false;
+        }
+        std::vector<std::string> removedIds;
+        Reason reason;
+        const bool unloaded = unloadPackage(path, removedIds, reason);
+        visiting.erase(path);
+        if (!unloaded) {
+            skipText[path] = reason.empty() ? "卸载失败" : reason.chinese();
+            return false;
+        }
+        unloadedPaths.insert(path);
+        report.unloadedIds.insert(report.unloadedIds.end(), removedIds.begin(), removedIds.end());
+        unloadedIdsByPath[path] = std::move(removedIds);
+        spdlog::info("Plugin rescan: 已卸载包 {}（{} 个插件）", path,
+                     unloadedIdsByPath[path].size());
+        return true;
+    };
+
+    for (const std::string& path : unloadTargets) {
+        if (unloadWithConsumers(path)) {
+            continue;
+        }
+        report.skippedPackages.push_back(path);
+        spdlog::warn("Plugin rescan: 跳过 {}：{}；请先禁用消费者或重启宿主后再删除/替换",
+                     path, skipText[path]);
+    }
+
+    // 被真正删除的包：逐插件登记 Removed 变化（替换的包等重新加载后再发一条最终状态）。
+    for (const std::string& path : removedPaths) {
+        const auto it = unloadedIdsByPath.find(path);
+        if (it == unloadedIdsByPath.end()) {
+            continue;  // 被消费者挡住的包：文件不在了但内存里继续用，下一次重扫再试
+        }
+        for (const std::string& id : it->second) {
+            PluginRescanChange change;
+            change.kind = PluginRescanChange::Kind::Removed;
+            change.id = id;
+            change.state = SHOT_PLUGIN_STATE_DISABLED;
+            report.changes.push_back(std::move(change));
+            ++report.removedCount;
+        }
+    }
+
+    // ---- 第二步：加载新增包 + 被替换后重新加载的包 ----
+    std::vector<std::string> loadPaths(addedPaths.begin(), addedPaths.end());
+    std::set<std::string> replacedPaths;
+    for (const std::string& path : modifiedPaths) {
+        if (unloadedPaths.count(path) == 0) {
+            continue;  // 被消费者挡住：旧版本继续用，不重载
+        }
+        loadPaths.push_back(path);
+        replacedPaths.insert(path);
+    }
+    std::sort(loadPaths.begin(), loadPaths.end());
+    if (!loadPaths.empty()) {
+        loadPackages(loadPaths, replacedPaths, report);
+    }
+
+    // ---- 第三步：更新指纹基线。跳过的包保持旧基线，下一次重扫（或手动触发）
+    // 还会再试；处理过的（含加载失败的）写入新基线，避免同一个坏文件反复重试刷日志。
+    const std::set<std::string> skippedPaths(report.skippedPackages.begin(),
+                                             report.skippedPackages.end());
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (const std::string& path : removedPaths) {
+            if (skippedPaths.count(path) == 0) {
+                m_dllFingerprints.erase(path);
+            }
+        }
+        for (const std::string& path : loadPaths) {
+            const auto it = current.find(path);
+            if (it != current.end()) {
+                m_dllFingerprints[path] = it->second;
+            }
+        }
+    }
+    spdlog::info("Plugin rescan: 新增 {} / 移除 {} / 重载 {} / 失败 {} / 禁用 {}，跳过 {} 个包",
+                 report.addedCount, report.removedCount, report.reloadedCount,
+                 report.failedCount, report.disabledCount, report.skippedPackages.size());
+    return report.hasChanges() || !report.skippedPackages.empty();
+}
+
+std::vector<InstalledPlugin> PluginManager::findPackageConsumers(const std::string& dllPath) const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    // 包内插件通过 metadata 声明提供了哪些接口；没有 metadata 的包没有声明，按
+    // "没有可被消费的能力"处理（与启动加载的失败开放策略一致）。
+    std::vector<std::string> interfaces;
+    for (const Record& record : m_records) {
+        if (record.info.dllPath != dllPath || !record.hasMeta) {
+            continue;
+        }
+        interfaces.insert(interfaces.end(), record.meta.interfaces.begin(),
+                          record.meta.interfaces.end());
+    }
+    if (interfaces.empty()) {
+        return {};
+    }
+    const auto consumesAny = [&interfaces](const Record& consumer) {
+        for (const std::string& consumed : consumer.meta.consumes) {
+            if (std::find(interfaces.begin(), interfaces.end(), consumed) != interfaces.end()) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<InstalledPlugin> consumers;
+    std::set<std::string> seen;
+    for (const auto& instance : m_instances) {
+        if (instance == nullptr) {
+            continue;
+        }
+        const Record* consumer = findRecordLocked(instance->getId());
+        // 同包内互相消费不算阻挡：包内按逆加载顺序销毁，消费者先死。
+        if (consumer == nullptr || consumer->info.dllPath == dllPath) {
+            continue;
+        }
+        if (consumesAny(*consumer) && seen.insert(consumer->info.id).second) {
+            consumers.push_back(consumer->info);
+        }
+    }
+    return consumers;
+}
+
+bool PluginManager::unloadPackage(const std::string& dllPath, std::vector<std::string>& removedIds,
+                                  Reason& reason) {
+    reason.clear();
+    removedIds.clear();
+    std::vector<std::shared_ptr<PluginBase>> instances;
+    std::shared_ptr<DllHandler> dllToRelease;
+    const ShotModule* moduleToShutdown = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (const Record& record : m_records) {
+            if (record.info.dllPath == dllPath) {
+                removedIds.push_back(record.info.id);
+            }
+        }
+        const auto moduleIt = m_modules.find(dllPath);
+        if (removedIds.empty() && moduleIt == m_modules.end()) {
+            return true;  // 没有这个包（防御；调用方只对已知路径调用）
+        }
+        // 按全局加载顺序收集这个包的实例；销毁在锁外按逆序做。
+        for (const auto& instance : m_instances) {
+            if (instance == nullptr) {
+                continue;
+            }
+            const Record* record = findRecordLocked(instance->getId());
+            if (record != nullptr && record->info.dllPath == dllPath) {
+                instances.push_back(instance);
+            }
+        }
+        // 记录先删：之后任何查询都看不到这个包；实例稍后才真正销毁，日志里也不会
+        // 出现"记录还在、实例已经没了"的中间态。
+        m_records.erase(std::remove_if(m_records.begin(), m_records.end(),
+                                       [&dllPath](const Record& record) {
+                                           return record.info.dllPath == dllPath;
+                                       }),
+                        m_records.end());
+        m_recordIds.clear();
+        for (std::size_t index = 0; index < m_records.size(); ++index) {
+            m_recordIds.emplace(m_records[index].info.id, index);
+        }
+        // 模块实例计数不再可信（记录都删了），直接把句柄摘出来交给锁外收尾。
+        if (moduleIt != m_modules.end()) {
+            dllToRelease = moduleIt->second.dll;
+            moduleToShutdown = moduleIt->second.module;
+            m_modules.erase(moduleIt);
+        }
+    }
+    // UI 插件先收 shutdown 通知（与 unloadAll 的顺序一致）。
+    for (const auto& instance : instances) {
+        if (const auto uiProvider = std::dynamic_pointer_cast<UIProvider>(instance)) {
+            uiProvider->postToPlugin(makeShutdownEvent());
+            uiProvider->deinit();
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (const auto& instance : instances) {
+            eraseInstanceLocked(instance);
+        }
+    }
+    // 顺序有讲究：先让每个实例走完 destroy，再 shutdown 模块，最后放手 DLL。
+    for (auto it = instances.rbegin(); it != instances.rend(); ++it) {
+        it->reset();
+    }
+    instances.clear();
+    if (moduleToShutdown != nullptr && moduleToShutdown->shutdown != nullptr) {
+        moduleToShutdown->shutdown();
+    }
+    dllToRelease.reset();
+    return true;
+}
+
+void PluginManager::loadPackages(const std::vector<std::string>& dllPaths,
+                                 const std::set<std::string>& replacedPaths,
+                                 PluginRescanReport& report) {
+    // 禁用列表与现有记录各取一份快照：新包的默认启用、依赖判定都基于它。
+    std::vector<std::string> disabled;
+    std::vector<Record> all;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        disabled = m_disabled;
+        all = m_records;
+    }
+    const std::size_t existingCount = all.size();
+    const auto isDisabled = [&disabled](const std::string& id) {
+        return std::find(disabled.begin(), disabled.end(), id) != disabled.end();
+    };
+    const auto isReplaced = [&replacedPaths](const std::string& path) {
+        return replacedPaths.count(path) != 0;
+    };
+
+    // ---- 阶段 1：为这批文件建记录（有 metadata 按声明，没有的按占位交给阶段 4）----
+    std::map<std::string, PluginPackageMeta> packageMeta;
+    for (const std::string& path : dllPaths) {
+        PluginPackageMeta package;
+        std::string error;
+        if (!package.readFromFile(path, error)) {
+            spdlog::info("Note: {} 没有可用的元数据（{}），按无依赖处理，最后加载", path, error);
+            Record record;
+            record.info.dllPath = path;
+            record.info.id = fallbackId(path, 0);
+            record.info.name = record.info.id;
+            record.info.reason = Reason("plugin.state.not_loaded");
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.opaque = true;
+            record.placeholder = true;
+            all.push_back(std::move(record));
+            continue;
+        }
+        packageMeta[path] = package;
+        const auto& entries = package.getMetaData();
+        for (std::uint32_t index = 0; index < entries.size(); ++index) {
+            Record record;
+            record.info.dllPath = path;
+            record.info.id = entries[index].id;
+            record.info.name = entries[index].name.empty() ? entries[index].id : entries[index].name;
+            record.info.version = entries[index].version;
+            record.info.reason = Reason("plugin.state.not_loaded");
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.index = index;
+            record.hasMeta = true;
+            record.meta = entries[index];
+            record.runtimeName = record.info.name;
+            record.runtimeVersion = record.info.version;
+            all.push_back(std::move(record));
+        }
+    }
+
+    // ---- 阶段 2：提供者/接口索引（现有记录 + 这批新记录；先到先得与启动一致）----
+    std::map<std::string, std::size_t> providers;
+    std::map<std::string, std::vector<std::size_t>> interfaceProviders;
+    for (std::size_t index = 0; index < all.size(); ++index) {
+        if (!all[index].hasMeta) {
+            continue;
+        }
+        providers.emplace(all[index].info.id, index);
+        for (const std::string& provided : all[index].meta.provides) {
+            providers.emplace(provided, index);
+        }
+        for (const std::string& interfaceId : all[index].meta.interfaces) {
+            interfaceProviders[interfaceId].push_back(index);
+        }
+    }
+
+    // ---- 阶段 3：只给这批新记录排序；已加载的包已经就位，不参与 ----
+    std::vector<std::size_t> order;
+    std::vector<int> state(all.size(), 0);
+    std::function<void(std::size_t)> visit = [&](std::size_t index) {
+        if (index < existingCount) {
+            return;  // 已有包：顺序早已确定，重扫不能再动
+        }
+        if (state[index] != 0) {
+            if (state[index] == 1) {
+                spdlog::warn("Plugin rescan: 依赖成环，涉及 {}，按发现顺序继续",
+                             all[index].info.id);
+            }
+            return;
+        }
+        state[index] = 1;
+        if (all[index].hasMeta) {
+            for (const PluginRequirement& requirement : all[index].meta.requireList) {
+                const auto it = providers.find(requirement.getName());
+                if (it != providers.end()) {
+                    visit(it->second);
+                }
+            }
+            // consumes：把提供者排在消费方之前；已有提供者已经加载，无需重排。
+            for (const std::string& consumed : all[index].meta.consumes) {
+                const auto it = interfaceProviders.find(consumed);
+                if (it == interfaceProviders.end()) {
+                    continue;
+                }
+                for (const std::size_t providerIndex : it->second) {
+                    visit(providerIndex);
+                }
+            }
+        }
+        state[index] = 2;
+        order.push_back(index);
+    };
+    for (std::size_t index = existingCount; index < all.size(); ++index) {
+        if (all[index].hasMeta) {
+            visit(index);
+        }
+    }
+    for (std::size_t index = existingCount; index < all.size(); ++index) {
+        if (!all[index].hasMeta) {
+            order.push_back(index);  // 无 metadata 的包失败开放，排最后（与启动一致）
+        }
+    }
+
+    // ---- 阶段 4：按顺序加载；单个包/插件失败只影响自己 ----
+    std::vector<Record> finalBatch;
+    std::map<std::string, Reason> moduleFailures;  // 同包多条记录只尝试加载一次
+    const auto recordChange = [&report](PluginRescanChange::Kind kind, const std::string& id,
+                                        std::uint32_t state, const Reason& reason) {
+        PluginRescanChange change;
+        change.kind = kind;
+        change.id = id;
+        change.state = state;
+        change.reason = reason;
+        report.changes.push_back(std::move(change));
+    };
+    const auto finishDisabled = [&](Record& record) {
+        record.info.state = SHOT_PLUGIN_STATE_DISABLED;
+        record.info.reason = Reason("plugin.state.disabled");
+        record.info.loaded = false;
+        ++report.disabledCount;
+        recordChange(PluginRescanChange::Kind::Disabled, record.info.id,
+                     SHOT_PLUGIN_STATE_DISABLED, record.info.reason);
+        spdlog::info("Plugin rescan: {} 在 plugins.disabled 里，只登记不加载", record.info.id);
+        finalBatch.push_back(record);
+    };
+
+    for (const std::size_t index : order) {
+        Record& record = all[index];
+
+        // 无 metadata 的包：与 loadPlugins 阶段 4 的无元数据分支同一套逻辑。
+        if (record.opaque) {
+            const std::string dllPath = record.info.dllPath;
+            const auto failedModule = moduleFailures.find(dllPath);
+            if (failedModule != moduleFailures.end()) {
+                record.placeholder = false;
+                record.info.state = SHOT_PLUGIN_STATE_FAILED;
+                record.info.reason = failedModule->second;
+                ++report.failedCount;
+                recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                             SHOT_PLUGIN_STATE_FAILED, failedModule->second);
+                finalBatch.push_back(record);
+                continue;
+            }
+            std::shared_ptr<DllHandler> dll;
+            const ShotModule* module = nullptr;
+            Reason reason;
+            if (!acquireModule(dllPath, dll, module, reason)) {
+                moduleFailures[dllPath] = reason;
+                // 与启动一致：占位记录转成真实失败记录，让注册表能解释原因。
+                record.placeholder = false;
+                record.info.state = SHOT_PLUGIN_STATE_FAILED;
+                record.info.reason = reason;
+                ++report.failedCount;
+                recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                             SHOT_PLUGIN_STATE_FAILED, reason);
+                spdlog::warn("Plugin rescan: 加载插件模块失败 {}（{}）", dllPath, reason.chinese());
+                finalBatch.push_back(record);
+                continue;
+            }
+            const std::uint32_t pluginCount = module->plugin_count;
+            for (std::uint32_t pluginIndex = 0; pluginIndex < pluginCount; ++pluginIndex) {
+                Record created;
+                created.info.dllPath = dllPath;
+                created.info.id = fallbackId(dllPath, pluginIndex);
+                created.info.name = created.info.id;
+                created.info.state = SHOT_PLUGIN_STATE_FAILED;
+                created.info.reason = Reason("plugin.state.not_loaded");
+                created.index = pluginIndex;
+                created.opaque = true;
+                ShotPluginInfo info{};
+                if (fetchIdentity(module, pluginIndex, info)) {
+                    created.info.id = info.id;
+                    created.info.name = (info.name != nullptr) ? info.name : info.id;
+                    if (info.version != nullptr) {
+                        created.info.version = info.version;
+                    }
+                    created.runtimeName = created.info.name;
+                    created.runtimeVersion = created.info.version;
+                }
+                if (isDisabled(created.info.id)) {
+                    finishDisabled(created);
+                    continue;
+                }
+                CreatedPlugin plugin = createPlugin(dll, module, pluginIndex, created.info.id,
+                                                    created.info.name, created.info.version,
+                                                    /*hasMetadata=*/false);
+                if (plugin.instance == nullptr) {
+                    created.info.state = SHOT_PLUGIN_STATE_FAILED;
+                    created.info.reason = plugin.reason;
+                    ++report.failedCount;
+                    recordChange(PluginRescanChange::Kind::Failed, created.info.id,
+                                 SHOT_PLUGIN_STATE_FAILED, plugin.reason);
+                    spdlog::warn("Plugin rescan: {} 跳过：{}", created.info.id,
+                                 plugin.reason.chinese());
+                    finalBatch.push_back(std::move(created));
+                    continue;
+                }
+                created.info.state = SHOT_PLUGIN_STATE_LOADED;
+                created.info.loaded = true;
+                created.info.reason.clear();
+                created.libName = plugin.libName;
+                created.libVersion = plugin.libVersion;
+                const std::string displayName = plugin.instance->getName();
+                {
+                    std::lock_guard<std::mutex> lock(m_mutex);
+                    registerInstanceLocked(dllPath, plugin.instance);
+                }
+                if (isReplaced(dllPath)) {
+                    ++report.reloadedCount;
+                    recordChange(PluginRescanChange::Kind::Reloaded, created.info.id,
+                                 SHOT_PLUGIN_STATE_LOADED, Reason());
+                } else {
+                    ++report.addedCount;
+                    recordChange(PluginRescanChange::Kind::Added, created.info.id,
+                                 SHOT_PLUGIN_STATE_LOADED, Reason());
+                }
+                finalBatch.push_back(std::move(created));
+                spdlog::info("  + {}（重扫加载）", displayName);
+            }
+            continue;
+        }
+
+        const std::string dllPath = record.info.dllPath;
+        const bool replaced = isReplaced(dllPath);
+
+        // 禁用检查（一）：按 metadata 的 id；命中就不创建实例、连 DLL 都不装。
+        if (isDisabled(record.info.id)) {
+            finishDisabled(record);
+            continue;
+        }
+        const auto failedModule = moduleFailures.find(dllPath);
+        if (failedModule != moduleFailures.end()) {
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.info.reason = failedModule->second;
+            ++report.failedCount;
+            recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                         SHOT_PLUGIN_STATE_FAILED, failedModule->second);
+            spdlog::warn("Plugin rescan: 加载插件模块失败 {}（{}）", dllPath,
+                         failedModule->second.chinese());
+            finalBatch.push_back(record);
+            continue;
+        }
+        std::shared_ptr<DllHandler> dll;
+        const ShotModule* module = nullptr;
+        Reason reason;
+        if (!acquireModule(dllPath, dll, module, reason)) {
+            moduleFailures[dllPath] = reason;
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.info.reason = reason;
+            ++report.failedCount;
+            recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                         SHOT_PLUGIN_STATE_FAILED, reason);
+            spdlog::warn("Plugin rescan: 加载插件模块失败 {}（{}）", dllPath, reason.chinese());
+            finalBatch.push_back(record);
+            continue;
+        }
+        // get_info 是运行期权威（与启动一致）；元数据漂移只告警，仍按 get_info 走。
+        ShotPluginInfo info{};
+        if (fetchIdentity(module, record.index, info)) {
+            if (info.id != nullptr) {
+                if (record.hasMeta && record.meta.id != info.id) {
+                    spdlog::warn("Plugin rescan: {} #{} 元数据 id \"{}\" 与 get_info \"{}\" 不一致"
+                                 "（以 get_info 为准）",
+                                 dllPath, record.index, record.meta.id, info.id);
+                }
+                record.info.id = info.id;
+            }
+            if (info.name != nullptr) {
+                record.info.name = info.name;
+            }
+            if (info.version != nullptr) {
+                record.info.version = info.version;
+            }
+            record.runtimeName = record.info.name;
+            record.runtimeVersion = record.info.version;
+        }
+        // 禁用检查（二）：metadata 写错时以 get_info 为准，所以运行期 id 也要查一次。
+        if (isDisabled(record.info.id)) {
+            finishDisabled(record);
+            continue;
+        }
+        if (!checkRequirements(record, providers, all, reason)) {
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.info.reason = reason;
+            ++report.failedCount;
+            recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                         SHOT_PLUGIN_STATE_FAILED, reason);
+            spdlog::warn("Plugin rescan: {} 跳过：{}", record.info.id, reason.chinese());
+            finalBatch.push_back(record);
+            continue;
+        }
+        CreatedPlugin plugin = createPlugin(dll, module, record.index, record.info.id,
+                                            record.info.name, record.info.version,
+                                            /*hasMetadata=*/true);
+        if (plugin.instance == nullptr) {
+            record.info.state = SHOT_PLUGIN_STATE_FAILED;
+            record.info.reason = plugin.reason;
+            ++report.failedCount;
+            recordChange(PluginRescanChange::Kind::Failed, record.info.id,
+                         SHOT_PLUGIN_STATE_FAILED, plugin.reason);
+            spdlog::warn("Plugin rescan: {} 跳过：{}", record.info.id, plugin.reason.chinese());
+            finalBatch.push_back(record);
+            continue;
+        }
+        record.libName = plugin.libName;
+        record.libVersion = plugin.libVersion;
+        record.info.state = SHOT_PLUGIN_STATE_LOADED;
+        record.info.loaded = true;
+        record.info.reason.clear();
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            registerInstanceLocked(dllPath, plugin.instance);
+        }
+        if (replaced) {
+            ++report.reloadedCount;
+            recordChange(PluginRescanChange::Kind::Reloaded, record.info.id,
+                         SHOT_PLUGIN_STATE_LOADED, Reason());
+        } else {
+            ++report.addedCount;
+            recordChange(PluginRescanChange::Kind::Added, record.info.id,
+                         SHOT_PLUGIN_STATE_LOADED, Reason());
+        }
+        spdlog::info("  + {}（重扫加载）", record.info.name);
+        finalBatch.push_back(record);
+    }
+
+    // ---- 阶段 5：把这批记录并回管理器（替换包的旧记录已在第一步删掉）----
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (auto& [path, package] : packageMeta) {
+            m_packageMeta[path] = std::move(package);
+        }
+        m_records.insert(m_records.end(), finalBatch.begin(), finalBatch.end());
+        m_recordIds.clear();
+        for (std::size_t index = 0; index < m_records.size(); ++index) {
+            const std::string& id = m_records[index].info.id;
+            if (!m_recordIds.emplace(id, index).second) {
+                spdlog::warn("插件 id 重复：{}（重扫新增），注册表只用第一条", id);
+            }
+        }
+    }
 }
 
 void PluginManager::unloadAll() {

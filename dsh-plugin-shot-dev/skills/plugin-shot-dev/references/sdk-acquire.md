@@ -108,7 +108,29 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 - Linux：官方离线 SDK 目前只导出 win64；Linux 宿主可以构建，但插件需要自建 SDK 或
   使用宿主源码仓库的 `include/`，且不能依赖 Windows 库。
 
-## 7. 安全
+## 7. 只取示例（不下载整包）
+
+SDK 的 `examples/` 是按类型索引的完整示例库（`index.json` + 6 个工程）。写插件前先按
+"本地 SDK → fetch 脚本 → raw/codeload" 三段取（完整说明见 SDK `docs/PLUGIN_TYPES.md` §4）：
+
+```text
+① <SDK>/examples/<name> 存在？
+     是 -> cmake -DEXAMPLE=<name> -DDEST=<工程目录> -P <SDK>/tools/new_plugin.cmake
+     否 -> ②
+② <SDK>/examples/fetch.ps1（Windows）或 fetch.sh（Linux/macOS/Git Bash）
+     -Name <name|all> -Dest <目录> [-Version <sdk ver>] [-Source release|repo]
+     release 默认从 GitHub Release 的 plugin-shot-sdk-<ver>-win64.zip 里取；
+     repo 从 codeload 的 main tar.gz 只抽 tools/plugin_sdk/examples/<name>/。
+     失败信息会写清原因（离线/资产缺 examples/），不会静默。
+③ 手工：codeload zip/tar.gz 或 raw.githubusercontent.com 取单个文件
+```
+
+示例清单（`examples/index.json`）：`action_archive`（Generic 事件动作）、
+`action_tray_hotkey`（零能力：托盘/热键/CLI）、`processor_mosaic`（image_processor）、
+`saver_custom`（image_saver）、`capture_gdi`（screen_capture，仅 Windows）、
+`pipeline_lite`（pipeline_host）。示例无占位符、可直接编译，改 id/文案后即可当新插件。
+
+## 8. 安全
 
 - 只从官方 release 资产下载；校验哈希后才解压。
 - 不要把 SDK 解压到系统目录或宿主安装目录；不要覆盖用户已有工程。

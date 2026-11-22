@@ -77,6 +77,7 @@ Linux X11（**第二优先**）、macOS。
 | 屏幕采集 `plugins/screen_capture` | ✅ `gdi_desktop_capture.cpp` 用 `GetDC`/`BitBlt`/`GetDIBits` 抓物理虚拟桌面，双屏 3584x1600 与光标合成已实测；本轮整屏采集复测通过 | ✅ 已实现并真机验证（Ubuntu 26 / Wayland / 单显示器）：`xdg-desktop-portal` ScreenCast + PipeWire 取帧（一次一个源：输出或窗口），全屏截图跑通，授权弹窗与取帧正常；多屏/HiDPI 拼接未实现（§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器 / 单 X screen）：`XShmGetImage` 优先、`XGetImage` 回退抓整个 X screen，XFixes 光标合成；Ctrl+Alt+S 与 D-Bus 触发的整屏截图均跑通；多显示器 / 多 X screen / 负坐标仍未验证（§3.2） | ⛔ 只有 GDI 实现；CMake 跳过，没有 ScreenCaptureKit / CGDisplayStream 分支 |
 | 图像保存 `plugins/image_saver` | ✅ PNG/JPEG 落盘在 `--capture` 别名与多个 e2e 中验证 | ✅ 随 Wayland 真机采集链路跑通：截图与框选确认后的保存落盘正常（Ubuntu 26） | ✅ 随 X11 真机采集链路跑通：截图与框选确认后的保存落盘正常（Ubuntu 24.04） | 🟡 `output_path.cpp` 有 `$HOME/Pictures` 与 `localtime_r` 分支，但 macOS 未构建 |
 | 图像处理 `plugins/example_processor` / `opencv_provider` | ✅ 两个 `image_processor` 参与采集流水线，`opencv_provider` 把 OpenCV 带进进程 | ✅ 随 Wayland 真机采集链路跑通：`.so` 被加载，真实采集帧进入处理链并落盘（Ubuntu 26） | ✅ 随 X11 真机采集链路跑通（Ubuntu 24.04） | 🟡 只用标准库/OpenCV，CMake 不跳过，但 macOS 未构建 |
+| 脚本插件宿主 `plugins/script_host` | ✅ 随 Windows 构建产出 DLL；内置 Lua 5.5（vcpkg `lua`），加载 `scripts/<id>/` 下的零编译脚本：`--test-plugin` 走真实加载路径 PASS（13/0/5），开发期脚本示例（马赛克 / 语法错误 / 坏 metadata / 事件崩溃）的加载、启停、失败隔离已在本机跑过（未纳入 `tools/verify/` e2e）；`host.http.request` 仅 Windows | 🟡 随 Linux 构建产出 `script_host.so`（vcpkg `lua`）；脚本运行时本身平台无关（Lua 解释器 + 标准库），脚本层真机交互未单独验证 | 🟡 同 Wayland（同一份 `.so` 构建）；脚本层真机交互未单独验证 | 🟡 CMake 不跳过（有 POSIX 分支），但 macOS 从未成功 configure/build；`host.http.request` 未实现 |
 | 设置页 `plugins/settings_ui` | ✅ ImGui + GLFW + OpenGL3，双屏 150%+100% DPI、跨屏拖动与几何恢复已 e2e | ✅ 已真机验证（Ubuntu 26 / Wayland）：设置页正常创建，页签 / 插件页 / 枚举多语言正确 | ✅ 已真机验证（Ubuntu 24.04 / X11）：设置页正常创建，页签 / 插件页 / 枚举多语言正确 | 🟡 Cocoa 要求窗口与事件循环在主线程，而插件用自建 UI 线程，是已知移植风险；未构建 |
 | 托盘 `plugins/tray` | ✅ Win32 `Shell_NotifyIconW` + 数据驱动菜单，本机运行验证 | ✅ 已真机验证：StatusNotifierItem + `com.canonical.dbusmenu`（GDBus / 系统 `gio-2.0`），Ubuntu 顶栏图标与菜单正常；菜单来自 `tray_command_list`，`lists.changed` 后重建；需要 `org.kde.StatusNotifierWatcher`（Ubuntu GNOME 的 Ubuntu AppIndicators 扩展，Ubuntu 默认自带；纯净 GNOME 需手动安装），找不到时只 WARN 一次、不崩不重试（§3.1） | ✅ 同一份 SNI + dbusmenu 实现（D-Bus 协议与显示服务器无关），已在 Ubuntu 顶栏真机验证（§3.2） | ⛔ 没有 `NSStatusBar`/`NSStatusItem` 实现，CMake 跳过 |
 | 全局热键 `plugins/hotkey` | ✅ `RegisterHotKey` + 隐藏消息窗口；`Ctrl+Alt+S` 等与 `e2e_hotkey_capture.ps1` 已验证 | ✅ 纯 Wayland 没有全局热键：运行期降级为只发布列表与配置项、不注册并 WARN 指向 `session_control`；热键替代链路（`session_control` 的 D-Bus 触发）已在 Ubuntu 26 真机验证（§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器）：`XGrabKey` 注册与触发跑通（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O），锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume 随链路运行；多 X screen 只抓默认 root 仍未验证。已知差异：X11 没有 `MOD_NOREPEAT`，按住会重复触发（§3.2） | ⛔ 没有 `RegisterEventHotKey`/`CGEventTap` 原生实现；macOS 编 `hotkey_window_stub.cpp`（不注册），且 macOS 从未成功构建 |
@@ -86,17 +87,23 @@ Linux X11（**第二优先**）、macOS。
 | 区域框选 `plugins/region_selector` | ✅ GLFW 覆盖层 + Win32 物理坐标；悬停窗口吸附、单击截窗、DWM 扩展边界、主题色折角已实测；本轮复测悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸正确 | ✅ B 方案已实现并真机验证（Ubuntu 26 / Wayland）：门户抓一张定格图 → 自有窗口里拖选，确认后覆盖层立即消失、无“应用无响应”，保存+剪贴板正常；**没有窗口悬停吸附**（portal 不提供其它应用的窗口列表与几何，属平台限制，§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器 / 单 X screen）：GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite 覆盖窗口，**不再灰遮罩**）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中；覆盖层高于顶栏/dock，悬停窗口吸附、悬停顶栏/dock（`_NET_WORKAREA` 占位）与屏幕四角=全屏、单击截窗口、拖框、Esc 取消、确认后保存+剪贴板全部跑通；与 `screen_capture` 的 X11 分支已联调。多显示器 / 多 X screen 仍未验证（§3.2） | ⛔ 没有 `NSScreen`/`CGWindowList` 覆盖层实现，CMake 跳过 |
 | 外部语言包 / 翻译 `plugins/translator` | ✅ 扫描官方/用户目录、用户包覆盖官方包、坏包只 WARN，`smoke_i18n_translator.ps1` 已跑；本轮确认官方 zh-TW 语言包可加载、界面/托盘跟随 | ✅ 已真机验证（Ubuntu 26 / Wayland）：语言包加载与切换正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：语言包加载与切换正常 | 🟡 `pack_dirs.cpp` 有 `_NSGetExecutablePath` + `$HOME` 分支，但 macOS 未构建 |
 | 长截图 `plugins/long_capture` | ✅ 已实现并真机验证（Windows 11）：`region.select.request` / `region.selected` 选目标窗口 → 自带 GDI 采集层连续抓帧 → 滚动 → HUD → 保存的完整交互跑通；只在保存时发一条 `capture.done`；0.2.0 起由它贡献 `--long-capture` 别名（发布 `long_capture.start`、等 `capture.done`）；作为实验特性随 0.1.0 分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效（§3.3） | ⛔ 未实现；计划走 ScreenCast 的**窗口流**持续取帧 + 复用 `long_capture` 的拼接核心（该核心已在 Windows 真机验证，§3.1） | ⛔ 未实现；计划 `XGetImage` 逐帧 + `XTest`/手动滚动 + 行指纹拼接（§3.2） | ⛔ 未实现；需要 `AXUIElement` 读滚动位置并模拟滚动 |
-| 插件离线 SDK / 自检（`package_sdk`、`--test-plugin`） | ✅ Windows 真机：`package_sdk` 产出核心包（约 0.9 MB）+ OpenCV 叠加包（0.2.0 起另有 pipeline 叠加包）；核心 zip 在**没有 vcpkg** 的环境里解压 → 脚手架生成模板插件 → 编译 exit 0 → `--test-plugin` PASS；仓库 14 个插件与 2 个 demo 自检全部 PASS，Release 宿主用 `--capture` 别名（或 `--publish capture.request --expect capture.done`）验证两个 demo 的实际效果 | 🟡 WSL Ubuntu 24.04：宿主与自检代码编译通过，`.so` 插件（image_saver / example_processor / clipboard）自检 PASS；无交互桌面，屏幕采集类检查 SKIP。**未发布 Linux SDK** | 🟡 同 Wayland（同一份 `.so` 构建） | ⛔ 无 Linux/macOS SDK 导出（`export_sdk` 只在 Win32 分支定义） |
+| 插件离线 SDK / 自检（`package_sdk`、`--test-plugin`） | ✅ Windows 真机：`package_sdk` 产出核心包（约 0.9 MB）+ OpenCV 叠加包（0.2.0 起另有 pipeline 叠加包）；核心 zip 在**没有 vcpkg** 的环境里解压 → 脚手架生成模板插件 → 编译 exit 0 → `--test-plugin` PASS；仓库 15 个插件与 2 个 demo 在历次版本回归里 `--test-plugin` 全部 PASS，Release 宿主用 `--capture` 别名（或 `--publish capture.request --expect capture.done`）验证两个 demo 的实际效果 | 🟡 WSL Ubuntu 24.04：宿主与自检代码编译通过，`.so` 插件（image_saver / example_processor / clipboard）自检 PASS；无交互桌面，屏幕采集类检查 SKIP。**未发布 Linux SDK** | 🟡 同 Wayland（同一份 `.so` 构建） | ⛔ 无 Linux/macOS SDK 导出（`export_sdk` 只在 Win32 分支定义） |
 
 **结论**：Windows 与 Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，均为单显示器）的核心
 “采集 → 处理 → 保存 → 消费”链路都已在真机跑通，并各自有日志/落盘/剪贴板/通知证据；
 Windows 另有本轮新增的区域截图悬停吸附（窗口/任务栏/屏幕四角）与长截图完整交互证据。
-Linux 宿主与全部可构建插件的 `.so`（含屏幕采集、框选、`session_control`、X11 剪贴板、libnotify
-通知、StatusNotifierItem 托盘，以及带 X11 分支的 `hotkey`）均已在真机加载运行；Wayland 抓屏走
+Linux 宿主与既有插件的 `.so`（含屏幕采集、框选、`session_control`、X11 剪贴板、libnotify
+通知、StatusNotifierItem 托盘，以及带 X11 分支的 `hotkey`）均已在真机加载运行；0.3.0 新增的
+`script_host.so` 随 Linux 构建产出，其脚本层真机交互未单独验证（§2）；Wayland 抓屏走
 portal 授权 + ScreenCast、框选是门户定格图 B 方案、剪贴板经 XWayland 桥接，这些平台限制仍在，
 但“能跑通”已由真机证据确认。**仍未验证的只有**：X11 多显示器 / 多 X screen / 负坐标；
 Wayland 窗口悬停（协议不允许，属平台限制）；macOS（无构建、无真机）；CI 的 Linux / macOS job
 （等下一轮结果，不随真机验证升级）。Linux 产物仍按目标发行版构建（glibc 约束见 §4.2）。
+
+**构建口径（0.3.0，仓库 15 个插件工程）**：Windows 产出宿主 + **14 个插件 DLL**（15 个工程
+减去仅 Linux 的 `session_control`）；Linux 产出宿主 + **14 个 `.so`**（15 个减去仅 Windows 的
+`long_capture`）。Windows 本机构建目录里的 `water_timestamp` / `rescan_event_probe` 等是开发期
+探针/外部 demo，**不计入仓库插件数**。
 
 ## 3. 缺口清单（要补齐需要做什么）
 
@@ -146,6 +153,10 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 > `hotkey` 的 X11 分支）同样已在本轮 Ubuntu 24（X11）/ Ubuntu 26（Wayland）真机验证；仍未验证的
 > 只剩 X11 多显示器 / 多 X screen / 负坐标、Wayland 窗口悬停（协议限制）与 macOS。
 
+> 0.3.0 新增的脚本宿主 `plugins/script_host`（Lua 5.5，Windows / Linux 都参与构建）：Windows
+> 已用 `--test-plugin` 与开发期脚本示例验证加载/启停/失败隔离；Linux 随构建产出 `.so`，脚本层
+> 真机交互未单独验证；脚本运行时本身跨平台，`host.http.request` 仅 Windows。矩阵见 §2。
+
 ### 3.4 macOS
 
 | 能力 | 要补齐什么 | 现状 / 备注 |
@@ -169,13 +180,14 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 | 平台 | configure | build | 真机运行 | 结论 |
 | --- | --- | --- | --- | --- |
 | Windows | ✅ 本机与 Windows job | ✅ | ✅ 完整采集/设置/热键/剪贴板/通知/框选 e2e（本轮 8 个脚本全绿） | 唯一完整可用平台 |
-| Linux（X11 / Wayland 共用） | ✅ 本机 WSL2 与 Linux job（ubuntu-24.04，2026-11-14 run） | ✅ 13 个 .so | 🟡 仅 `--help`，真实桌面未跑（真机见 §2/§3） | CI 只证明“能编译” |
+| Linux（X11 / Wayland 共用） | ✅ 本机 WSL2 与 Linux job（ubuntu-24.04，2026-11-14 run） | ✅ 14 个 .so | 🟡 仅 `--help`，真实桌面未跑（真机见 §2/§3） | CI 只证明“能编译” |
 | macOS | ✅ macOS job（2026-11-14 run） | ✅ CI 产物 | ❌ 无真机 | CI 只证明能编译，无真机结论 |
 
 - **Windows job**：最近一次可见的 CI run 中通过；本机真机验证（`tools/verify/`）是主要证据。
-- **Linux job**：WSL2 Ubuntu 24.04 + GCC 13.3 全量构建通过，产出宿主与 13 个 `.so`（14 个插件
-  工程减去仅 Windows 的 `long_capture`；含 `screen_capture` / `region_selector` /
-  `session_control` / `clipboard` / `notify` / `tray` 的 Linux 实现，以及带 X11 分支的 `hotkey`）；
+- **Linux job**：WSL2 Ubuntu 24.04 + GCC 13.3 全量构建通过，产出宿主与 14 个 `.so`（15 个插件
+  工程减去仅 Windows 的 `long_capture`；含 `script_host`，以及 `screen_capture` /
+  `region_selector` / `session_control` / `clipboard` / `notify` / `tray` 的 Linux 实现与带
+  X11 分支的 `hotkey`）；
   `--help` 退出 0。2026-11-14 的 CI run（ubuntu-24.04）中 Linux job 通过；CI 只跑 `--help`，
   真实桌面仍以真机验证为准。
 - **macOS job**：2026-11-14 的 CI run 中通过 configure/build；本机没有 Mac，仍无真机运行。

@@ -188,12 +188,17 @@ broker 查这些接口的提供者**"（不阻止加载，但要求宿主在顺�
    `"interfaces"`（数组，metadata 原文）与 `"dependents"`（数组，该插件消费的、只被它使用
    的已加载提供者——它的阶段子插件 id）字段，设置页插件页可据此显示/决定禁用该插件时是否弹
    子插件确认框；其它消费方忽略即可。
+   - `role == "pipeline_host"` → 设置页插件树的**一级组**（组内按 `consumes` 分能力小节）；
+   - `role == "script_host"` → **脚本运行时宿主**：设置页把它固定在「公共插件」一行（即使
+     它声明了某个能力接口也不进能力小节），它的运行期子项（脚本）走独立列表
+     `plugin_children_list`（不是注册表插件，见 [`SCRIPTING.md`](SCRIPTING.md) §8、
+     [`LISTS.md`](LISTS.md) §5.8）。分组/展示规则见 [`SETTINGS.md`](SETTINGS.md) §6.2。
 
 字段规则与校验（构建期）：
 
 | 字段 | 规则 |
 | --- | --- |
-| `role` | 可选；`^[a-z][a-z0-9_.-]*$`（空/缺省合法）。已知值 `"pipeline_host"` |
+| `role` | 可选；`^[a-z][a-z0-9_.-]*$`（空/缺省合法）。已知值 `"pipeline_host"`（流水线宿主）、`"script_host"`（脚本运行时宿主，见 `plugins/script_host`） |
 | `consumes[]` | 可选；与 `interfaces` 同一套 id 规则（`shot.*` 必须是契约里真实存在的 interface id；第三方前缀不能以 `shot.` 开头） |
 
 **注意**：`consumes` 是**声明，不是权限**——broker 不检查调用方是否声明过，它只影响排序 /

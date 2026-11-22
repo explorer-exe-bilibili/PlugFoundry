@@ -4,8 +4,8 @@
 //  settings_panel_impl.h —— 内部头：SettingsPanel 的 PIMPL 与设置页模型
 //
 //  **不是插件对外接口**：只有本插件的 .cpp 包含它。按 STYLE.md §6.8，设置页的模型
-//  （ConfigDesc / ConfigItem / ProviderSection / PluginRow）、内部状态（Impl）和跨 .cpp
-//  共用的纯值工具集中在这里；公共头 settings_panel.h 只留稳定的公开接口。
+//  （ConfigDesc / ConfigItem / ProviderSection / PluginRow / ScriptRow）、内部状态（Impl）
+//  和跨 .cpp 共用的纯值工具集中在这里；公共头 settings_panel.h 只留稳定的公开接口。
 //
 //  为什么模型类型不进公共头：它们是"声明副本 + 本地编辑缓冲 + 脏标记"的实现细节，
 //  换一种渲染方式就会变；公共头只承诺 refresh / render / apply 这些行为。
@@ -14,8 +14,13 @@
 //    · 配置项 = 宿主列表服务 shot.host.plugin_lists 的 config_list JSON 快照，
 //      条目 schema 见 document/LISTS.md；本头的 ConfigDesc 是它的一份本地副本；
 //    · 插件清单 = 同一个列表服务的 plugin_list（name/description/version/state/
-//      provides/requires/interfaces/dependents），状态与启停仍以 shot.host.plugin_registry
-//      为准；dependents 只用于"禁用被依赖插件"的确认弹窗；
+//      provides/requires/interfaces/dependents/role/consumes），状态与启停仍以
+//      shot.host.plugin_registry 为准；role/consumes/interfaces 用来构建「插件」页签的
+//      分组树（pipeline → 能力小节 → 提供者），dependents 只用于"禁用被依赖插件"的
+//      确认弹窗；
+//    · 脚本子项 = script.host 贡献的 plugin_children_list（provides/scope/state/reason），
+//      只用于脚本子组展示与即时启停（plugin_children.set_enabled / script_host.reload），
+//      不是注册表里的插件、也不进「应用」事务；
 //    · 写值/提交 = 事件总线上的 lists.update / lists.commit（不再有同步写接口），
 //      结果由 lists.updated / config.applied 回来。
 //
@@ -24,7 +29,7 @@
 //    settings_form.cpp         —— 操作条 + 配置节 + 7 种 kind 的控件
 //    settings_hotkey.cpp       —— STRING + options="hotkey" 的"按组合键录入"控件
 //    settings_color.cpp        —— STRING + options="#..." 的"预设色块 + 自定义取色"控件
-//    settings_plugin_table.cpp —— 插件管理页签（表格 + 描述 + 被依赖插件的禁用确认弹窗）
+//    settings_plugin_table.cpp —— 插件管理页签（pipeline 分组树 + 描述 + 禁用确认弹窗）
 //    settings_apply.cpp        —— 应用状态机 / 事件 / 等待超时
 // ============================================================================
 
@@ -33,6 +38,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,6 +57,31 @@ class I18n;  // 前置声明：设置页只借只读解析器，完整定义由�
 }  // namespace shot
 
 namespace settings_ui {
+
+// metadata role 字面量（document/LISTS.md §5.6 / PIPELINE.md。按 role 判定而不是插件 id：
+// 以后接 python/wasm 运行时宿主或第二条 pipeline 时不用改树代码）：
+//   · pipeline_host = 一级组（组头 + 能力小节）；
+//   · script_host   = 脚本运行时宿主本体，固定在「公共插件」一行，不作为能力小节的提供者。
+inline constexpr char kPipelineHostRole[] = "pipeline_host";
+inline constexpr char kScriptHostRole[] = "script_host";
+
+// 脚本运行时宿主对外的固定身份与协议（plugins/script_host/README.md「对外列表/事件」）：
+//   · id/owner 固定 "script.host"；
+//   · plugin_children_list 是它贡献的只读子项列表，脚本启停/失败/重载后更新；
+//   · plugin_children.set_enabled 是托管子项的即时启停事件（不进宿主的「应用」事务）；
+//   · script_host.reload 是手动热重载事件（空负载 = 全部脚本）。
+inline constexpr char kScriptHostId[] = "script.host";
+inline constexpr char kScriptChildrenListId[] = "plugin_children_list";
+inline constexpr char kScriptSetEnabledTopic[] = "plugin_children.set_enabled";
+inline constexpr char kScriptReloadTopic[] = "script_host.reload";
+
+// plugin_children_list 的脚本状态字符串（script_host 的状态机 loading → enabled/disabled/
+// failed）。设置页只做展示与"启停是否完成"的判断；字符串是对外 schema 的一部分，
+// 集中在这里避免渲染/结算两处各写一份。
+inline constexpr char kScriptStateLoading[] = "loading";
+inline constexpr char kScriptStateEnabled[] = "enabled";
+inline constexpr char kScriptStateDisabled[] = "disabled";
+inline constexpr char kScriptStateFailed[] = "failed";
 
 /**
  * @brief 操作条状态文本的语气：只影响颜色，不参与逻辑。
@@ -294,6 +325,11 @@ struct ProviderSection {
 struct PluginRow {
     shot::PluginStatus status;   /**< 注册表快照（字符串已拷成本地副本）。 */
     std::string description;     /**< plugin_list 的 metadata description；读不到列表时为空。 */
+    std::string role;            /**< plugin_list 的 metadata role（如 "pipeline_host"）；空 = 普通插件。 */
+    /** @brief plugin_list 的 metadata interfaces：本插件声明实现的能力接口 id（可空）。 */
+    std::vector<std::string> interfaces;
+    /** @brief plugin_list 的 metadata consumes：本插件（pipeline）消费的接口 id，顺序 = 声明顺序。 */
+    std::vector<std::string> consumes;
     /**
      * @brief 当前加载中、作为这个插件子插件的插件 id（plugin_list 的 dependents）。
      *
@@ -305,6 +341,77 @@ struct PluginRow {
     bool enabledNow = false;     /**< 宿主当前状态，用来判断这一行脏不脏。 */
     bool enabledPending = false; /**< 用户勾选后的目标状态，应用时才 set_enabled。 */
     std::string message;         /**< plugins.changed 带回的拒绝/失败原因；空 = 正常。 */
+};
+
+/**
+ * @brief 一条脚本插件（script.host 托管的子项）：plugin_children_list 条目的本地副本。
+ *
+ * 脚本不是已安装插件（没有 DLL / 没有注册表行），状态与启停只来自运行时贡献的只读列表
+ * （document/LISTS.md 的 plugin_children_list，owner = script.host），启停也走运行时自己的
+ * 事件（plugin_children.set_enabled）——**即时生效、不进宿主的「应用」事务**。
+ *
+ * 字段与列表 schema 一一对应；解析时把字符串全部拷成本地副本，列表重建/运行时热卸载
+ * 都不会让这里悬空。state 保留运行时给的原始字符串（enabled/disabled/loading/failed），
+ * 渲染层再映射成当前语言的状态文本；以后运行时加新状态时会显示成"未知状态"而不是崩溃。
+ */
+struct ScriptRow {
+    std::string id;                         /**< 脚本 id（plugin_children_list 的 id；owner 内唯一）。 */
+    std::string name;                       /**< 显示名（运行时已按当前语言解析，缺省回退 id）。 */
+    std::string description;                /**< 描述，可为空。 */
+    std::string version;                    /**< 版本号，可为空。 */
+    std::string state;                      /**< enabled / disabled / loading / failed（原始字符串）。 */
+    std::string reason;                     /**< 加载失败原因（state == failed 时通常非空）。 */
+    std::vector<std::string> provides;      /**< 提供的能力接口 id；空 = 纯事件/动作脚本。 */
+    std::string scope;                      /**< 归属的 pipeline id（UI 分组用）；空 = 公共脚本。 */
+    int order = 1000;                       /**< 处理器链顺序（只影响运行时，展示不用）。 */
+    bool enabled = false;                   /**< 运行时里"用户期望的开关"（failed 脚本也可能为 true）。 */
+};
+
+/**
+ * @brief 插件页树的一个能力小节：pipeline 声明的某个 consumed 接口 + 实现它的插件行。
+ *
+ * providers 指向 Impl::plugins 里的行而不是副本：同一个提供者被多条 pipeline 命中时，
+ * 树里会出现多次，但始终是同一个 PluginRow，enabledPending 天然同步（设计稿 §2 规则 3/7）。
+ * scripts 是同一个小节末尾的「脚本插件（script.host）」子组（设计稿 §2 规则 6）：脚本提供
+ * 了本接口就列在这里，同样被多条 pipeline 命中时每条都列（方案 B）。
+ * 空小节也保留在模型里，渲染时跳过——位置只在有内容时出现。
+ */
+struct PluginCapabilitySection {
+    std::string interfaceId;            /**< 接口 id（pipeline 的 consumes 元素，如 shot.image_processor）。 */
+    std::vector<PluginRow*> providers;  /**< 声明实现该接口的已安装行；顺序 = 插件加载顺序。 */
+    std::vector<ScriptRow*> scripts;    /**< 该小节末尾的脚本子组（provides 命中本接口的脚本）。 */
+};
+
+/** @brief 插件页树的一级组：一条 role == "pipeline_host" 的插件 + 它的能力小节。 */
+struct PluginPipelineGroup {
+    PluginRow* pipeline = nullptr;                 /**< 组头行（指向 Impl::plugins）。 */
+    std::vector<PluginCapabilitySection> sections; /**< consumes 去重后的接口，顺序 = 声明顺序。 */
+    std::size_t stagePluginCount = 0;              /**< 组内去重后的原生提供者数（脚本不计入）。 */
+    /** @brief 组末尾的脚本子组（纯动作脚本：provides 为空且 scope == 本 pipeline id）。 */
+    std::vector<ScriptRow*> actionScripts;
+};
+
+/**
+ * @brief 插件页的展示树（设计稿 build/design/plugin-tree-ui.md §2）。
+ *
+ * 只用于渲染：**不表达归属或权限**，也不改启停语义；节点关系全部由 metadata 的
+ * role / consumes / interfaces 与脚本列表的 provides / scope 计算（数据形状不进 ABI）。
+ * available == false（没有任何 pipeline_host 行 / 读不到 plugin_list）时渲染回落成
+ * 原来的平铺插件表，老宿主行为不变。
+ *
+ * scriptHost / scriptRuntimeLoaded 描述脚本运行时本体的状态：本体行仍在「公共插件」平铺
+ * （设计稿 §2 规则 6），但脚本子组只在运行时加载成功时才有内容；被禁用/卸载时公共区
+ * 的脚本子组显示「运行时未加载」占位行（空数据无法再按 pipeline 分组）。
+ */
+struct PluginTree {
+    std::vector<PluginPipelineGroup> pipelines; /**< 一级组，顺序 = 插件加载顺序。 */
+    std::vector<PluginRow*> publicPlugins;      /**< 不属于任何组/小节的插件行，最后平铺。 */
+    std::vector<std::string> sharedPluginIds;   /**< 被多条 pipeline 命中的提供者 id（显示「共享」）。 */
+    std::vector<ScriptRow*> publicScripts;      /**< 公共插件区末尾脚本子组：无 scope / 无能力匹配的脚本。 */
+    std::vector<std::string> sharedScriptIds;   /**< 出现在多条 pipeline 里的脚本 id（显示「共享」）。 */
+    PluginRow* scriptHost = nullptr;            /**< role == "script_host" 的本体行；空 = 未安装。 */
+    bool scriptRuntimeLoaded = false;           /**< 本体行已启用且状态为 loaded（脚本列表可信）。 */
+    bool available = false;                     /**< false = 没有 pipeline 组，回落平铺表。 */
 };
 
 /**
@@ -396,10 +503,23 @@ struct SettingsPanel::Impl {
 
     std::vector<ProviderSection> sections;         // 配置提供者，渲染时 core 固定在最前
     std::vector<ProviderSection> removedSections;  // 上次刷新后消失的提供者：灰掉显示一节
-    std::vector<PluginRow> plugins;                // 插件管理表
+    std::vector<PluginRow> plugins;                // 插件管理页签的行（状态/启停的唯一来源）
+    std::vector<ScriptRow> scripts;                // script.host 的 plugin_children_list 快照（脚本子项）
+    PluginTree pluginTree;                         // 插件页展示树：pipeline → 能力小节 → 行
+    std::map<std::string, bool> pipelineExpanded;  // pipeline 组展开状态（按插件 id 记，缺省展开）
+    int pluginRowSerial = 0;                       // 本帧插件行的出现序号（ImGui id 去重用）
     HotkeyCapture hotkeyCapture;                   // 热键录入会话（settings_hotkey.cpp）
     ColorCustomEdit colorCustom;                   // 自定义颜色取色会话（settings_color.cpp）
     DependentsDisableConfirm dependentsDisableConfirm;  // 被依赖插件的禁用确认（settings_plugin_table.cpp）
+
+    // ---- 脚本即时启停 / 重新加载的等待状态（不走 ApplyPhase：脚本不进「应用」事务） ----
+    // 同一时间只处理一个脚本操作（控件置灰）；脚本运行时处理完会更新 plugin_children_list，
+    // 宿主随后发 lists.changed(list=plugin_children_list)，那时清等待并刷新。等不到时按
+    // 5 秒超时兜底——运行时没加载 / 事件被丢 / 脚本列表没有变化都可能等不到通知。
+    std::string scriptToggleId;   // 正在启停的脚本 id；空 = 没有进行中的启停
+    bool scriptToggleTarget = false;  // 启停目标（true = 启用）
+    bool scriptReloading = false;     // 正在等待全部脚本重新加载
+    std::chrono::steady_clock::time_point scriptWaitDeadline;  // 脚本操作的超时时刻
 
     bool configUnavailable = false;    // 读不到 config_list（老宿主 / 列表服务缺失 / JSON 坏了）
     std::string configUnavailableReason;  // 降级原因文本，直接显示在配置区顶部
@@ -425,6 +545,8 @@ struct SettingsPanel::Impl {
     void refresh();
     void refreshConfig();
     void refreshPlugins();
+    /** @brief 读 plugin_children_list 重建 Impl::scripts（只解析，不重建树；调用方随后重建）。 */
+    void refreshScripts();
     bool hasPendingChanges() const;
     bool hasPendingConfigChanges() const;
     bool hasPendingPluginChanges() const;
@@ -448,6 +570,56 @@ struct SettingsPanel::Impl {
      */
     static void mergeDirtyValues(const std::vector<ProviderSection>& previous,
                                  std::vector<ProviderSection>& sections);
+
+    /**
+     * @brief 把 plugin_children_list 的 JSON 文本解析成 ScriptRow 模型（纯函数，不做 I/O）。
+     *
+     * 坏条目单独跳过（缺 id / 不是对象），不让一条脏数据毁掉整个脚本子组；列表本身不是
+     * 合法 JSON 数组时返回 false 并清空 out（调用方按"暂时没有脚本数据"降级）。
+     *
+     * @param[in]  text plugin_children_list 的 JSON 数组文本。
+     * @param[out] out  解析结果，保持列表顺序（运行时按脚本 id 升序发布）。
+     * @return true = 是合法 JSON 数组；false = 空串 / 语法错误 / 不是数组。
+     */
+    static bool parseScriptListJson(std::string_view text, std::vector<ScriptRow>& out);
+
+    /**
+     * @brief 用当前 plugins + scripts 重建 pluginTree（pipeline → 能力小节/脚本子组 + 公共插件）。
+     *
+     * 原生插件规则（设计稿 §2，数据来自 plugin_list 的 role/consumes/interfaces）：
+     *   1. 一级组 = role == "pipeline_host" 的行，顺序 = 插件加载顺序；
+     *   2. 每组的 sections = consumes 去重保序，providers = 其它行里 interfaces 含该接口的；
+     *   3. role == "script_host" 的行不作为任何小节的提供者，固定在「公共插件」一行；
+     *   4. 同一插件在同一条 pipeline 组内只出现一次（第一个命中的小节）；
+     *   5. 被多条 pipeline 命中的提供者记录到 sharedPluginIds（渲染加「共享」标记）；
+     *   6. 公共插件 = 不是 pipeline 节点、也不在任何小节的其余行（含 script_host 本体）；
+     *   7. 没有 pipeline_host 行时 available=false，渲染回落平铺表。
+     *
+     * 脚本子组规则（设计稿 §2 规则 6，数据来自 plugin_children_list 的 provides/scope）：
+     *   1. provides 命中某 pipeline 的能力小节接口 → 该小节末尾的脚本子组；同一 pipeline
+     *      组内只放第一个命中的小节（组内去重）；
+     *   2. 纯动作脚本（provides 为空）且 scope == 某 pipeline id → 该 pipeline 组末尾子组；
+     *   3. 其余（无 scope / 无匹配）→ 公共插件区末尾子组；
+     *   4. 同一脚本出现在多条 pipeline 里 → sharedScriptIds（渲染「共享」）。
+     *
+     * 树里存的是 PluginRow* / ScriptRow*，刷新模型后必须整棵重建，不能跨刷新持有。
+     */
+    void rebuildPluginTree();
+
+    /** @brief pipeline 组是否展开（缺省展开；用户折叠过的状态按插件 id 记在 Impl 里）。 */
+    bool isPipelineExpanded(const std::string& pluginId) const;
+
+    /** @brief 一个提供者是否被多条 pipeline 命中（渲染灰字「共享」标记）。 */
+    bool isSharedPlugin(const std::string& pluginId) const;
+
+    /** @brief 一个脚本是否出现在多条 pipeline 里（渲染灰字「共享」标记）。 */
+    bool isSharedScript(const std::string& scriptId) const;
+
+    /** @brief 按脚本 id 找 ScriptRow；找不到返回 nullptr（脚本被删除/重命名时可能发生）。 */
+    ScriptRow* findScriptRow(const std::string& scriptId);
+
+    /** @brief 是否有进行中的脚本启停/重新加载（期间脚本控件置灰并显示「处理中…」）。 */
+    bool isScriptWaitActive() const;
 
     /** @brief 按 owner + id 找配置项；找不到返回 nullptr。 */
     ConfigItem* findConfigItem(const std::string& owner, const std::string& key);
@@ -503,8 +675,69 @@ struct SettingsPanel::Impl {
      * 不会把「常规」页的配置区一起挤掉（反过来也一样）。
      */
     void renderPluginPage();
+    /**
+     * @brief 画插件管理表的外壳（标题 + 4 列表格 + 表头），内容按树可用性分派。
+     *
+     * 树可用（至少一条 pipeline_host）时画 pipeline → 能力小节 → 提供者 + 公共插件；
+     * 否则保持老行为：平铺列表（老宿主 / 没有流水线插件时位置不变）。
+     */
     void renderPluginTable();
-    void renderPluginRow(PluginRow& row);
+    /** @brief 树内容：每组组头（可折叠）+ 非空能力小节 + 公共插件区。 */
+    void renderPluginTreeContent();
+    /** @brief 平铺内容：老宿主 / 没有 pipeline_host 时的兼容渲染。 */
+    void renderFlatPluginContent();
+    /** @brief 画一条 pipeline 组：组头行 + 展开时的能力小节与提供者。 */
+    void renderPipelineGroup(PluginPipelineGroup& group);
+    /** @brief 画 pipeline 组头行（勾选 / 展开箭头 + 名称(id) + N 个阶段插件 / 版本 / 状态）。 */
+    void renderPipelineHeaderRow(PluginPipelineGroup& group);
+    /** @brief 画能力小节标题行（缩进；标题 = 接口 id 的 i18n 显示名，未知接口显示 id）。 */
+    void renderPluginSectionTitle(const PluginCapabilitySection& section);
+    /** @brief 画「公共插件」区标题行（固定在一级组最后）。 */
+    void renderPublicPluginsTitle();
+    /** @brief 画「脚本插件（script.host）」子组标题行（能力小节 / pipeline 组 / 公共区共用）。 */
+    void renderScriptGroupTitle(int indentLevel);
+    /** @brief 画公共插件区末尾的脚本子组（运行时未加载时画「运行时未加载」占位行）。 */
+    void renderPublicScriptSubgroup();
+    /**
+     * @brief 画一行脚本子项（缩进；勾选即时生效，不走「应用」）。
+     * @param[in,out] script      脚本行；勾选只发布即时启停事件，不改模型（等列表刷新回填）。
+     * @param[in]     indentLevel 缩进层级（能力小节子组 / pipeline 动作子组 / 公共子组）。
+     * @param[in]     shared      true = 该脚本出现在多条 pipeline 里，名称后加「共享」。
+     */
+    void renderScriptRow(ScriptRow& script, int indentLevel, bool shared);
+    /** @brief 脚本行第 1 列：即时启停勾选（等待/处理中置灰）。 */
+    void renderScriptEnabledCell(ScriptRow& script);
+    /** @brief 脚本行第 4 列：状态（已运行/已禁用/加载中/加载失败+reason tooltip）+「重新加载」。 */
+    void renderScriptStatusCell(ScriptRow& script);
+    /** @brief 占位行（没有可勾选的子项，如「运行时未加载」）：第 2 列缩进灰字。 */
+    void renderScriptPlaceholderRow(int indentLevel, const char* text);
+    /**
+     * @brief 脚本运行时本体行第 4 列的附加信息：「N 个脚本（M 个加载失败）」/「运行时未加载」。
+     *
+     * 只在 role == "script_host" 的本体行调用；计数来自 Impl::scripts 快照。能不能用脚本
+     * 子组由传进来的本体行状态决定（不依赖树是否可用），平铺回落模式下提示也准确。
+     *
+     * @param[in] row 脚本运行时本体的插件行（调用方保证 role == "script_host"）。
+     */
+    void renderScriptHostSummary(const PluginRow& row) const;
+    /**
+     * @brief 画一行普通插件（公共插件 / 能力小节下的提供者）。
+     * @param[in,out] row         插件行；勾选只改这一行的 enabledPending。
+     * @param[in]     indentLevel 缩进层级（0 = 一级行，2 = 能力小节下的提供者）。
+     * @param[in]     shared      true = 该提供者被多条 pipeline 命中，名称后加「共享」。
+     */
+    void renderPluginRow(PluginRow& row, int indentLevel, bool shared);
+    /** @brief 第 1 列：启用勾选（入口置灰；有 dependents 时先弹禁用确认）。 */
+    void renderPluginEnabledCell(PluginRow& row);
+    /** @brief 第 3 列：版本。 */
+    void renderPluginVersionCell(PluginRow& row);
+    /** @brief 第 4 列：状态 + 拒绝/失败原因。 */
+    void renderPluginStatusCell(PluginRow& row);
+    /**
+     * @brief 接口 id 的显示名：settings_ui.iface.<接口 id> 译文 → 接口 id 原文。
+     * @param[in] interfaceId 接口 id（如 shot.image_processor）。
+     */
+    std::string interfaceDisplayName(const std::string& interfaceId) const;
 
     // ---- 被依赖插件的禁用确认（settings_plugin_table.cpp） ----
     /**
@@ -672,6 +905,37 @@ struct SettingsPanel::Impl {
     void onListsUpdated(std::string_view payload);
     void setStatus(Tone tone, std::string text);
     void checkWaitTimeout();
+
+    // ---- 脚本即时启停 / 重新加载（settings_apply.cpp；不进 ApplyPhase，不占「应用」） ----
+    /**
+     * @brief 即时启用/禁用一个脚本：发布 plugin_children.set_enabled 并进入等待状态。
+     *
+     * 脚本是运行时托管的子项，不走宿主的 plugin_registry/「应用」事务：勾选立刻发事件，
+     * 运行时处理完会更新 plugin_children_list，宿主随后发 lists.changed 回来。等待期间
+     * 脚本控件置灰（同一时间只处理一个操作），操作条显示提示；失败只影响状态条与日志。
+     *
+     * @param[in] script  目标脚本（只读 id/name；不改脚本字段，等列表刷新回填状态）。
+     * @param[in] enabled 目标状态（true = 启用）。
+     */
+    void setScriptEnabled(ScriptRow& script, bool enabled);
+
+    /** @brief 请求全部脚本重新加载：发布 script_host.reload（空负载）并进入等待状态。 */
+    void requestScriptReload();
+
+    /**
+     * @brief 收到 plugin_children_list 变化后清掉等待状态并更新操作条。
+     *
+     * 启停成功判据：目标脚本仍存在且 enabled == 目标值（列表是运行时的事实来源）；
+     * 还没变就继续等（可能是别的脚本触发的列表变化），等不到由超时兜底。
+     * 重新加载没有逐项结果：收到列表变化即视为完成（仍失败的脚本会继续显示失败原因）。
+     */
+    void finishScriptWait();
+
+    /** @brief 每帧检查脚本等待超时（运行时没确认时别让脚本控件永远置灰）。 */
+    void checkScriptWaitTimeout();
+
+    /** @brief 脚本运行时被禁用/卸载：取消进行中的脚本操作并提示（等不来列表变化了）。 */
+    void cancelScriptWaitForRuntimeGone();
 
     /** @brief 是否有进行中的提交（任一等待阶段）。 */
     bool isBusy() const;

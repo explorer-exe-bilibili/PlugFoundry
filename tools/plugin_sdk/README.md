@@ -1,8 +1,9 @@
-# tools/plugin_sdk —— 离线 SDK 的模板与一句话 demo
+# tools/plugin_sdk —— 离线 SDK 的模板、示例库与脚手架
 
-> 这份文件给**维护者**看：`tools/plugin_sdk/` 是离线插件 SDK 的"内容源"，会被
-> `cmake/export_sdk.cmake` 原样导出到 `<SDK>/templates/`、`<SDK>/demos/` 与
-> `<SDK>/tools/new_plugin.cmake`；其中 `pipeline/` 单独导出成 **Pipeline SDK 叠加包**
+> 这份文件给**维护者**看：`tools/plugin_sdk/` 是离线插件 SDK 的**模板、示例库与脚手架**
+> 的内容源，会被 `cmake/export_sdk.cmake` 原样导出到 `<SDK>/templates/`、`<SDK>/demos/`、
+> `<SDK>/examples/` 与 `<SDK>/tools/new_plugin.cmake`；其中 `pipeline/` 单独导出成
+> **Pipeline SDK 叠加包**
 > （`<SDK>/pipeline/`，再打成 `plugin-shot-pipeline-sdk-<版本>-win64.zip`）。
 > 插件作者看的是导出后的 `<SDK>/README.md` 与 `<SDK>/docs/AUTHORING.md`，**不是**本文件。
 
@@ -19,22 +20,31 @@ tools/plugin_sdk/
 │   ├── README.md           #   叠加包说明：broker / role / consumes / 与核心 SDK 的关系
 │   └── templates/
 │       └── pipeline_host/  #   最小流水线插件模板（事件订阅 + broker 取表 + worker 线程）
-├── demos/                  # 一句话需求 demo：完整、可直接编译、不依赖 OpenCV
+├── demos/                  # 更早的两个"一句话 demo"：完整、可直接编译、不依赖 OpenCV
 │   ├── watermark/          #   "每次截图后，在图片右下角加上拍摄时间水印。"
 │   └── archive/            #   "截图保存后自动按日期归档到「年-月-日」文件夹。"
+├── examples/               # ★ 按类型索引的示例库（进核心 SDK，DSH 按类型自取）
+│   ├── index.json          #   机器可读索引：name/type/description/provides/...
+│   ├── fetch.ps1 fetch.sh  #   只取一个示例（release / repo 两种源，支持镜像环境变量）
+│   ├── action_archive/     #   Generic：事件动作 + 配置项 + worker 线程
+│   ├── action_tray_hotkey/ #   Generic（零能力）：托盘/热键/CLI 数据贡献
+│   ├── processor_mosaic/   #   image_processor：右下角马赛克
+│   ├── saver_custom/       #   image_saver：目录 + 文件名模板 + PNG
+│   ├── capture_gdi/        #   screen_capture：Windows GDI（非 Windows 跳过）
+│   └── pipeline_lite/      #   pipeline_host：broker 借采集/保存能力的小流水线
 ├── licenses/               # 随 SDK 分发的第三方许可证（nlohmann / stb）
-└── new_plugin.cmake        # 脚手架：拷模板 + 替换占位符（SDK 线维护）
+└── new_plugin.cmake        # 脚手架：拷模板/示例 + 替换占位符（SDK 线维护）
 ```
 
-三类内容的区别：
+四类内容的区别：
 
-| | 模板（templates/） | demo（demos/） | 流水线模板（pipeline/templates/） |
-| --- | --- | --- | --- |
-| 定位 | 骨架：作者要改名字/配置/文案 | 成品：一个真实的一句话说需求 | 骨架：一条"宿主不知道"的流水线 |
-| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 | 有（同一套占位符） |
-| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） | 由 `new_plugin.cmake` 生成 |
-| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` | ✅ 单独 zip 的 `<SDK>/pipeline/templates/` |
-| metadata 特点 | 具名能力 + `requires` | 同左 | `role: pipeline_host` + `consumes`、`interfaces: []` |
+| | 模板（templates/） | demo（demos/） | 示例库（examples/） | 流水线模板（pipeline/templates/） |
+| --- | --- | --- | --- | --- |
+| 定位 | 骨架：作者要改名字/配置/文案 | 早期"一句话 demo" | 成品：按类型参考、能直接跑 | 骨架：一条"宿主不知道"的流水线 |
+| 占位符 | 有（`{{TARGET}}` 等） | 无，直接可编译 | 无，直接可编译 | 有（同一套占位符） |
+| 目标名 / 插件 id | 由 `new_plugin.cmake` 生成 | 固定（`watermark` / `"demo.watermark"`） | 固定（如 `processor_mosaic` / `"example.processor_mosaic"`） | 由 `new_plugin.cmake` 生成 |
+| 随 SDK 发布 | ✅ `<SDK>/templates/` | ✅ `<SDK>/demos/` | ✅ `<SDK>/examples/`（核心包） | ✅ 单独 zip 的 `<SDK>/pipeline/templates/` |
+| metadata 特点 | 具名能力 + `requires` | 同左 | 覆盖 generic / processor / saver / capture / pipeline_host | `role: pipeline_host` + `consumes`、`interfaces: []` |
 
 ## 2. 占位符
 
@@ -79,6 +89,16 @@ cmake --build D:\work\acme_foo\build
 可用模板：`generic` / `image_processor` / `image_saver` / `lib_provider`。
 流水线插件用 Pipeline 叠加包里的 `pipeline_host` 模板（不在核心 SDK 的 `templates/`，
 脚手架要加 `-DTEMPLATES_DIR=<SDK>/pipeline/templates`，见 `pipeline/README.md`）。
+
+也可直接拷一个现成示例（`-DEXAMPLE` 与 `-DTEMPLATE` 二选一；示例没有占位符，原样复制）：
+
+```bat
+cmake -DEXAMPLE=action_archive -DDEST=D:\\work\\acme_archive ^
+      -P D:\\work\\sdk\\tools\\new_plugin.cmake
+```
+
+可用示例名 = `examples/index.json` 里的 `name`；需求→类型→示例的对照表、示例能力矩阵
+与 **DSH 自取示例的三段式流程**见 `document/PLUGIN_TYPES.md`（导出后 `docs/PLUGIN_TYPES.md`）。
 
 产物（`shot_add_plugin()` 的默认布局）：
 
@@ -160,15 +180,16 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 
 ## 7. 一句话需求 → 该抄哪个
 
-| 一句话需求 | 起点 | 用到的能力 / 数据 |
+| 一句话需求 | 起点（完整示例优先） | 用到的能力 / 数据 |
 | --- | --- | --- |
 | "每次截图后，在图片右下角加上拍摄时间水印。" | `demos/watermark/` | `shot.image_processor` + `shot.configurable`；内置 5x7 点阵字体 |
-| "截图保存后自动按日期归档到「年-月-日」文件夹。" | `demos/archive/` | `shot.configurable` + 订阅 `capture.done` + 自己的 worker 线程 |
-| "给截图加个滤镜 / 调亮度 / 打马赛克" | `templates/image_processor/` | `shot.image_processor` + `shot.configurable` |
-| "换个保存格式 / 目录 / 文件名规则" | `templates/image_saver/` | `shot.image_saver` + `shot.configurable` |
-| "只订阅事件、加配置项、给托盘加命令" | `templates/generic/` | `shot.configurable` + `capture.done` + `tray_command_list` |
+| "截图保存后自动按日期归档到「年-月-日」文件夹。" | `examples/action_archive/` | `shot.configurable` + 订阅 `capture.done` + 自己的 worker 线程 |
+| "给截图加个滤镜 / 调亮度 / 打马赛克" | `examples/processor_mosaic/` | `shot.image_processor` + `shot.configurable` |
+| "换个保存格式 / 目录 / 文件名规则" | `examples/saver_custom/` | `shot.image_saver` + `shot.configurable` + stb |
+| "只订阅事件、加配置项、给托盘加命令" | `examples/action_tray_hotkey/` | `lists.add`（托盘/热键/CLI）+ `capture.done` |
+| "替换抓屏 / 自定义采集" | `examples/capture_gdi/`（仅 Windows） | `shot.screen_capture` + GDI |
 | "我这个插件只是把某个库带进进程" | `templates/lib_provider/` | `shot.lib_provider` + metadata `provides` |
-| "新增一条流水线（录屏/连拍/OCR…），宿主零改动" | `pipeline/templates/pipeline_host/` | `shot.host.capabilities` broker + `role: pipeline_host` + `consumes` + 事件总线 + worker 线程 |
+| "新增一条流水线（录屏/连拍/OCR…），宿主零改动" | `examples/pipeline_lite/` 或 `pipeline/templates/pipeline_host/` | `shot.host.capabilities` broker + `role: pipeline_host` + `consumes` + 事件总线 + worker 线程 |
 
 更多示例（屏幕采集、UI 提供者、OpenCV 叠加包）见 SDK `docs/AUTHORING.md`。
 
@@ -202,6 +223,29 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 - 该次验证只覆盖离线编译（宿主二进制由 Lead 在集成阶段构建），`--test-plugin` 由
   Lead 在 0.2.0 宿主集成后统一跑。
 
+2026-11-22 追加 **示例库（`examples/`）**验证（最终资产是本次重建的
+`dist/plugin-shot-sdk-0.2.0-win64.zip`）：
+
+- `export_sdk` / `package_sdk` exit 0；核心包 273 个文件，`examples/index.json` +
+  6 个示例目录 + `fetch.ps1`（UTF-8+BOM+CRLF）/ `fetch.sh`（LF）都在 zip 里，
+  `docs/PLUGIN_TYPES.md` 已导出；
+- 用**解压出的 SDK zip**（不是仓库 `sdk/`）离线构建 `action_archive` /
+  `processor_mosaic` / `pipeline_lite`：三工程 Release 构建 exit 0，产物
+  `<build>/bin/plugins/<target>.dll`；
+- 同一批 DLL 用 Release 宿主
+  `build/Windows-release/bin/Plugin-shot.exe --test-plugin` 自检：三个都 exit 0
+  （`result=pass`，`summary.fail=0`；action_archive 15 pass / processor_mosaic 20 pass /
+  pipeline_lite 9 pass）；
+- 其余三个示例（`action_tray_hotkey` / `saver_custom` / `capture_gdi`）也在同一份
+  解压 SDK 上离线构建 + 自检通过（六个示例全部 `result=pass`，`fail=0`）；
+- `<SDK>/tools/new_plugin.cmake -DEXAMPLE=saver_custom -DDEST=<目录>` 在解压出的
+  SDK 上生成成功（自动探测 `<SDK>/../examples`）；
+- `examples/fetch.ps1` / `fetch.sh` 的 release 与 repo 两条路径用本机镜像服务验证
+  （同一份代码路径；`-Name`、`-Dest`、`-Source release|repo`、sha256 校验、tar 只抽
+  目标目录、zip 回退都跑通）。真实 GitHub 上 v0.2.0 还没有 release 资产、main 分支
+  也还不含示例库目录（示例是本次未提交改动），所以默认源当前会给出可行动的报错；
+  维护者提交/发布后即可直接使用。
+
 ## 9. 已知限制
 
 - **模板/ demo 只覆盖"核心包"能编译的东西**：`shot.screen_capture`、`shot.ui_provider`
@@ -219,7 +263,8 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 
 - [ ] 改了模板/ demo 的 CMakeLists 路径约定后，同步改本文件 §3 与各 README 的构建命令
 - [ ] 改了占位符集合后，同步改 `new_plugin.cmake` 与本文件 §2
-- [ ] 新增模板/ demo 后，同步改本文件 §1、§7 与 `cmake/export_sdk.cmake` 的导出门禁
+- [ ] 新增模板/ demo / 示例后，同步改本文件 §1、§7、`examples/index.json`、
+      `document/PLUGIN_TYPES.md` 与 `cmake/export_sdk.cmake` 的导出/打包门禁
 - [ ] 改了 `pipeline/` 后，同步改 `document/README_SDK.md` §6.5、`document/SDK_DOCS.md`
       映射表与 `cmake/package_sdk.cmake` 的 Pipeline 门禁，并重跑 `package_sdk` 验证第三个 zip
 - [ ] 每次改完至少用 SDK zip 跑一次 §8 的六工程编译 + 两个 demo 自检 + pipeline 模板离线编译

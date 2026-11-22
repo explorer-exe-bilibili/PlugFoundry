@@ -25,6 +25,15 @@ description: Use when the user wants to add a feature to Plugin-shot (the plugin
 | 新增一条流水线（录屏/连拍/批处理/OCR 编排） | `role: "pipeline_host"` + `consumes` + 能力代理 `shot.host.capabilities`（pipeline 叠加包，0.2.0 起） | `pipeline_host` |
 | 自定义窗口/覆盖层/托盘、替换抓屏 | `shot.ui_provider` / `shot.screen_capture` | 无模板，默认劝退 |
 
+**先抄一个能跑的**：SDK 的 `examples/index.json` 是按类型的完整示例索引（Generic /
+image_processor / image_saver / screen_capture / pipeline_host），需求→示例的对照表与
+**自取示例的三段式流程**见 SDK `docs/PLUGIN_TYPES.md`。没有本地示例时按
+"本地 SDK → `examples/fetch.ps1|fetch.sh` → raw/codeload" 三段取，不要凭记忆重写一个。
+
+**还有一条零编译路径**：一次性像素效果、或截图后做件事，可以写成 `scripts/` 下的 Lua 脚本插件
+（`script_host` 加载，**不需要 SDK、不需要编译**）；取舍与 API 见宿主仓库
+`document/SCRIPTING.md` §1/§13（SDK 文档内为 `docs/SCRIPTING.md`）。
+
 **做不了 / 要改宿主源码的**（不要写代码，按话术向用户解释）：
 
 | 需求 | 结论 |
@@ -80,6 +89,10 @@ ninja --version            # 或 cmake --build 自动调用的 Ninja
    （得到 `pipeline/`：说明 + `pipeline_host` 模板），用 `-DTEMPLATE=pipeline_host` 生成工程。
 5. 解压到缓存目录，不要污染用户工程。下载/校验/离线回退的完整阶梯见
    [SDK 获取](references/sdk-acquire.md)。
+6. **只要示例时不必下载整包**：`<SDK>/examples/fetch.ps1|fetch.sh -Name <示例> -Dest <目录>`
+   会从 release 的 SDK zip（默认）或仓库 codeload tar.gz（`-Source repo`）里只抽出目标
+   示例；离线就复制本机 SDK 的 `examples/<name>`。三段式与 raw/codeload 命令见
+   `docs/PLUGIN_TYPES.md` §4。
 
 ## 3. 生成工程（模板 + 脚手架）
 
@@ -97,6 +110,9 @@ cmake -DTEMPLATE=generic \
 - `TEMPLATE` ∈ `generic` / `image_processor` / `image_saver` / `lib_provider` /
   `pipeline_host`（最后这个来自 pipeline 叠加包）；
   `DEST` 必须不存在或为空（覆盖要 `-DFORCE=ON`）。
+- 想直接抄一个**能跑的完整示例**时用 `-DEXAMPLE=<name>`（与 `-DTEMPLATE` 二选一）：
+  `cmake -DEXAMPLE=action_archive -DDEST=<工程目录> -P <SDK>/tools/new_plugin.cmake`；
+  可用 name 见 `examples/index.json`，示例没有占位符、原样拷贝。
 - 占位符 `{{TARGET}} {{PLUGIN_ID}} {{PLUGIN_NAME}} {{PLUGIN_DESCRIPTION}} {{VERSION}} {{OWNER}}`
   由脚手架替换；`PLUGIN_ID` 含 `.` 时目标名自动变成下划线（`acme_timestamp`）。
 - **先定 id 再写代码**：owner、i18n key、lists 贡献、配置 key 全部用它。
@@ -203,10 +219,14 @@ cmake --build build -j
 
 - [能力决策表](references/capability-decision.md) — 需求→能力/事件/列表 + 边界话术
 - [SDK 获取](references/sdk-acquire.md) — 版本/URL/缓存/sha256/离线回退
-- [模板说明](references/templates.md) — 4 个模板、占位符、改哪里
+- [模板说明](references/templates.md) — 5 个模板 + 6 个完整示例、占位符、改哪里
 - [Authoring 速查](references/authoring.md) — 骨架/metadata/config/i18n/lists/线程
 - [构建与自检](references/build-and-test.md) — 命令、错误分类、`--test-plugin` 输出
 - [交付](references/deliver.md) — 安装/验证/卸载、交付模板、风险提示
+- **示例库 / 自取**：SDK `examples/index.json`（类型索引）与 `docs/PLUGIN_TYPES.md`
+  （需求→类型→示例、能力矩阵、fetch 与 raw/codeload 三段式）；`examples/` 里有
+  action_archive / action_tray_hotkey / processor_mosaic / saver_custom / capture_gdi /
+  pipeline_lite 六个完整工程。
 - **流水线插件（0.2.0+）**：SDK 叠加包 `plugin-shot-pipeline-sdk-<ver>-win64.zip` 的
   `pipeline/README.md` 与模板 `pipeline/templates/pipeline_host/`；宿主侧完整说明见 SDK
   `docs/PIPELINE.md`（能力代理 `shot.host.capabilities`、`role`/`consumes`、录屏伪代码、常见错误）。

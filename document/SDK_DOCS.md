@@ -12,6 +12,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | --- | --- | --- | --- |
 | `document/README_SDK.md` | `README.md` | 原文拷贝 | SDK 总览/目录/构建/ABI 约定 |
 | `document/AUTHORING.md` | `docs/AUTHORING.md` | 原文拷贝 | **插件开发单一事实源**（14 节教程） |
+| `document/PLUGIN_TYPES.md` | `docs/PLUGIN_TYPES.md` | 原文拷贝 | 需求→类型→示例索引、DSH 自取示例三段式、示例能力矩阵 |
 | `document/PLUGIN_TEST.md` | `docs/PLUGIN_TEST.md` | 原文拷贝 | `--test-plugin` 自检手册（检查项/JSON/退出码/局限） |
 | `document/METADATA.md` | `docs/METADATA.md` | 原文拷贝 | metadata 字段/依赖/加载顺序 |
 | `document/ABI_POLICY.md` | `docs/ABI_POLICY.md` | 原文拷贝 | 只追加规则、id/key 登记表 |
@@ -19,6 +20,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `document/EVENT_BUS.md` | `docs/EVENT_BUS.md` | 原文拷贝 | 主题/线程/64 KiB |
 | `document/CAPTURE.md` | `docs/CAPTURE.md` | 原文拷贝 | 采集/处理/保存流水线 |
 | `document/PIPELINE.md` | `docs/PIPELINE.md` | 原文拷贝 | 流水线插件化：broker、`role`/`consumes`、第三方接口、加新流水线的步骤 |
+| `document/SCRIPTING.md` | `docs/SCRIPTING.md` | 原文拷贝（**预期映射**，导出接入见下方“待补齐”） | 脚本插件（Lua）：脚本包格式、`host.*`/`img` API、状态机、示例与 DSH 指引；脚本不需要 SDK |
 | `document/I18N.md` | `docs/I18N.md` | 原文拷贝 | 语言表/两个 i18n 列表/回退链 |
 | `document/SETTINGS.md` | `docs/SETTINGS.md` | 原文拷贝 | config_list、控件映射、提交语义 |
 | `document/PLATFORMS.md` | `docs/PLATFORMS.md` | 原文拷贝 | 平台矩阵（含未验证项） |
@@ -31,6 +33,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 根 `LICENSE` / `NOTICE` | `LICENSE` / `NOTICE` | 原文拷贝 | 宿主与第三方声明 |
 | `tools/plugin_sdk/templates/` | `templates/` | 整树拷贝 | `generic` / `image_processor` / `image_saver` / `lib_provider` |
 | `tools/plugin_sdk/demos/` | `demos/` | 整树拷贝 | `watermark` / `archive` 完整示例工程 |
+| `tools/plugin_sdk/examples/` | `examples/` | 整树拷贝（进核心包） | `index.json` + 6 个按类型示例 + `fetch.ps1` / `fetch.sh` 自取脚本 |
 | `tools/plugin_sdk/pipeline/` | `pipeline/`（Pipeline SDK 叠加包） | 整树拷贝（单独打 zip） | `pipeline_host` 模板 + 叠加包 README；**不进核心包**，见 `plugin-shot-pipeline-sdk-<ver>-<平台>.zip` |
 | `tools/plugin_sdk/new_plugin.cmake` | `tools/new_plugin.cmake` | 原文拷贝 | 纯 `cmake -P` 脚手架 |
 | `skills/plugin-shot-dev/` | `skill/plugin-shot-dev/` | 整树拷贝 | `SKILL.md` + `references/`（6 份） |
@@ -46,6 +49,8 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 
 - 文档版本页眉（见 §2.2）尚未由导出脚本注入；`docs/*.md` 缺失目前只 WARN，打包门禁
   只要求 ≥3 份。
+- `document/SCRIPTING.md` → `docs/SCRIPTING.md` 的导出**尚未接入** `export_sdk.cmake`（静态
+  分支合并时统一加入导出列表）；在接入前打包门禁只要求 `docs/*.md` ≥ 3 份，不会因缺这份报错。
 
 ## 2. 防漂移策略
 
@@ -80,8 +85,10 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | metadata 语义 | `document/METADATA.md` | 导出拷贝 |
 | 列表/事件/i18n/设置 | `document/LISTS.md` 等 | 导出拷贝 |
 | 插件开发教程 | `document/AUTHORING.md` | 导出拷贝 |
+| 脚本插件 API/语义 | `document/SCRIPTING.md` | 导出拷贝（预期映射，接入见 §1“待补齐”） |
 | DSH 工作流 | `skills/plugin-shot-dev/SKILL.md` | 导出拷贝 |
 | 模板工程 | `tools/plugin_sdk/templates/` | 整树拷贝 |
+| 示例库 / 索引 / 自取脚本 | `tools/plugin_sdk/examples/` | 整树拷贝（核心包） |
 | 流水线模板 | `tools/plugin_sdk/pipeline/` | 整树拷贝进 Pipeline 叠加包（单独 zip） |
 | SDK 布局/构建 | `cmake/export_sdk.cmake`（代码即事实） | 文档 §1 与本表必须同步 |
 | 第三方版本/许可证 | vcpkg 安装树 + `tools/plugin_sdk/licenses/` | 导出抽取 |
@@ -108,6 +115,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 契约头存在、`SHOT_ABI_*` 可读、`contract_sha256` 非空 | `export_sdk.cmake` 已实现 | 失败 FATAL |
 | `docs/` 每份文件存在 | 当前缺失只 WARN（AUTHORING 未写完时的临时策略）；打包只要求 `docs/*.md` ≥ 3 份 | 发布前应升为逐文件 FATAL |
 | `templates/` 至少一个模板目录 | `package_sdk.cmake` 已实现（<!-- -->`docs >= 3`、`templates >= 1`） | 缺失即打包失败 |
+| `examples/index.json` 存在、≥6 个示例目录且每个非空（含 `metadata.json`） | `package_sdk.cmake` 已实现 | 缺失/空目录即打包失败 |
 | `pipeline/templates/pipeline_host` 与 `pipeline/README.md` 存在 | `package_sdk.cmake` 已实现（仅 `WITH_PIPELINE=ON` 时） | 缺失即打包失败 |
 | `manifest.pipeline_sdk` 由导出结果决定是否打第三个 zip | `package_sdk.cmake` 已实现 | 标记 false 时静默不打（老 SDK 树仍可打包） |
 | `skill/plugin-shot-dev/SKILL.md` 存在且 frontmatter 合法 | **无自动门禁**（脚本只拷贝） | 发布检查清单人工核对 |
@@ -125,8 +133,14 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
       `references/` 6 份存在且无死链
 - [ ] `templates/` 四个模板全部存在，`new_plugin.cmake` 能生成并编译
 - [ ] `demos/` 两个示例（`watermark` / `archive`）已进 SDK 且能编译（缺失时导出日志有 WARN）
+- [ ] `docs/PLUGIN_TYPES.md` 已导出，且需求→类型→示例表与 `examples/index.json` 一致
+- [ ] `examples/` 六个示例（action_archive / action_tray_hotkey / processor_mosaic /
+      saver_custom / capture_gdi / pipeline_lite）已进 SDK、`index.json` 合法、能离线编译并
+      用 `--test-plugin` PASS（至少抽查 action_archive / processor_mosaic / pipeline_lite）
+- [ ] `examples/fetch.ps1`（UTF-8+BOM+CRLF）与 `fetch.sh`（LF）随包导出，`-Name <name>` 可用
 - [ ] `docs/PLUGIN_TEST.md` 已导出（自检手册与宿主 `--test-plugin` 行为一致）
 - [ ] `docs/PIPELINE.md` 已导出（`sdk/docs/PIPELINE.md`；缺失时导出日志有 WARN）
+- [ ] `docs/SCRIPTING.md` 已导出（脚本插件指南；导出接入后核对与 `document/SCRIPTING.md` 一致）
 - [ ] `manifest.json` 的 `sdk_version`、`host_min_version`、`abi`、`contract_sha256` 正确
 - [ ] `manifest.pipeline_sdk == true` 且 `dist/` 里有第三个 zip
       `plugin-shot-pipeline-sdk-<ver>-<win64>.zip` + `.sha256`
@@ -155,6 +169,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 2. `include/shot_plugin_helpers/shot_i18n.h` 头注释仍写"插件工程需要
    `find_package(nlohmann_json)`"；SDK 模式已内置 nlohmann（`third_party/include`），
    注释待宿主侧同步。
-3. `demos/` 已由 `export_sdk.cmake` 拷贝进 SDK（`sdk/demos/` 并计入 manifest.files）；若某次
-   导出日志出现"示例目录不存在"的 WARN，说明模板线还没产出，文档引用需回退到 `templates/`。
+3. `demos/` 与 `examples/` 都已由 `export_sdk.cmake` 拷贝进 SDK（并计入 manifest.files）；
+   若某次导出日志出现"示例目录不存在"的 WARN，说明内容线还没产出，文档引用需回退到
+   `templates/`，且 `package_sdk` 的示例库门禁会拒绝打包。
 4. 文档版本页眉未注入（§2.2）；发布前以 `manifest.json` 为准。

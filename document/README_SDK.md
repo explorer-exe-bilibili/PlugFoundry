@@ -29,6 +29,11 @@
 :: 5) 产物：acme_foo\build\bin\plugins\acme_foo.dll
 ```
 
+:: 或者直接拷一个能跑的示例工程（不需要宿主源码，见 §6.4.1）
+"D:\\src\\cmake\\bin\\cmake.exe" -DEXAMPLE=action_archive ^
+    -DDEST=%USERPROFILE%\\src\\acme_archive ^
+    -P C:\\sdk\\plugin-shot-sdk-0.2.0-win64\\tools\\new_plugin.cmake
+
 不需要 vcpkg、不需要网络、不需要 Python / PowerShell 脚本——只有 CMake + Ninja + MSVC。
 
 ---
@@ -39,7 +44,7 @@ SDK 拆成三个可独立下载的 zip（同一版本、同一次发布）：
 
 | 包 | 文件 | 内容 | 什么时候需要 |
 | --- | --- | --- | --- |
-| **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 0.8 MB） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
+| **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 1.1 MB，含示例库） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、**示例库（`examples/`）**、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
 | **OpenCV 叠加包** | `plugin-shot-sdk-<版本>-<平台>-opencv.zip`（约 13 MB） | `opencv/` 目录：OpenCV 4.12 头 + 白名单导入库（Release/Debug）+ 运行时 DLL（Release/Debug） | 插件源码里 `#include <opencv2/...>` 或链接 `opencv_*` 时 |
 | **Pipeline SDK 叠加包** | `plugin-shot-pipeline-sdk-<版本>-<平台>.zip`（约 30 KB） | `pipeline/` 目录：pipeline_host 模板 + 流水线 SDK 说明 | 要写**流水线插件**（`role: "pipeline_host"`，通过 broker 编排其它插件）时 |
 
@@ -156,10 +161,15 @@ plugin-shot-sdk-0.2.0-win64/
 │   ├── README_SDK.md             #   本文档副本
 │   ├── AUTHORING.md              #   SDK 专用入门手册（建议先读）
 │   ├── METADATA.md  LISTS.md  EVENT_BUS.md  CAPTURE.md  PIPELINE.md
-│   ├── ABI_POLICY.md  I18N.md  SETTINGS.md  PLATFORMS.md
+│   ├── ABI_POLICY.md  I18N.md  SETTINGS.md  PLATFORMS.md  PLUGIN_TYPES.md
 ├── templates/                    # 可直接编译的工程模板（§6.4）
 │   ├── generic/  image_processor/  image_saver/  lib_provider/
-├── demos/                        # 完整示例工程（watermark / archive，可直接编译）
+├── examples/                     # 按类型索引的完整示例库（§6.4.1）
+│   ├── index.json                #   机器可读索引：类型/一句话/能力/平台/路径
+│   ├── fetch.ps1  fetch.sh       #   按需只取一个示例（release / repo 两种源）
+│   └── action_archive/ action_tray_hotkey/ processor_mosaic/
+│       saver_custom/ capture_gdi/ pipeline_lite/
+├── demos/                        # 更早的两个"一句话 demo"（watermark / archive）
 ├── skill/plugin-shot-dev/        # DSH skill（让 AI 助手按 SDK 约定写插件）
 └── tools/
     └── new_plugin.cmake          # 脚手架：模板 + 占位符替换（§6.1）
@@ -277,6 +287,38 @@ SDK 还附带两个**完整示例**（`demos/`，不是模板、没有占位符�
     -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK 根>
 "D:\src\cmake\bin\cmake.exe" --build %TEMP%\wm-build
 ```
+
+### 6.4.1 完整示例库（`examples/`，按类型参考）
+
+`examples/` 是"能直接编译、按类型参考"的成品工程：清单在 `examples/index.json`
+（机器可读：类型/一句话/能力矩阵/平台/路径），需求→示例的对照表与 **DSH 自取示例的
+三段式流程**见 `docs/PLUGIN_TYPES.md`。
+
+| 示例 | 类型 | 一句话用途 | 平台 |
+| --- | --- | --- | --- |
+| `action_archive` | Generic | 订阅 `capture.done`，按日期目录移动/复制截图（含配置项与 worker 线程） | all |
+| `action_tray_hotkey` | Generic（零能力） | 只贡献托盘命令 / 热键 / CLI 别名，事件回调只打日志 | all |
+| `processor_mosaic` | `shot.image_processor` | 截图右下角打马赛克（纯像素处理，正负 stride 都处理） | all |
+| `saver_custom` | `shot.image_saver` | 自定义目录 + 文件名模板，PNG（stb_image_write） | all |
+| `capture_gdi` | `shot.screen_capture` | Windows GDI 虚拟桌面抓屏 + describe/capture | windows |
+| `pipeline_lite` | `pipeline_host` | 订阅请求 → broker 借采集/保存能力 → 发布结果（能跑的小流水线） | all |
+
+两种用法（都不需要宿主源码）：
+
+```bat
+:: A) 用脚手架只拷一个示例（示例没有占位符，原样复制）
+"D:\\src\\cmake\\bin\\cmake.exe" -DEXAMPLE=processor_mosaic ^
+    -DDEST=%USERPROFILE%\\src\\acme_mosaic ^
+    -P <SDK 根>\\tools\\new_plugin.cmake
+
+:: B) 只取示例（release 缺 examples 时自动提示改用 repo 源）
+powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\\examples\\fetch.ps1 ^
+    -Name processor_mosaic -Dest %USERPROFILE%\\src\\acme_mosaic
+:: Linux/macOS/Git Bash：bash <SDK 根>/examples/fetch.sh -Name processor_mosaic -Dest ./acme_mosaic
+```
+
+构建与普通插件相同（§6.2）；示例的 README 里写了自检命令、配置项与可改点。
+非 Windows 平台构建 `capture_gdi` 时 CMake 会打印提示并跳过（不产生产物）。
 
 ### 6.5 Pipeline SDK 叠加包（写流水线插件）
 
@@ -428,6 +470,7 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | 文档 | 什么时候读 |
 | --- | --- |
 | `docs/AUTHORING.md` | **先读这个**：SDK 专用入门手册，从模板到能力实现的全流程 |
+| `docs/PLUGIN_TYPES.md` | 需求→类型→示例索引；示例能力矩阵；**DSH 自取示例的三段式流程** |
 | `docs/PLUGIN_TEST.md` | 宿主 `--test-plugin` 自检手册：检查项、JSON、退出码、局限 |
 | `docs/METADATA.md` | `metadata.json` 每个字段的语义与校验规则 |
 | `docs/ABI_POLICY.md` | interface id / 配置 key 登记表；什么算破坏性变更 |
@@ -457,7 +500,7 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | `opencv_overlay` | `true`/`false` | 导出时是否带了 OpenCV 叠加包 |
 | `pipeline_sdk` | `true`/`false` | 导出时是否带了 Pipeline SDK 叠加包（对应第三个 zip） |
 | `generated_at` | `2026-11-14T15:23:56Z` | 导出时间（UTC） |
-| `files[]` | `[{path, sha256}, …]` | 关键文件（include / cmake / third_party / docs / templates / tools …）的相对路径与哈希 |
+| `files[]` | `[{path, sha256}, …]` | 关键文件（include / cmake / third_party / docs / templates / examples / tools …）的相对路径与哈希 |
 
 `opencv/manifest.json` 额外有 `version`（OpenCV 版本，如 `4.12.0`）。
 
@@ -593,6 +636,9 @@ if errorlevel 1 exit /b 1
 
 本文档与 `manifest.json` 描述的是 **Windows SDK**。换平台时需要重新导出的 SDK，不要
 把 Windows 的 `opencv/lib/*.lib` 与 `.dll` 拿去 Linux 用。
+
+`examples/` 里只有 `capture_gdi` 声明 `platform: windows`（GDI 平台 API）；其余示例是
+纯标准库/契约实现，随 SDK 平台一起构建即可。
 
 ---
 

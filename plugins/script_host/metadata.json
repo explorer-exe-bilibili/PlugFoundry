@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 1 },
+  "plugins": [
+    {
+      "id": "script.host",
+      "name": "Script Host",
+      "version": "0.3.0",
+      "description": "脚本插件宿主：加载 scripts/ 下的 Lua 脚本插件；processor 脚本提供图像处理能力，动作脚本贡献托盘/热键/CLI/配置（解释器本身是原生插件，宿主零改动）",
+      "interfaces": ["shot.image_processor", "shot.configurable"],
+      "role": "script_host",
+      "consumes": [],
+      "requires": ["core>=0.2.0"],
+      "provides": []
+    }
+  ]
+}

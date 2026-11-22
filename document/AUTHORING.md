@@ -63,15 +63,16 @@ JSON schema，不新增结构体/服务。
 
 按需求从上往下判断：
 
-| 用户想要 | 用这个 | 模板 |
-| --- | --- | --- |
-| 截图后改像素（水印/时间戳/打码/模糊/调色/边框） | `shot.image_processor` | `image_processor` |
-| 截图后做别的事（归档/复制/上传/通知/跑命令/缩图另存） | Generic 订阅 `capture.done` | `generic` |
-| 换保存格式/目录/命名/质量 | `shot.image_saver` | `image_saver` |
-| 加托盘菜单项 / 功能热键 | `lists.add`（`tray_command_list` / `hotkey_list`） | `generic` 片段 |
-| 加设置项 | `shot.configurable` | 任意 |
-| 把 OpenCV 带进进程供别的插件用 | `shot.lib_provider` | `lib_provider` |
-| 自定义窗口/覆盖层/托盘、替换抓屏 | `shot.ui_provider` / `shot.screen_capture` | 无模板 |
+| 用户想要 | 用这个 | 模板 | 完整示例 |
+| --- | --- | --- | --- |
+| 截图后改像素（水印/时间戳/打码/模糊/调色/边框） | `shot.image_processor` | `image_processor` | `examples/processor_mosaic` |
+| 截图后做别的事（归档/复制/上传/通知/跑命令/缩图另存） | Generic 订阅 `capture.done` | `generic` | `examples/action_archive` |
+| 换保存格式/目录/命名/质量 | `shot.image_saver` | `image_saver` | `examples/saver_custom` |
+| 加托盘菜单项 / 功能热键 / CLI 别名 | `lists.add`（`tray_command_list` / `hotkey_list` / `cli_command_list`） | `generic` 片段 | `examples/action_tray_hotkey` |
+| 加设置项 | `shot.configurable` | 任意 | `examples/action_archive` / `processor_mosaic` |
+| 把 OpenCV 带进进程供别的插件用 | `shot.lib_provider` | `lib_provider` | 无（模板已是最小实现） |
+| 新增一条流水线（借采集/处理/保存能力做编排） | `role: "pipeline_host"` + `shot.host.capabilities` broker | `pipeline_host`（叠加包） | `examples/pipeline_lite` |
+| 自定义窗口/覆盖层/托盘、替换抓屏 | `shot.ui_provider` / `shot.screen_capture` | 无模板 | `examples/capture_gdi`（仅 Windows） |
 
 判断流程：
 
@@ -91,8 +92,35 @@ JSON schema，不新增结构体/服务。
 要窗口/托盘/替换抓屏？ → ui_provider / screen_capture（工作量最大，先确认）
 ```
 
-模板与占位符细节见 SDK `templates/` 与 `tools/new_plugin.cmake`；两个完整示例
-`demos/watermark`（右下角时间水印）与 `demos/archive`（按日期归档）位于 SDK `demos/`。
+**还有一条零编译路径**：只想改像素效果、或截图后做件事时，可以写成 `scripts/` 下的 Lua
+脚本插件（`script_host` 加载，**不需要 SDK、不需要编译**；取舍与 API 见
+`document/SCRIPTING.md` §1/§13，SDK 内导出后为 `docs/SCRIPTING.md`）。
+
+模板与占位符细节见 SDK `templates/` 与 `tools/new_plugin.cmake`。
+
+**示例库（`examples/`）**是"能直接编译、按类型参考"的成品工程：清单在
+`examples/index.json`（机器可读：类型/一句话/能力矩阵/平台/路径），需求→示例的完整
+对照表与 **DSH 自取示例的三段式流程**见 `docs/PLUGIN_TYPES.md`。只想先看效果时，
+可以 `cmake -DEXAMPLE=<name> -DDEST=<目录> -P <SDK>/tools/new_plugin.cmake` 直接拷一个；
+`demos/` 里还有两个更早的"一句话 demo"（watermark / archive），结构与示例相同。
+
+### 2.1 按类型找示例（DSH 也能自己取）
+
+先按上面的表确定类型，再取对应示例；拿不到本地示例时按三段式自取（完整命令与
+镜像/离线说明见 `docs/PLUGIN_TYPES.md` §4）：
+
+```text
+① 本地 SDK：<SDK>/examples/<name> 存在？
+     是 -> cmake -DEXAMPLE=<name> -DDEST=<工程目录> -P <SDK>/tools/new_plugin.cmake
+     否 -> ②
+② 跑 <SDK>/examples/fetch.ps1（Windows）或 fetch.sh（Linux/macOS/Git Bash）：
+     -Name <name> -Dest <目标目录> [-Source release|repo]
+     成功 -> 编它 / 抄它；失败看提示（离线就复制本机 SDK 的 examples/<name>）
+③ 仍不行：用 raw / codeload 命令手工取（脚本会打印失败原因，不猜测）：
+     https://codeload.github.com/explorer-exe-bilibili/Plugin-shot/zip/refs/heads/main
+```
+
+示例能力矩阵（事件/配置/图像处理/保存/采集/流水线）见 `docs/PLUGIN_TYPES.md` §2。
 
 ---
 
@@ -109,7 +137,8 @@ third_party/     include/nlohmann/ 整树 + 扁平 stb_*.h
 cmake/           ShotPlugin.cmake 等构建模块
 docs/            本手册与其它规范
 templates/       generic / image_processor / image_saver / lib_provider
-demos/           watermark / archive（可直接编译的完整示例工程）
+demos/           watermark / archive（更早的两个"一句话 demo"）
+examples/        按类型索引的完整示例库（index.json + 6 个工程；见 docs/PLUGIN_TYPES.md）
 skill/           DSH 技能副本（plugin-shot-dev）
 tools/new_plugin.cmake  脚手架
 opencv/          ← 仅解压了 OpenCV 叠加包才有：include/lib{/debug}/bin{/debug}
@@ -130,6 +159,15 @@ cmake -DTEMPLATE=generic \
 
 占位符：`{{TARGET}}`（目标/DLL 名，id 的 `.`→`_`）、`{{PLUGIN_ID}}`、`{{PLUGIN_NAME}}`、
 `{{PLUGIN_DESCRIPTION}}`、`{{VERSION}}`、`{{OWNER}}`。先生成再改代码；生成后 `grep -R "{{"` 应为空。
+
+不想从骨架开始、想直接抄一个能跑的工程时，用 `-DEXAMPLE`（与 `-DTEMPLATE` 二选一）：
+
+```bash
+cmake -DEXAMPLE=action_archive -DDEST="D:/work/acme_archive" \
+      -P "<SDK>/tools/new_plugin.cmake"
+```
+
+示例没有占位符，原样拷贝；可用的 `EXAMPLE` 名就是 `examples/index.json` 里的 `name`。
 
 ### 3.3 目录结构
 
@@ -754,6 +792,7 @@ log.debug("archived " + path);
 | 文档 | 内容 |
 | --- | --- |
 | `docs/METADATA.md` | metadata 字段、依赖语法、加载顺序、构建期校验 |
+| `docs/PLUGIN_TYPES.md` | 需求→类型→示例索引、DSH 自取示例的三段式、示例能力矩阵 |
 | `docs/ABI_POLICY.md` | 只追加规则、版本规则、interface id / 配置 key 登记 |
 | `docs/LISTS.md` | 列表协议、各 list id schema、owner/order/清理 |
 | `docs/EVENT_BUS.md` | 主题约定、线程模型、64 KiB 限制 |

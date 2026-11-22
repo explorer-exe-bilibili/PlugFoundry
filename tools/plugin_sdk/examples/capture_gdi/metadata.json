@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 0 },
+  "plugins": [
+    {
+      "id": "example.capture_gdi",
+      "name": "GDI 抓屏示例",
+      "version": "1.0.0",
+      "description": "示例：Windows GDI 抓取整个虚拟桌面并交给宿主（仅 Windows；非 Windows 构建时跳过）",
+      "interfaces": ["shot.screen_capture"],
+      "requires": ["core>=0.1.0"],
+      "provides": []
+    }
+  ]
+}

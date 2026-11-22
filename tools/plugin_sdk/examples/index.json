@@ -1,0 +1,68 @@
+[
+  {
+    "name": "action_archive",
+    "type": "generic",
+    "description": "事件动作 + 配置项：订阅 capture.done，按日期目录移动/复制截图（worker 线程做文件 IO）",
+    "provides": ["shot.configurable"],
+    "requires": ["capture.done"],
+    "platform": "all",
+    "path": "examples/action_archive",
+    "doc": "examples/action_archive/README.md",
+    "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "action_tray_hotkey",
+    "type": "generic",
+    "description": "纯数据贡献（零能力插件）：托盘命令 + 热键 + CLI 别名，事件回调只打日志",
+    "provides": ["tray_command_list", "hotkey_list", "cli_command_list"],
+    "requires": ["shot.host.event_bus", "hotkey.main", "tray.main"],
+    "platform": "all",
+    "path": "examples/action_tray_hotkey",
+    "doc": "examples/action_tray_hotkey/README.md",
+    "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "processor_mosaic",
+    "type": "image_processor",
+    "description": "图像处理：给截图右下角区域打马赛克（纯像素处理，BGRA8 正负 stride 都处理）",
+    "provides": ["shot.image_processor", "shot.configurable"],
+    "requires": [],
+    "platform": "all",
+    "path": "examples/processor_mosaic",
+    "doc": "examples/processor_mosaic/README.md",
+    "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "saver_custom",
+    "type": "image_saver",
+    "description": "图像保存：自定义目录 + 文件名模板，PNG 编码用 SDK 自带 stb_image_write",
+    "provides": ["shot.image_saver", "shot.configurable"],
+    "requires": [],
+    "platform": "all",
+    "path": "examples/saver_custom",
+    "doc": "examples/saver_custom/README.md",
+    "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "capture_gdi",
+    "type": "screen_capture",
+    "description": "屏幕采集（仅 Windows）：GDI 虚拟桌面抓屏 + describe/capture，处理 DPI/负 origin/stride",
+    "provides": ["shot.screen_capture"],
+    "requires": [],
+    "platform": "windows",
+    "path": "examples/capture_gdi",
+    "doc": "examples/capture_gdi/README.md",
+    "test": "--test-plugin <dll>"
+  },
+  {
+    "name": "pipeline_lite",
+    "type": "pipeline_host",
+    "description": "小型流水线（role=pipeline_host）：订阅请求事件，broker 取 screen_capture → image_saver，发布结果事件",
+    "provides": ["example.pipeline_lite.done", "example.pipeline_lite.failed"],
+    "requires": ["shot.host.capabilities", "shot.screen_capture", "shot.image_saver"],
+    "platform": "all",
+    "path": "examples/pipeline_lite",
+    "doc": "examples/pipeline_lite/README.md",
+    "test": "--test-plugin <dll>"
+  }
+]

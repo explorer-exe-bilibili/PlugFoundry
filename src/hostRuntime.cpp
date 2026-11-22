@@ -26,14 +26,18 @@ const char kListsTopicPattern[] = "lists.*";
 
 namespace Host {
 
-HostRuntime::HostRuntime() : m_listCatalog(m_lifecycleMutex) {
+HostRuntime::HostRuntime()
+    : m_listCatalog(m_lifecycleMutex),
+      m_rescan(m_lifecycleMutex, m_manager, m_listCatalog, m_pluginRegistry) {
     // 能力代理在构造时就绑定管理器（指针在运行期不变）：早于插件加载也没关系，
     // 没有实例时 count 返回 0。init 里 loadPlugins 之后不用再绑一次。
     m_capabilityBroker.bind(&m_manager);
 }
 
 HostRuntime::~HostRuntime() {
-    // 顺序有讲究，分四步：
+    // 顺序有讲究，分五步：
+    //   0. 先停插件目录监视线程并退订 plugins.rescan：它不碰 PluginManager，但必须在
+    //      unloadAll 之前退出，否则会出现"插件已卸载、监视线程还在请求重扫"的窗口；
     //   1. 注销能力代理：它会枚举已加载实例并调 queryInterface，必须比 unloadAll 更早
     //      失效，否则在途的 broker 调用会碰到正在销毁的实例；
     //   2. 注销两个服务并退订 app.quit / lists.*，插件线程之后拿到的服务表调用只会安静失败；
@@ -41,6 +45,7 @@ HostRuntime::~HostRuntime() {
     //      会拖到 DLL 卸载之后才销毁，而且 module->shutdown 会早于 destroy，违反契约；
     //   4. 最后卸载插件（deinit 停线程/销窗口；流水线插件自己 join worker），再让成员
     //      按声明逆序析构。
+    m_rescan.stop();
     m_capabilityBroker.unbind();
     m_listCatalog.unbind();
     m_pluginRegistry.unbind();
@@ -105,6 +110,11 @@ bool HostRuntime::init(const std::string& pluginDir) {
         spdlog::warn("HostRuntime: 订阅 {} 失败，进程只能被外部结束", kAppQuitTopic);
     }
 
+    // 目录监视放在最后：插件已加载、列表目录已绑定之后才开始盯文件。监视线程发现
+    // 变化只会唤醒 main 线程，不会和启动装配抢状态；手动 plugins.rescan 订阅也在
+    // start 里一起完成。
+    m_rescan.start(pluginDir);
+
     // apply_stored 与 loadPlugins 写的都是内存（默认值、禁用列表），第一次 tick 落盘。
     m_configDirty = true;
 
@@ -168,6 +178,14 @@ void HostRuntime::tick() {
 
         m_pluginRegistry.refresh();
         m_configDirty = true;  // 禁用列表可能变了，下一段落盘
+    }
+
+    // 插件目录热重扫：监视线程 / plugins.rescan 事件只置请求标志，真正的加载/卸载
+    // 在这里、持生命周期锁执行（applyPending 内部落锁）。放在 pending 启停之后：
+    // 同一轮里先应用用户的启停（例如先禁用消费者），再重扫时就不会被
+    // "消费者仍加载"挡住。
+    if (m_rescan.applyPending()) {
+        m_configDirty = true;  // 新插件的默认配置已进内存，下面统一落盘
     }
 
     // 语言也可能被非 lists.update 的路径改掉（applyStored 回灌 core/language、

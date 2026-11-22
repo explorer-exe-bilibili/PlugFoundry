@@ -1,5 +1,7 @@
-// settings_apply —— 设置页的"提交"：应用 / 取消 / 恢复默认，以及宿主事件
-// （lists.changed / lists.updated / config.applied / plugins.changed）与等待超时。
+// settings_apply —— 设置页的"提交"：应用 / 取消 / 恢复默认，宿主事件
+// （lists.changed / lists.updated / config.applied / plugins.changed）与等待超时；
+// 以及**脚本子项的即时启停**（plugin_children.set_enabled / script_host.reload，
+// 不经过宿主的「应用」事务，所以不走 ApplyPhase）。
 //
 // ABI 2.0 起配置写入是**事件驱动**的，不再有同步 set_value / save：
 //   1. 收集脏配置项，发布 `lists.update`
@@ -10,7 +12,11 @@
 //   4. 配置阶段结束后再登记插件启停（shot.host.plugin_registry 不变），等 `plugins.changed`。
 // 每一步都有 5 秒超时兜底，别让操作条永远卡在"应用中…"。
 //
-// 渲染在 settings_form.cpp / settings_plugin_table.cpp；这里不画任何控件。
+// 脚本是 script.host 托管的子项（不是注册表里的插件）：勾选立刻发
+// `plugin_children.set_enabled {owner:"script.host",id,enabled}`，运行时更新
+// `plugin_children_list` 后宿主发 `lists.changed(list=plugin_children_list)` 回来；
+// 同一套 5 秒超时兜底。渲染在 settings_form.cpp / settings_plugin_table.cpp；
+// 这里不画任何控件。
 
 #include <chrono>
 #include <string>
@@ -34,6 +40,11 @@ constexpr std::chrono::seconds kListsResponseTimeout(5);
 
 // 启停是异步的：宿主处理完会发 plugins.changed。等不到时的兜底，别让界面永远"应用中…"。
 constexpr std::chrono::seconds kPluginChangeTimeout(5);
+
+// 脚本启停/重新加载同样是异步的：脚本运行时更新 plugin_children_list、宿主再发
+// lists.changed(list=plugin_children_list)。运行时未加载 / 没有脚本可重载（列表不变）
+// 时等不到通知，用同一个量级的超时把控件从"处理中"里放出来。
+constexpr std::chrono::seconds kScriptWaitTimeout(5);
 
 /**
  * @brief 宽容地读一个布尔字段（兼容 true/false、"1"/"0"、数字 0/1）。
@@ -332,10 +343,12 @@ void SettingsPanel::Impl::onListsUpdated(std::string_view payload) {
 }
 
 void SettingsPanel::Impl::onListsChanged(std::string_view payload) {
-    // 负载 {"list":"config_list"} / {"list":"i18n_list"} / {"list":"plugin_list"}。
+    // 负载 {"list":"config_list"} / {"list":"i18n_list"} / {"list":"plugin_list"} /
+    // {"list":"plugin_children_list"}。
     // 语言快照变化时配置项的 label/tooltip/ENUM 显示名都会变，插件页的名字/描述
     // 也要按新 i18n_list 重新解析；plugin_list 变化 = 插件清单变了（启停/加载失败），
-    // 都要重读插件表。
+    // 都要重读插件表；plugin_children_list 变化 = 脚本子项启停/失败/重载有了结果，
+    // 只重读脚本列表（树里存 ScriptRow*，必须整棵重建）。
     if (host == nullptr) {
         return;
     }
@@ -345,15 +358,23 @@ void SettingsPanel::Impl::onListsChanged(std::string_view payload) {
         if (!document.is_discarded() && document.is_object()) {
             listId = document.value("list", std::string());
             if (!listId.empty() && listId != "config_list" && listId != "i18n_list" &&
-                listId != "plugin_list") {
+                listId != "plugin_list" && listId != kScriptChildrenListId) {
                 return;
             }
         }
     }
-    if (listId == "i18n_list" || listId == "plugin_list") {
+    if (listId == kScriptChildrenListId) {
+        // 即时启停/重新加载的结果回来了：刷新脚本模型与展示树，再结算等待状态。
+        // 列表可能在用户没操作时变化（脚本运行期报错被禁用 / 语言切换后重投影名字），
+        // 没有进行中的操作时 finishScriptWait 是空操作。
+        refreshScripts();
+        rebuildPluginTree();
+        finishScriptWait();
+    } else if (listId == "i18n_list" || listId == "plugin_list") {
         // 语言变了：注册表快照里的 reason 文本已按新语言重建（宿主 tick 里 refresh），
         // 这里重读插件管理表，已经显示在界面上的失败原因才会换成新语言；
         // plugin_list 变化则带来新的 description（渲染时再按 plugin.description 解析）。
+        // refreshPlugins 内部会连 plugin_children_list / 脚本树一起重建。
         refreshPlugins();
     }
     // 收到事件才刷新，不要每帧读 JSON；刷新会按 owner+id 合并回未应用的本地修改。
@@ -384,6 +405,12 @@ void SettingsPanel::Impl::onPluginsChanged(std::string_view payload) {
     const bool wasWaiting = (applyPhase == ApplyPhase::WaitingPlugins);
     resetApplyState();  // 第一条通知就结束"应用中…"（一次 set_enabled 可能发多条）
     refresh();          // 节可能增删：整表重读，别继续用旧 index / 旧声明
+
+    // 脚本运行时被禁用/卸载时它的子项列表不会再变化：进行中的脚本操作等不到
+    // lists.changed，直接收尾提示，避免脚本控件一直置灰到超时。
+    if (!pluginTree.scriptRuntimeLoaded) {
+        cancelScriptWaitForRuntimeGone();
+    }
 
     bool rejected = false;
     if (!payload.empty()) {
@@ -501,6 +528,173 @@ void SettingsPanel::Impl::restoreDefaults() {
     } else {
         setStatus(Tone::Normal, tr("settings_ui.no_defaults", "没有可恢复默认值的配置项"));
     }
+}
+
+// ---------------------------------------------------------------------------
+// 脚本子项的即时启停 / 重新加载（script.host 托管，不进「应用」事务）
+// ---------------------------------------------------------------------------
+bool SettingsPanel::Impl::isScriptWaitActive() const {
+    return !scriptToggleId.empty() || scriptReloading;
+}
+
+void SettingsPanel::Impl::setScriptEnabled(ScriptRow& script, bool enabled) {
+    if (host == nullptr) {
+        setStatus(Tone::Error, tr("settings_ui.script_publish_failed",
+                                  "脚本启停请求没有发出去（宿主服务不可用）"));
+        return;
+    }
+    if (isScriptWaitActive()) {
+        return;  // 控件本应已置灰；防御：同一时间只处理一个脚本操作
+    }
+    const nlohmann::json payload = {
+        {"owner", kScriptHostId}, {"id", script.id}, {"enabled", enabled}};
+    if (!publishEvent(host, kScriptSetEnabledTopic, payload.dump())) {
+        setStatus(Tone::Error, tr("settings_ui.script_publish_failed",
+                                  "脚本启停请求没有发出去（事件总线不可用或队列已满）"));
+        shot::Logger(host).warn("settings_ui：发布 plugin_children.set_enabled 失败（脚本 " +
+                                script.id + "）");
+        return;
+    }
+    scriptToggleId = script.id;
+    scriptToggleTarget = enabled;
+    scriptReloading = false;
+    scriptWaitDeadline = std::chrono::steady_clock::now() + kScriptWaitTimeout;
+    setStatus(Tone::Warning,
+              trFormat("settings_ui.script_toggle_pending", "正在等待脚本运行时处理「%s」…",
+                       script.name.c_str()));
+    shot::Logger(host).info("settings_ui：请求即时" + std::string(enabled ? "启用" : "禁用") +
+                            "脚本 " + script.id);
+}
+
+void SettingsPanel::Impl::requestScriptReload() {
+    if (host == nullptr) {
+        setStatus(Tone::Error, tr("settings_ui.script_reload_publish_failed",
+                                  "重新加载请求没有发出去（宿主服务不可用）"));
+        return;
+    }
+    if (isScriptWaitActive()) {
+        return;  // 控件本应已置灰；防御：同一时间只处理一个脚本操作
+    }
+    // 空负载 = 重新加载全部脚本（plugins/script_host/README.md「事件与启停」）。
+    if (!publishEvent(host, kScriptReloadTopic, std::string_view())) {
+        setStatus(Tone::Error, tr("settings_ui.script_reload_publish_failed",
+                                  "重新加载请求没有发出去（事件总线不可用或队列已满）"));
+        shot::Logger(host).warn("settings_ui：发布 script_host.reload 失败");
+        return;
+    }
+    scriptReloading = true;
+    scriptToggleId.clear();
+    scriptWaitDeadline = std::chrono::steady_clock::now() + kScriptWaitTimeout;
+    setStatus(Tone::Warning, tr("settings_ui.script_reload_started", "正在重新加载脚本…"));
+    shot::Logger(host).info("settings_ui：请求 script_host.reload（重新加载全部脚本）");
+}
+
+void SettingsPanel::Impl::finishScriptWait() {
+    if (!isScriptWaitActive()) {
+        return;
+    }
+    // 运行时被禁用/卸载时列表不会再变（多半是本次操作触发的卸载）：直接收尾提示，
+    // 别把目标脚本的"已不存在"当成脚本被删掉。
+    if (!pluginTree.scriptRuntimeLoaded) {
+        cancelScriptWaitForRuntimeGone();
+        return;
+    }
+    if (scriptReloading) {
+        // 重新加载没有逐项结果：收到列表变化就算完成；仍失败的脚本继续显示失败原因。
+        scriptReloading = false;
+        scriptWaitDeadline = {};
+        int failed = 0;
+        for (const ScriptRow& script : scripts) {
+            if (script.state == kScriptStateFailed) {
+                ++failed;
+            }
+        }
+        if (failed > 0) {
+            setStatus(Tone::Warning,
+                      trFormat("settings_ui.script_reload_done_failed",
+                               "脚本已重新加载，仍有 %d 个加载失败", failed));
+        } else {
+            setStatus(Tone::Success, tr("settings_ui.script_reload_done", "脚本已重新加载"));
+        }
+        shot::Logger(host).info("settings_ui：脚本重新加载完成（失败 " + std::to_string(failed) +
+                                " 个）");
+        return;
+    }
+    if (scriptToggleId.empty()) {
+        return;
+    }
+    // 等待中的脚本：列表是运行时的事实来源，只有目标脚本的 enabled 变成目标值才算完成；
+    // 其它脚本触发的列表变化（例如某个脚本运行期报错被禁用）继续等，由超时兜底。
+    const std::string id = scriptToggleId;
+    const ScriptRow* row = findScriptRow(id);
+    if (row == nullptr) {
+        scriptToggleId.clear();
+        scriptWaitDeadline = {};
+        setStatus(Tone::Error,
+                  tr("settings_ui.script_gone", "脚本已不存在（可能被删除或重命名）"));
+        shot::Logger(host).warn("settings_ui：脚本启停等待的目标已消失: " + id);
+        return;
+    }
+    if (row->enabled != scriptToggleTarget) {
+        return;
+    }
+    const bool enabled = scriptToggleTarget;
+    const bool failed = (row->state == kScriptStateFailed);
+    scriptToggleId.clear();
+    scriptWaitDeadline = {};
+    if (enabled && failed) {
+        // 用户把脚本打开、运行时也接受了，但 Lua 加载失败：启停本身完成了，状态列会显示
+        // 失败原因；这里用警告语气而不是成功，避免"已启用 = 能用"的误解。
+        setStatus(Tone::Warning, tr("settings_ui.script_enabled_failed",
+                                    "脚本已启用，但加载失败（原因见脚本行）"));
+    } else if (enabled) {
+        setStatus(Tone::Success, tr("settings_ui.script_enabled_done", "脚本已启用"));
+    } else {
+        setStatus(Tone::Success, tr("settings_ui.script_disabled_done", "脚本已禁用"));
+    }
+    shot::Logger(host).info("settings_ui：脚本 " + id + (enabled ? " 已启用" : " 已禁用") +
+                            "（即时生效）");
+}
+
+void SettingsPanel::Impl::checkScriptWaitTimeout() {
+    if (!isScriptWaitActive()) {
+        return;
+    }
+    if (std::chrono::steady_clock::now() < scriptWaitDeadline) {
+        return;
+    }
+    const bool reloading = scriptReloading;
+    scriptToggleId.clear();
+    scriptReloading = false;
+    scriptWaitDeadline = {};
+    if (reloading) {
+        setStatus(Tone::Error, tr("settings_ui.script_timeout_reload",
+                                  "等待脚本重新加载超时：运行时没有确认这次操作"));
+    } else {
+        setStatus(Tone::Error, tr("settings_ui.script_timeout_toggle",
+                                  "等待脚本启停超时：运行时没有确认这次操作"));
+    }
+    shot::Logger(host).warn(std::string("settings_ui：") +
+                            (reloading ? "script_host.reload" : "plugin_children.set_enabled") +
+                            " 等待超时（脚本运行时没有确认）");
+}
+
+void SettingsPanel::Impl::cancelScriptWaitForRuntimeGone() {
+    if (!isScriptWaitActive()) {
+        return;
+    }
+    const bool reloading = scriptReloading;
+    scriptToggleId.clear();
+    scriptReloading = false;
+    scriptWaitDeadline = {};
+    if (reloading) {
+        setStatus(Tone::Error, tr("settings_ui.script_runtime_unloaded_reload",
+                                  "脚本运行时未加载，重新加载没有执行"));
+    } else {
+        setStatus(Tone::Error, tr("settings_ui.script_runtime_unloaded_toggle",
+                                  "脚本运行时未加载，启停没有执行"));
+    }
+    shot::Logger(host).warn("settings_ui：脚本运行时已卸载，取消进行中的脚本操作");
 }
 
 void SettingsPanel::Impl::setStatus(Tone tone, std::string text) {

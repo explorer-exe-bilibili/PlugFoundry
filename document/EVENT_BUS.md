@@ -59,6 +59,9 @@
 | `hotkey.suspend` | 设置页（`plugins/settings_ui`）→ 热键插件（`plugins/hotkey`） | 空；开始"按组合键录入"前发布，热键插件据此撤销全部全局注册（否则用户按到当前生效的组合键会先触发真实动作，例如立刻截一张图） |
 | `hotkey.resume` | 设置页 → 热键插件 | 空；录入结束（确认 / Esc / 清空）后发布，热键插件按**当前配置**重新注册（幂等；暂停期间收到 `config.applied` 只撤销不注册） |
 | `plugins.changed` | 宿主 → 所有 | JSON：插件启停结果（字段见 `document/SETTINGS.md` §3.2）；一次启停可能发多条（启用级联 / 入口禁用时的子插件级联） |
+| `plugins.rescan` | 任意插件 / 调试 → 宿主 | 空或 `{"force":false}`（v1 都按普通重扫处理）；手动触发**插件目录热重扫**。宿主订阅，回调在 main 线程只置请求标志，真正的加载/卸载在 main 线程、持生命周期锁执行（见 `document/SETTINGS.md` §3.4） |
+| `plugin_children.set_enabled` | 设置页 / 托管子项 UI → 托管插件 | JSON：`{"owner":"script.host","id":"<脚本 id>","enabled":true\|false}`；**托管子项**即时启停请求，只有 `owner` 匹配的托管插件消费（目前是 `script.host`）。见 `document/LISTS.md` §5.8、`document/SCRIPTING.md` §7 |
+| `script_host.reload` | 任意插件 / 调试 → `script.host` | 空 = 重扫并重载全部脚本；`{"id":"<脚本 id>"}` = 只重载一个；v1 没有文件监听，改脚本后靠它生效（见 `document/SCRIPTING.md` §7） |
 | `lists.add` | 插件 → 宿主 | JSON：`{"list":"...","owner":"<插件 id>","items":[...]}`；运行期贡献列表条目，见 `document/LISTS.md` §3.1 |
 | `lists.remove` | 插件 → 宿主 | JSON：`{"list":"...","owner":"...","ids":["..."]}`；`ids` 省略 = 撤回该 owner 全部，见 `document/LISTS.md` §3.2 |
 | `lists.update` | 消费方（设置页）→ 宿主 | JSON：`{"list":"config_list","tag":"...","changes":[{"owner","id","value"}]}`；仅 `config_list`，见 `document/LISTS.md` §3.3 |
@@ -76,6 +79,11 @@
 `capture.request`、也不再内置采集流水线；插件卸载后这些主题就没人发布/消费。完整数据流、
 阶段失败语义与 CLI（`--publish` / `--capture` 别名）见 [`CAPTURE.md`](CAPTURE.md)；
 新流水线的做法见 [`PIPELINE.md`](PIPELINE.md)。本文只记主题约定，不重复长篇。
+
+**托管子项主题**：`plugin_children.set_enabled` / `script_host.reload` 的提供方是插件
+`script.host`（id `script.host`），宿主不订阅、不解释——它们是"托管插件内部子项"的约定
+主题（子项不是注册表插件）。`plugins.rescan` 相反，由宿主订阅：监视线程与事件回调都只置
+请求标志，真正的插件加载/卸载在 main 线程、持生命周期锁执行（与 `set_enabled` 同一纪律）。
 
 第三方插件定义新主题时用自己的前缀（如 `acme.recorder.*`），并且**不要复用 `capture.*`**：
 事件总线是广播而不是队列，两条流水线订阅同一主题会同时消费同一条请求。

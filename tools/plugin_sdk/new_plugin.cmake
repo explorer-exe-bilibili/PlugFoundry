@@ -16,8 +16,15 @@
 #          -DOWNER="ACME"                          \
 #          -P <SDK>/tools/new_plugin.cmake
 #
+#  或者直接拷一个现成示例（examples/index.json 里的 name）：
+#    cmake -DEXAMPLE=action_archive \
+#          -DDEST=D:/work/acme_archive \
+#          -P <SDK>/tools/new_plugin.cmake
+#
 #  参数：
-#    TEMPLATE            模板名（<templates>/ 下的子目录）或模板的绝对路径；必填
+#  参数（TEMPLATE 与 EXAMPLE 二选一）：
+#    EXAMPLE             示例名（<examples>/ 下的子目录）或示例的绝对路径；
+#                        示例没有占位符，原样拷贝，适合"按类型抄一个能跑的"
 #    DEST                生成目录；必填；已存在且非空时报错（-DFORCE=ON 才覆盖）
 #    PLUGIN_ID           插件 id（全局唯一，建议 domain.name 形式）；必填
 #    PLUGIN_NAME         显示名；缺省 = PLUGIN_ID
@@ -26,6 +33,8 @@
 #    OWNER               作者 / 组织；缺省空串
 #    TEMPLATES_DIR       模板根目录；缺省自动探测（仓库布局 <script>/templates，
 #                        SDK 布局 <script>/../templates）
+#    EXAMPLES_DIR        示例根目录；缺省自动探测（仓库布局 <script>/examples，
+#                        SDK 布局 <script>/../examples）
 #    FORCE               ON 时允许写入非空 DEST
 #
 #  占位符（模板作者在【文件内容】与【文件名】里都可以写）：
@@ -42,11 +51,26 @@ cmake_minimum_required(VERSION 3.20)
 # ---------------------------------------------------------------------------
 # 1. 参数与缺省值
 # ---------------------------------------------------------------------------
-foreach(_required TEMPLATE DEST PLUGIN_ID)
-    if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
-        message(FATAL_ERROR "new_plugin: 缺少必需参数 -D${_required}=<value>")
-    endif()
-endforeach()
+set(_has_template FALSE)
+set(_has_example FALSE)
+if(DEFINED TEMPLATE AND NOT "${TEMPLATE}" STREQUAL "")
+    set(_has_template TRUE)
+endif()
+if(DEFINED EXAMPLE AND NOT "${EXAMPLE}" STREQUAL "")
+    set(_has_example TRUE)
+endif()
+if(_has_template AND _has_example)
+    message(FATAL_ERROR "new_plugin: -DTEMPLATE 与 -DEXAMPLE 只能给一个")
+endif()
+if(NOT _has_template AND NOT _has_example)
+    message(FATAL_ERROR "new_plugin: 缺少 -DTEMPLATE=<模板> 或 -DEXAMPLE=<示例>")
+endif()
+if(NOT DEFINED DEST OR "${DEST}" STREQUAL "")
+    message(FATAL_ERROR "new_plugin: 缺少必需参数 -DDEST=<value>")
+endif()
+if(_has_template AND (NOT DEFINED PLUGIN_ID OR "${PLUGIN_ID}" STREQUAL ""))
+    message(FATAL_ERROR "new_plugin: 缺少必需参数 -DPLUGIN_ID=<value>（仅 -DTEMPLATE 需要）")
+endif()
 
 if(NOT DEFINED PLUGIN_NAME OR "${PLUGIN_NAME}" STREQUAL "")
     set(PLUGIN_NAME "${PLUGIN_ID}")
@@ -61,53 +85,81 @@ if(NOT DEFINED OWNER)
     set(OWNER "")
 endif()
 
-# CMake 目标名 / 目录名里 '.' 与 '-' 不合法（或者会生成别扭的文件名），统一换成
-# 下划线：acme.foo -> acme_foo。PLUGIN_ID 本身保持原样写进 metadata 与代码。
-string(REPLACE "." "_" PLUGIN_TARGET "${PLUGIN_ID}")
-string(REPLACE "-" "_" PLUGIN_TARGET "${PLUGIN_TARGET}")
-string(TOLOWER "${PLUGIN_TARGET}" PLUGIN_TARGET)
+if(_is_example)
+    # 示例是成品工程：目标名 / 插件 id 已经写死，直接把目录名当作展示用 target。
+    get_filename_component(PLUGIN_TARGET "${_tpl}" NAME)
+    set(PLUGIN_ID "${PLUGIN_TARGET}")
+else()
+    # CMake 目标名 / 目录名里 '.' 与 '-' 不合法（或者会生成别扭的文件名），统一换成
+    # 下划线：acme.foo -> acme_foo。PLUGIN_ID 本身保持原样写进 metadata 与代码。
+    string(REPLACE "." "_" PLUGIN_TARGET "${PLUGIN_ID}")
+    string(REPLACE "-" "_" PLUGIN_TARGET "${PLUGIN_TARGET}")
+    string(TOLOWER "${PLUGIN_TARGET}" PLUGIN_TARGET)
 
-# 不做硬校验：宿主只要求 id 全局唯一，历史插件也有不带点的 id。这里只提示，
-# 免得把合法的老式 id 拦在门外（真正的 id 规则由宿主/文档保证）。
-if(NOT PLUGIN_ID MATCHES "^[A-Za-z0-9_.-]+$")
-    message(WARNING "new_plugin: PLUGIN_ID=${PLUGIN_ID} 含非常规字符（建议只保留字母、数字、_ . -）")
+    # 不做硬校验：宿主只要求 id 全局唯一，历史插件也有不带点的 id。这里只提示，
+    # 免得把合法的老式 id 拦在门外（真正的 id 规则由宿主/文档保证）。
+    if(NOT PLUGIN_ID MATCHES "^[A-Za-z0-9_.-]+$")
+        message(WARNING "new_plugin: PLUGIN_ID=${PLUGIN_ID} 含非常规字符（建议只保留字母、数字、_ . -）")
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
-# 2. 定位模板（支持仓库布局与 SDK 布局，也支持直接给绝对路径）
+# 2. 定位模板 / 示例（支持仓库布局与 SDK 布局，也支持直接给绝对路径）
 # ---------------------------------------------------------------------------
 set(_script_dir "${CMAKE_CURRENT_LIST_DIR}")
-set(_template_roots "")
-if(DEFINED TEMPLATES_DIR AND NOT "${TEMPLATES_DIR}" STREQUAL "")
-    list(APPEND _template_roots "${TEMPLATES_DIR}")
+set(_is_example FALSE)
+set(_wanted "")
+set(_roots "")
+if(_has_template)
+    set(_wanted "${TEMPLATE}")
+    set(_kind_desc "模板")
+    set(_kind_hint "-DTEMPLATES_DIR=")
+    if(DEFINED TEMPLATES_DIR AND NOT "${TEMPLATES_DIR}" STREQUAL "")
+        list(APPEND _roots "${TEMPLATES_DIR}")
+    endif()
+    list(APPEND _roots
+        "${_script_dir}/templates"        # 仓库布局：tools/plugin_sdk/templates
+        "${_script_dir}/../templates"     # SDK 布局：<SDK>/templates
+        "${_script_dir}/../../templates")
+else()
+    set(_is_example TRUE)
+    set(_wanted "${EXAMPLE}")
+    set(_kind_desc "示例")
+    set(_kind_hint "-DEXAMPLES_DIR=")
+    if(DEFINED EXAMPLES_DIR AND NOT "${EXAMPLES_DIR}" STREQUAL "")
+        list(APPEND _roots "${EXAMPLES_DIR}")
+    endif()
+    list(APPEND _roots
+        "${_script_dir}/examples"         # 仓库布局：tools/plugin_sdk/examples
+        "${_script_dir}/../examples"      # SDK 布局：<SDK>/examples
+        "${_script_dir}/../../examples")
 endif()
-list(APPEND _template_roots
-    "${_script_dir}/templates"        # 仓库布局：tools/plugin_sdk/templates
-    "${_script_dir}/../templates"     # SDK 布局：<SDK>/templates
-    "${_script_dir}/../../templates")
 
 set(_tpl "")
-if(IS_ABSOLUTE "${TEMPLATE}")
-    if(IS_DIRECTORY "${TEMPLATE}")
-        set(_tpl "${TEMPLATE}")
+if(IS_ABSOLUTE "${_wanted}")
+    if(IS_DIRECTORY "${_wanted}")
+        set(_tpl "${_wanted}")
     endif()
 else()
-    foreach(_root IN LISTS _template_roots)
-        if(IS_DIRECTORY "${_root}/${TEMPLATE}")
-            set(_tpl "${_root}/${TEMPLATE}")
+    foreach(_root IN LISTS _roots)
+        if(IS_DIRECTORY "${_root}/${_wanted}")
+            set(_tpl "${_root}/${_wanted}")
             break()
         endif()
     endforeach()
 endif()
 
 if(NOT _tpl)
-    # 把可用的模板名列出来，用户不用去翻目录。
+    # 把可用的名字列出来，用户不用去翻目录。示例只列带 metadata.json 的目录。
     set(_available "")
-    foreach(_root IN LISTS _template_roots)
+    foreach(_root IN LISTS _roots)
         if(IS_DIRECTORY "${_root}")
             file(GLOB _candidate_dirs LIST_DIRECTORIES true "${_root}/*")
             foreach(_candidate IN LISTS _candidate_dirs)
                 if(IS_DIRECTORY "${_candidate}")
+                    if(_is_example AND NOT EXISTS "${_candidate}/metadata.json")
+                        continue()
+                    endif()
                     get_filename_component(_candidate_name "${_candidate}" NAME)
                     list(APPEND _available "${_candidate_name}")
                 endif()
@@ -117,11 +169,11 @@ if(NOT _tpl)
     if(_available)
         list(REMOVE_DUPLICATES _available)
         list(SORT _available)
-        set(_available_hint "；可用模板：${_available}")
+        set(_available_hint "；可用${_kind_desc}：${_available}")
     else()
-        set(_available_hint "；没有找到任何模板目录（检查 -DTEMPLATES_DIR=）")
+        set(_available_hint "；没有找到任何${_kind_desc}目录（检查 ${_kind_hint}）")
     endif()
-    message(FATAL_ERROR "new_plugin: 找不到模板 ${TEMPLATE}${_available_hint}")
+    message(FATAL_ERROR "new_plugin: 找不到${_kind_desc} ${_wanted}${_available_hint}")
 endif()
 
 # 相对路径统一转绝对路径。原因：第 4 节的
@@ -163,6 +215,7 @@ endif()
 # ---------------------------------------------------------------------------
 # 4. 占位符替换
 # ---------------------------------------------------------------------------
+if(NOT _is_example)
 set(_ph_keys
     "{{TARGET}}" "{{PLUGIN_ID}}" "{{PLUGIN_NAME}}"
     "{{PLUGIN_DESCRIPTION}}" "{{VERSION}}" "{{OWNER}}")
@@ -221,14 +274,21 @@ if(_gen_dirs)
         endif()
     endforeach()
 endif()
+endif()  # NOT _is_example
 
 # ---------------------------------------------------------------------------
 # 5. 结果
 # ---------------------------------------------------------------------------
 file(GLOB_RECURSE _final_files LIST_DIRECTORIES false "${DEST}/*")
 list(LENGTH _final_files _final_count)
-message(STATUS "new_plugin: 模板 ${_tpl}")
-message(STATUS "new_plugin: 已生成 ${_final_count} 个文件 -> ${DEST}")
-message(STATUS "new_plugin: target=${PLUGIN_TARGET} id=${PLUGIN_ID} name=${PLUGIN_NAME} version=${VERSION}")
+if(_is_example)
+    message(STATUS "new_plugin: 示例 ${_tpl}")
+    message(STATUS "new_plugin: 已生成 ${_final_count} 个文件 -> ${DEST}")
+    message(STATUS "new_plugin: 示例是成品工程，metadata / 插件 id / 目标名已固定；README 里列了可改点")
+else()
+    message(STATUS "new_plugin: 模板 ${_tpl}")
+    message(STATUS "new_plugin: 已生成 ${_final_count} 个文件 -> ${DEST}")
+    message(STATUS "new_plugin: target=${PLUGIN_TARGET} id=${PLUGIN_ID} name=${PLUGIN_NAME} version=${VERSION}")
+endif()
 message(STATUS "new_plugin: 下一步：cmake -S \"${DEST}\" -B \"${DEST}/build\" -G Ninja -DCMAKE_BUILD_TYPE=Release")
 message(STATUS "new_plugin: 构建脚本会自动 link/pack，产物在 <build>/bin/plugins/")

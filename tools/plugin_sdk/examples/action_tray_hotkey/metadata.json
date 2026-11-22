@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 0 },
+  "plugins": [
+    {
+      "id": "example.action_tray_hotkey",
+      "name": "托盘/热键数据示例",
+      "version": "1.0.0",
+      "description": "示例：零能力插件贡献托盘命令、热键与 CLI 别名，事件回调只打日志",
+      "interfaces": [],
+      "requires": ["core>=0.1.0"],
+      "provides": []
+    }
+  ]
+}

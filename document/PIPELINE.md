@@ -79,6 +79,14 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
 > `PluginManager::getAllInstances()`，对每个实例 `queryInterface(iface, min_version)`，
 > 非 `NULL` 即提供者。它**不认识任何具体能力**——新增一种可被消费的能力不需要改它。
 
+> **脚本处理器也以 `shot.image_processor` 提供者参与**：`script_host`（id `script.host`，
+> metadata `role: "script_host"`）自己实现 `shot.image_processor`，内部把 `scripts/` 下
+> 启用的 Lua 处理器脚本按 `order` 串成一条链，对宿主只暴露**一张**表（见
+> [`SCRIPTING.md`](SCRIPTING.md) §6.1）。所以流水线不需要为脚本做任何特殊处理：
+> `count/get("shot.image_processor")` 照常枚举，`script.host` 就是一个普通提供者
+> （按加载顺序通常排在原生处理器之后）；调用一次它会在内部串行跑完所有启用脚本，
+> 单个脚本失败只 WARN 并继续（对宿主仍返回 0，流水线照常保存）。
+
 ## 3. metadata：`role` 与 `consumes`
 
 流水线插件靠 metadata 把"我依赖哪些能力"声明给宿主，宿主据此做四件事
