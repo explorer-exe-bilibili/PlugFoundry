@@ -398,8 +398,8 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
   显示；关闭（X / Esc）只隐藏，不销毁线程；`deinit` 时停线程、销毁窗口。
 - **ImGui + GLFW + OpenGL3**：ImGui 静态编译进插件（vcpkg `imgui` 的
   `glfw-binding` + `opengl3-binding`），窗口/上下文/输入用 GLFW（跨平台）；宿主完全不依赖
-  UI 库、也拿不到窗口句柄。运行期插件依赖 `bin/glfw3.dll`、`bin/nfd.dll`
-  （由 `cmake/copy_runtime_deps.cmake` 从 vcpkg 运行时目录布置，插件目录不含这些 DLL）。
+  UI 库、也拿不到窗口句柄。Windows 默认静态混合布局下 GLFW / NFD / ImGui 全部静态链接进
+  `settings_ui.dll`，`bin/` 根目录没有 `glfw3.dll` / `nfd.dll`；插件目录也不含这些基础依赖。
 - **字体**：按平台候选加载系统中文字体（Windows 依次 msyh / msyhbd / simhei /
   simsun，macOS / Linux 各有候选）。ImGui 1.92 + OpenGL3 走动态字体图集按需烘焙，
   `GlyphRanges` 只影响不支持动态图集的 legacy 路径；代码仍显式补齐 3929 个码位，

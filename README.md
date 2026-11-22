@@ -19,7 +19,7 @@
 ## 30 秒了解
 
 - **一句话加功能**：装 DSH 技能 `plugin-shot-dev`，对 DSH 说“每次截图后在右下角加时间水印”，它下 SDK、生成工程、编译、用 `--test-plugin` 自检，再经你同意装进 `plugins/`。
-- **不用宿主源码**：离线 SDK 核心包 0.9 MB，自带契约头、构建规则、4 个模板、2 个 demo；不装 vcpkg、不装 OpenCV（需要时加 13 MB 叠加包）。
+- **不用宿主源码**：离线 SDK 核心包约 1.1 MB，自带契约头、构建规则、4 个模板、2 个 demo；不装 vcpkg、不装 OpenCV（需要时加 13 MB 叠加包）。
 - **真宿主自检**：`--test-plugin` 走真实加载链路 + 隔离数据目录，PASS/FAIL/SKIP + JSON；两个 demo 自检 PASS（水印 22/0/3，归档 15/0/5）。
 - **Windows 即用**：Windows 10/11 x64 便携版，解压运行 `Plugin-shot.exe`，无需安装。
 - **Linux 已验证**：Ubuntu 24.04（X11）/ Ubuntu 26（Wayland，单显示器）核心链路已真机跑通，按 [构建](#构建) 编译。
@@ -47,7 +47,7 @@
 | 资产 | 用途 |
 | --- | --- |
 | `Plugin-shot-0.2.0-win64.zip`（约 7 MB） | Windows x64 便携版，解压双击 `Plugin-shot.exe` |
-| `plugin-shot-sdk-0.2.0-win64.zip`（约 0.9 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
+| `plugin-shot-sdk-0.2.0-win64.zip`（约 1.1 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
 | `plugin-shot-sdk-0.2.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
 | `plugin-shot-pipeline-sdk-0.2.0-win64.zip` | 可选流水线叠加包（0.2.0 新增）；解压后把 `pipeline/` 放进核心 SDK 根，含 broker 说明与可离线编译的流水线宿主模板 |
 
@@ -62,9 +62,10 @@
 
 > **CI artifact**：三平台 CI 构建完成后会把产物上传到 GitHub Actions 的 artifact
 > （`plugin-shot-<platform>-release`；Windows 另有 `plugin-shot-windows-dist-<版本>`，含宿主便携包
-> 与 SDK 包，名称与内容见 `.github/workflows/cmake.yml`）。Windows 的宿主便携包与 SDK 包可直接
-> 下载使用；Linux / macOS 的 artifact 是编译产物打包，依赖构建机上的 vcpkg 运行库（RPATH 指向
-> 构建目录），需自行补齐依赖或按 [构建](#构建) 从源码编译。
+> 与 SDK 包，名称与内容见 `.github/workflows/cmake.yml`）。Windows 的产物是**静态混合布局**
+> （`bin/` 根目录零第三方 DLL，只有 `plugins/opencv_provider/runtime/` 放 OpenCV 运行库），
+> 宿主便携包与 SDK 包可直接下载使用；Linux / macOS 的 artifact 是编译产物打包，依赖构建机上的
+> vcpkg 运行库（RPATH 指向构建目录），需自行补齐依赖或按 [构建](#构建) 从源码编译。
 
 ### 界面
 
@@ -114,6 +115,7 @@
 | 采集 → 处理 → 保存流水线（**0.2.0 起是插件 `plugins/capture_pipeline`**：worker 线程 + 有界队列 4，经 `shot.host.capabilities` 取采集/处理/保存能力；`capture.request` / `capture.done` / `capture.failed` 主题与负载不变） | ✅ 可用（Windows / Linux；`document/CAPTURE.md`、[`document/PIPELINE.md`](document/PIPELINE.md)） |
 | 脚本插件宿主 `plugins/script_host`（id `script.host`，`role=script_host`；原生 Lua 5.5 解释器宿主，加载 `scripts/<id>/{metadata.json,main.lua}`：processor 脚本提供 `shot.image_processor`、动作脚本贡献托盘/热键/CLI/配置；零编译、错误隔离、指令预算；vcpkg `lua` 依赖） | ✅ 可用（Windows / Linux 构建；`--test-plugin` PASS 13 通过 / 0 失败 / 5 跳过；`document/SCRIPTING.md`） |
 | 插件页分组树（pipeline 一级组 → `consumes` 能力小节 → 提供者；共享提供者灰字「共享」且勾选同步；`script.host` 固定公共插件一行 + 脚本子组；无 `pipeline_host` 时回落平铺表） | ✅ 可用（`document/SETTINGS.md` §6.2、`plugins/settings_ui/README.md` §4.4/§4.5） |
+| Windows 静态混合布局（默认）：宿主/普通插件全静态，`bin/` 根目录零第三方 DLL，唯一动态库在 `plugins/opencv_provider/runtime/`；便携包约 7 MB | ✅ 可用（`build/Windows`；本机真机验证：根目录 0 DLL、OpenCV runtime 20 个 DLL、`--test-plugin`/e2e 全 PASS；见 AGENTS §6.1.1） |
 | 插件目录热重扫（常驻期 1.5s 轮询 `plugins/*.dll` 指纹 + 250ms 稳定窗口；新增即加载、删除/替换在无已加载消费者时生效；`plugins.rescan` 手动触发；坏 DLL 不弹窗） | ✅ 可用（`document/SETTINGS.md` §3.4；`plugins.rescan` 事件 / `--publish plugins.rescan`） |
 | 通用能力代理 `shot.host.capabilities`（ABI 2.1：按 interface id 枚举"加载顺序里真实实现了它的插件"，返回能力表；宿主不解释表内容） | ✅ 可用（`document/PIPELINE.md`） |
 | 宿主主循环（事件驱动**阻塞等待**，无 16ms 轮询；`publish` / `post_to_host` / 插件启停都会唤醒） | ✅ 可用（`document/EVENT_BUS.md` §3） |
@@ -247,8 +249,10 @@ cmake --build build/Windows
 cmake --build build/Windows --target export_sdk
 
 # 也可以用 CMake preset（CI 与跨平台构建走同一套；产物在 build/<platform>/）
-cmake --preset release -DVCPKG_TARGET_TRIPLET=x64-linux   # triplet 按平台填
+cmake --preset release          # Windows 默认即静态混合布局（build/Windows）
 cmake --build --preset release
+# Windows 验证 Debug：cmake --preset debug && bash tools/verify/build.sh
+# （debug/release 共用 build/Windows，切换配置会重建；static-hybrid 是它们的 Windows 别名）
 ```
 
 Windows 本机还把 vcvars + cmake 包成了便利脚本：`bash tools/verify/build.sh`（带构建锁，
@@ -256,13 +260,16 @@ Windows 本机还把 vcvars + cmake 包成了便利脚本：`bash tools/verify/b
 脚本与运行纪律见 [`tools/verify/README.md`](tools/verify/README.md)。
 
 可选开关 `-DSHOT_ENABLE_OPENCV=OFF` 跳过依赖 OpenCV 的插件（`opencv_provider` /
-`example_processor`），用于 CI 提速或没有 OpenCV 的环境；默认 `ON`。
+`example_processor`）：Windows 默认 `ON`；Linux/macOS 默认 `OFF`（根清单没有 opencv4，
+OpenCV 只在 Windows 用独立动态树提供）。
 
-首次 configure 会以清单模式自动安装依赖（`opencv4` + jpeg/png/tiff/webp 特性、`nlohmann-json`、
-`spdlog`、`glfw3`、`nativefiledialog-extended`、`stb`、脚本插件宿主用的 `lua`（Lua 5.5
-解释器），以及设置页插件用的 `imgui`——静态库，`glfw-binding` + `opengl3-binding`），
-耗时较长。设置页的运行期依赖 `glfw3.dll`、`nfd.dll`、脚本宿主的 `lua.dll` 与 OpenCV 一样
-由 `cmake/copy_runtime_deps.cmake` 从 vcpkg 运行时目录布置到 `bin/`，插件目录不含这些 DLL。
+**Windows 默认是静态混合布局**：主依赖走 `x64-windows-static-md`（静态库 + /MD 动态 CRT），
+`spdlog` / `fmt` / `nlohmann-json` / `glfw3` / `nfd` / `imgui` / `lua` 全部静态链进宿主或插件，
+`bin/` 根目录零第三方 DLL（/MD 系统 CRT 除外）；唯一的动态库是 OpenCV——它装在独立的动态
+vcpkg 树（`build/Windows/vcpkg-opencv`，triplet `x64-windows`，清单
+`tools/opencv-dynamic/vcpkg.json`），运行时只出现在 `plugins/opencv_provider/runtime/`，
+由包目录插件的加载器加入 DLL 搜索路径。首次 configure 会分别安装两棵树（主树在
+`build/Windows/vcpkg_installed`），耗时较长；动态树缺失时配置期自动安装。
 通用列表协议不引入新依赖：列表快照就是 `nlohmann-json` 序列化的 JSON。
 0.2.0 的插件没有引入新的 vcpkg 依赖：`clipboard` 复用 `stb` / `nlohmann-json`，`notify` 只用
 `user32` / `shell32`，`hotkey` 只用 `user32`，`region_selector` 复用 `imgui` / `glfw3` /
@@ -383,15 +390,16 @@ DLL 装进一个隔离数据目录（不读写用户配置与日志），跑加�
 
 | 路径 | 内容 |
 | --- | --- |
-| `bin/` | 宿主 exe 与本配置的运行时依赖 DLL（**禁止出现 `*.pdb` / `*.ilk`**） |
-| `bin/plugins/` | 只放插件自身产物（**禁止出现 OpenCV 等基础依赖**） |
+| `bin/` | 宿主 exe / 图标 / `files/` / `plugins/`；**根目录零第三方 DLL**（/MD 系统 CRT 除外，禁止 `*.pdb` / `*.ilk`） |
+| `bin/plugins/` | 平铺插件 DLL + 包目录插件 `<pkg>/`（包内 `runtime/` 放该插件私有的动态依赖，例如 `opencv_provider/runtime/`；顶层禁止出现 OpenCV 等基础依赖裸 DLL） |
 | `build/<platform>/pdb/` | 全部调试符号 |
 | `sdk/` | 离线 SDK：`include/`、`lib/`(release)、`lib/debug/`、`bin/`、`bin/debug/` |
 
-这些约束由 `cmake/copy_runtime_deps.cmake` 与 `cmake/prune_output_dir.cmake` 在构建期强制。
-插件产物的扩展名随平台：Windows `.dll`、macOS `.dylib`、Linux `.so`；非 Windows 不复制运行库，
+这些约束由 `cmake/copy_runtime_deps.cmake` 与 `cmake/prune_output_dir.cmake` 在构建期强制
+（含"根目录零 DLL"断言）。插件产物的扩展名随平台：Windows `.dll`、macOS `.dylib`、Linux `.so`；
+Windows 上唯一的动态库集合在 `plugins/opencv_provider/runtime/`；非 Windows 不复制运行库，
 由 RPATH 指向 vcpkg 的 `lib/`。
-理由见下文契约第 3 条：插件一旦自带 OpenCV，同一进程就会出现两份实例。
+理由见下文契约第 3 条：插件一旦在插件根目录自带 OpenCV，同一进程就会出现两份实例。
 
 ## 插件契约
 
@@ -608,13 +616,13 @@ schema**，运行期用 `lists.add` 注册、宿主用 `lists.changed` 通知；
 
 1. **运行库必须是 /MD（`MultiThreadedDLL`）**，宿主与插件一致；`/MT` 会得到两份 CRT。
 2. **Debug/Release 必须与宿主一致**——Debug 插件只能加载进 Debug 宿主。
-3. **插件不得自带基础依赖**（`opencv_*.dll` 等）：宿主 exe 旁边的 `bin/` 里已经有一套，插件目录里再放一份会让同一进程出现两个 OpenCV，类型信息、全局状态与内存分配器全部割裂。
+3. **插件不得在插件根目录自带基础依赖**：Windows 默认静态混合布局里宿主与普通插件全部静态链接，`bin/` 根目录没有 `opencv_*.dll`；唯一的动态库集合在 `plugins/opencv_provider/runtime/`。插件根目录里再放一份会让同一进程出现两个 OpenCV，类型信息、全局状态与内存分配器全部割裂。
 
-   > 宿主本身**不链接** OpenCV（`CMakeLists.txt` 只链接 `nlohmann_json` 与 `spdlog`）。`bin/` 里的
-   > `opencv_*.dll` 来自 `cmake/copy_runtime_deps.cmake` 对 vcpkg 运行时目录的整目录布置，
-   > 不是链接拉进来的。需要 OpenCV 的插件在**自己的** `CMakeLists.txt` 里
-   > `find_package(OpenCV QUIET)` 并链接（见 `plugins/opencv_provider`），
-   > 运行时从 `bin/` 里那一份解析到同一个 DLL。
+   > 宿主本身**不链接** OpenCV（`CMakeLists.txt` 只链接 `nlohmann_json` 与 `spdlog`）。
+   > OpenCV 运行库由独立的动态 vcpkg 树（`build/Windows/vcpkg-opencv`）提供，由
+   > `plugins/opencv_provider` 的 POST_BUILD 布置到它自己的 `runtime/`，不是链接拉进 bin/ 的。
+   > 需要动态依赖的插件按**包目录**部署：`plugins/<pkg>/<pkg>.dll` + `<pkg>/runtime/*.dll`，
+   > 宿主加载前会 `AddDllDirectory(<pkg>/runtime)`；`--test-plugin` 与便携包都支持这种布局。
 4. **跨边界不要传 STL 容器 / `std::string` / `cv::Mat`**，也不要传带虚函数的 C++ 对象：跨边界只有 POD 结构体 + 函数指针。
 5. **只用定宽类型**（`uint32_t` / `int32_t` / `double`），不用 `int` / `long` / `size_t`；枚举不进结构体，改用定宽常量。
 6. **异常绝不跨越 DLL 边界**：每个 `extern "C"` 函数内部自行兜底，错误用返回值表达。
@@ -739,7 +747,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_pack
 > 单显示器）核心链路已真机验证**，本版本仍只提供源码构建，不提供 Linux 预编译包/SDK；macOS
 > 未验证。0.1.0 的发布资产保留。下面记录的是仓库代码与真机验证状态。
 
-Windows 是主要开发与验证平台（MSVC + vcpkg `x64-windows`）。Linux 的**默认目标是 Wayland**
+Windows 是主要开发与验证平台（MSVC + vcpkg `x64-windows-static-md`，OpenCV 用独立动态树）。Linux 的**默认目标是 Wayland**
 （本轮实测环境：Ubuntu 26 / Wayland 会话），X11 保留为**第二优先**并已在 Ubuntu 24.04 / X11
 会话验证。**Linux（单显示器）的核心链路已真机跑通**：Ubuntu 24.04（X11）的整屏采集
 （Ctrl+Alt+S / D-Bus）、`XGrabKey` 热键、XComposite 背景快照框选（悬停窗口吸附、顶栏/dock 与

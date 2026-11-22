@@ -9,44 +9,34 @@
       "binaryDir": "${sourceDir}/build/${hostSystemName}",
       "cacheVariables": {
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake"
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/${hostSystemName}/vcpkg_installed",
+        "SHOT_OPENCV_DYNAMIC_PREFIX": "${sourceDir}/build/${hostSystemName}/vcpkg-opencv"
       }
     },
     {
       "name": "debug",
-      "displayName": "Debug",
+      "displayName": "Debug（Windows：静态混合布局，宿主/插件全静态 + 动态 OpenCV 树）",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     },
     {
       "name": "release",
-      "displayName": "Release",
+      "displayName": "Release（Windows：静态混合布局，宿主/插件全静态 + 动态 OpenCV 树）",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
-    },
-    {
-      "name": "static-hybrid-base",
-      "hidden": true,
-      "inherits": "base",
-      "binaryDir": "${sourceDir}/build/Windows-static",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-      "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
-        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/Windows-static/vcpkg_installed",
-        "SHOT_OPENCV_DYNAMIC_PREFIX": "${sourceDir}/build/Windows-static/vcpkg-opencv"
-      }
     },
     {
       "name": "static-hybrid",
-      "displayName": "Windows static hybrid (Release；宿主/插件全静态 + 动态 OpenCV)",
-      "inherits": "static-hybrid-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+      "displayName": "static-hybrid = release 别名（仅 Windows；与默认 release 同一 build/Windows）",
+      "inherits": "release",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
       "name": "static-hybrid-debug",
-      "displayName": "Windows static hybrid (Debug；宿主/插件全静态 + 动态 OpenCV)",
-      "inherits": "static-hybrid-base",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "displayName": "static-hybrid-debug = debug 别名（仅 Windows；与默认 debug 同一 build/Windows）",
+      "inherits": "debug",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     }
   ],
   "buildPresets": [

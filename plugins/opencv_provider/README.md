@@ -16,7 +16,7 @@
 动态库**，而且是自带"私有运行库目录"的**包目录插件**：
 
 ```
-build/Windows-static/bin/plugins/
+build/Windows/bin/plugins/
 ├── capture_pipeline.dll  等平铺插件（自身静态链接依赖，无运行时 DLL）
 └── opencv_provider/
     ├── opencv_provider.dll      # 链接独立动态 OpenCV 树的导入库
@@ -52,8 +52,8 @@ plugins/opencv_provider/
 （CI / 没有 OpenCV 的环境用这个开关；默认 `ON`）。Windows 推荐用静态混合 preset：
 
 ```bash
-cmake --preset static-hybrid         # Release；首次配置会自动装两棵 vcpkg 树
-cmake --build build/Windows-static
+cmake --preset release               # Windows 默认即静态混合；首次配置会自动装两棵 vcpkg 树
+bash tools/verify/build.sh
 ```
 
 ## 运行时行为

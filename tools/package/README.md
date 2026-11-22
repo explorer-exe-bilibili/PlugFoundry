@@ -12,17 +12,15 @@ SDK 的两个 zip（核心包 / OpenCV 叠加包）由 CMake 目标 `package_sdk
 ## 发布流程（Windows 本机）
 
 ```bat
-:: 1. Release 构建（独立构建目录，复用已安装的 vcpkg 依赖）
-cmake -S . -B build\Windows-release -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-      -DCMAKE_TOOLCHAIN_FILE=%VCPKG_ROOT%\scripts\buildsystems\vcpkg.cmake ^
-      -DVCPKG_TARGET_TRIPLET=x64-windows
-cmake --build build\Windows-release
+:: 1. Release 构建（Windows 默认静态混合布局，产物 build\Windows\bin）
+cmake --preset release
+bash tools/verify/build.sh
 
-:: 2. 宿主便携包
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\package\make_host_package.ps1 -Version 0.2.0
+:: 2. 宿主便携包（bin 根目录零第三方 DLL；OpenCV runtime 在 opencv_provider 包目录）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\package\make_host_package.ps1 -Version 0.3.0
 
-:: 3. SDK 三个 zip（core / opencv / pipeline，0.2.0 起）
-cmake --build build\Windows-release --target package_sdk
+:: 3. SDK 三个 zip（core / opencv / pipeline）
+cmake --build build\Windows --target package_sdk
 ```
 
 发布前检查：

@@ -14,9 +14,20 @@
 
 ## 前置
 
-1. 已构建：`bash tools/verify/build.sh`（或 `tools/verify/build.bat`）；
+1. 已构建：`bash tools/verify/build.sh`（或 `tools/verify/build.bat`）；产物在 `build/Windows/bin`；
 2. 有**交互式桌面**（不是 SSH/服务会话），否则截图、热键、剪贴板都不工作；
 3. 运行期间**不要并行跑其它 e2e**（多个宿主会互相抢 `config.json` 和前台焦点）。
+
+> **Windows 默认是静态混合布局**（见 AGENTS §6.1.1）：`build/Windows/bin` 根目录零第三方
+> DLL，普通插件静态链接，唯一的动态库集合在 `bin/plugins/opencv_provider/runtime/`。
+> 这些脚本的路径（`build/Windows/bin/...`）不变，直接照常跑；`--test-plugin` / 热重扫对
+> 包目录插件同样适用。
+>
+> Debug/Release 共用 `build/Windows`：先 `cmake --preset debug|release` 切换配置，
+> 再 `tools/verify/build.sh`；Debug 下 `Plugin-shot.exe --test-plugin` 只能用 Debug 插件
+> （同一构建目录里的产物配置一致）。
+
+
 
 ## 脚本
 

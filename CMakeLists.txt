@@ -43,15 +43,23 @@ set(VERSION_H_IN                  "${INC_DIR}/version.h.in")
 # --- 可选特性 ------------------------------------------------
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# 依赖 OpenCV 的插件开关（默认 ON，本地构建行为不变）：
+# 依赖 OpenCV 的插件开关（Windows 默认 ON；其它平台默认 OFF）：
 #   ON  —— 构建 opencv_provider（链接动态 OpenCV 的提供者：唯一动态库）与
 #          example_processor（只在 metadata 里声明运行时依赖的示例插件）。
 #   OFF —— 跳过这两个插件目标，供 CI / 无 OpenCV 的机器裁剪构建时间；同时跳过
 #          OpenCV 动态安装树的检查与自动安装（见 §15.1）。
-# 静态混合布局：主清单 vcpkg.json 不含 opencv4（宿主与普通插件全部静态链接），
+# 静态混合布局（默认）：主清单 vcpkg.json 不含 opencv4（宿主与普通插件全部静态链接），
 # OpenCV 单独走 tools/opencv-dynamic/vcpkg.json 的独立动态安装树（triplet
 # x64-windows），只有它会往产物里放 DLL（包目录 opencv_provider/runtime/）。
-option(SHOT_ENABLE_OPENCV "Build plugins that depend on OpenCV (opencv_provider / example_processor)" ON)
+# 这个动态树只有 Windows 版；Linux/macOS 默认 OFF（主清单也不再装 opencv4），
+# 需要 OpenCV 时自行用 -DSHOT_ENABLE_OPENCV=ON 并提供系统 OpenCV。
+if(WIN32)
+    option(SHOT_ENABLE_OPENCV
+        "Build plugins that depend on OpenCV (opencv_provider / example_processor)" ON)
+else()
+    option(SHOT_ENABLE_OPENCV
+        "Build plugins that depend on OpenCV (opencv_provider / example_processor)" OFF)
+endif()
 
 # --- Windows 图标与资源文件 -----------------------------------
 set(APP_ICON                      "${CMAKE_CURRENT_SOURCE_DIR}/${PROJECT_NAME}.ico")
@@ -78,9 +86,13 @@ endif()
 
 message(STATUS "Using vcpkg for dependency management")
 
+# Windows 的默认 triplet 是静态混合布局的主树（静态库 + /MD 动态 CRT）：
+# 宿主与普通插件全部静态链接，只有 OpenCV 走独立的动态 vcpkg 安装树
+# （build/Windows/vcpkg-opencv，triplet x64-windows）。旧的 x64-windows 动态布局
+# 不再是受支持布局（copy_dlls 不再把普通依赖拷到 bin/，见 §20 的 WARNING）。
 if(NOT IN_GITHUB_ACTIONS)
     if(WIN32)
-        set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "Vcpkg target triplet")
+        set(VCPKG_TARGET_TRIPLET "x64-windows-static-md" CACHE STRING "Vcpkg target triplet")
     elseif(APPLE)
         set(VCPKG_TARGET_TRIPLET "x64-osx"     CACHE STRING "Vcpkg target triplet")
     else()
@@ -91,7 +103,7 @@ else()
         set(VCPKG_TARGET_TRIPLET $ENV{VCPKG_TARGET_TRIPLET} CACHE STRING "Vcpkg target triplet")
     else()
         if(WIN32)
-            set(VCPKG_TARGET_TRIPLET "x64-windows" CACHE STRING "Vcpkg target triplet")
+            set(VCPKG_TARGET_TRIPLET "x64-windows-static-md" CACHE STRING "Vcpkg target triplet")
         elseif(APPLE)
             set(VCPKG_TARGET_TRIPLET "x64-osx"            CACHE STRING "Vcpkg target triplet")
         else()
@@ -127,11 +139,11 @@ message(STATUS "Vcpkg toolchain file: ${CMAKE_TOOLCHAIN_FILE}")
 # 旧的 x64-windows 动态 triplet 构建里普通依赖（fmt/spdlog/glfw/nfd）仍然会产出
 # DLL，而 copy_dlls 不再把它们拷到 bin/，运行期会缺 DLL。这里显式 WARNING，
 # 避免"配置成功、启动才缺 DLL"的误导；过渡期确实需要动态布局时，恢复
-# copy_runtime_deps 里的 legacy 拷贝分支或改用 static-hybrid preset（AGENTS §6.1.1）。
+# copy_runtime_deps 里的 legacy 拷贝分支（这一分支默认 release/debug 就是静态混合布局）。
 if(WIN32 AND NOT VCPKG_TARGET_TRIPLET MATCHES "static")
     message(WARNING
         "VCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET} 不是静态 triplet：本分支的运行时布局"
-        "只支持静态混合布局（preset static-hybrid），bin/ 不再拷贝 vcpkg 运行库，"
+        "只支持静态混合布局（Windows 默认 release/debug preset），bin/ 不再拷贝 vcpkg 运行库，"
         "动态 triplet 构建出的产物可能无法启动。")
 endif()
 

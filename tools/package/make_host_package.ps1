@@ -3,7 +3,7 @@
 #
 #  用法（在仓库根、Release 构建完成之后）：
 #    powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1
-#    powershell ... -Version 0.2.0 -BinDir build\Windows-release\bin -OutDir dist
+#    powershell ... -Version 0.3.0 -BinDir build\Windows\bin -OutDir dist
 #
 #  产物：dist\Plugin-shot-<版本>-win64.zip 与同目录 .sha256（sha256sum 格式）。
 #
@@ -25,7 +25,7 @@
 # ============================================================================
 param(
     [string]$Version = '0.2.0',
-    [string]$BinDir = 'build\Windows-release\bin',
+    [string]$BinDir = 'build\Windows\bin',
     [string]$OutDir = 'dist',
     [switch]$KeepStage
 )

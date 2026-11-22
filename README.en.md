@@ -20,7 +20,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 ## At a glance
 
 - **One sentence, one feature**: install the DSH skill `plugin-shot-dev`, say “add a timestamp watermark at the bottom-right”, and it downloads the SDK, scaffolds, writes, builds, self-tests with `--test-plugin`, and installs only after you agree.
-- **No host source needed**: the offline SDK core is 0.9 MB with contract headers, build rules, four templates and two demos; no vcpkg, no OpenCV unless you add the 13 MB overlay.
+- **No host source needed**: the offline SDK core is about 1.1 MB with contract headers, build rules, four templates and two demos; no vcpkg, no OpenCV unless you add the 13 MB overlay.
 - **Real-host self-test**: `--test-plugin` runs the real loading path in an isolated data directory and reports PASS/FAIL/SKIP + JSON; the two demos PASS (watermark 22/0/3, archive 15/0/5).
 - **Windows ready**: portable Windows 10/11 x64 build; unzip and start `Plugin-shot.exe`.
 - **Linux verified**: the core chain runs on Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor); build it from source under [Build](#build).
@@ -48,7 +48,7 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 | Asset | Purpose |
 | --- | --- |
 | `Plugin-shot-0.2.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `Plugin-shot.exe` |
-| `plugin-shot-sdk-0.2.0-win64.zip` (~0.9 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
+| `plugin-shot-sdk-0.2.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
 | `plugin-shot-sdk-0.2.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
 | `plugin-shot-pipeline-sdk-0.2.0-win64.zip` | Optional pipeline overlay (new in 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
 
@@ -126,6 +126,7 @@ capability. Screenshots are the current main line.
 | Capture → process → save pipeline (**since 0.2.0 a plugin, `plugins/capture_pipeline`**: worker thread + bounded queue of 4, uses `shot.host.capabilities` to resolve the capture/process/save capabilities; `capture.request` / `capture.done` / `capture.failed` topics and payloads unchanged) | ✅ working (Windows / Linux; `document/CAPTURE.md`, [`document/PIPELINE.md`](document/PIPELINE.md)) |
 | Script-plugin host `plugins/script_host` (id `script.host`, `role=script_host`; native Lua 5.5 interpreter host loading `scripts/<id>/{metadata.json,main.lua}`: processor scripts provide `shot.image_processor`, action scripts contribute tray/hotkey/CLI/config; zero compilation, error isolation, instruction budget; vcpkg `lua` dependency) | ✅ working (builds on Windows / Linux; `--test-plugin` PASS 13 passed / 0 failed / 5 skipped; `document/SCRIPTING.md`) |
 | Grouped plugin page (pipeline top-level groups → `consumes` capability sections → providers; shared providers are marked "shared" with synchronised checkboxes; `script.host` sits in Public plugins plus script subgroups; falls back to the flat table when no `pipeline_host` exists) | ✅ working (`document/SETTINGS.md` §6.2, `plugins/settings_ui/README.md` §4.4/§4.5) |
+| Windows static hybrid layout (default): host/ordinary plugins fully static, `bin/` has zero third-party DLLs, the only dynamic libraries live in `plugins/opencv_provider/runtime/`; portable package ~7 MB | ✅ available (`build/Windows`; verified on the dev machine: 0 root DLLs, 20 OpenCV runtime DLLs, `--test-plugin` / e2e all PASS; see AGENTS §6.1.1) |
 | Plugin-directory hot rescan (1.5 s fingerprint poll of `plugins/*.dll` + 250 ms settle window while resident; additions load immediately, removals/replacements only once no loaded consumer depends on them; manual `plugins.rescan`; a broken DLL never opens a dialog) | ✅ working (`document/SETTINGS.md` §3.4; `plugins.rescan` event / `--publish plugins.rescan`) |
 | Generic capability broker `shot.host.capabilities` (ABI 2.1: enumerates the plugins that really implement an interface id, in load order, and returns their capability tables; the host does not interpret them) | ✅ working (`document/PIPELINE.md`) |
 | Host main loop (event-driven **blocking wait**, no 16 ms polling; `publish` / `post_to_host` / plugin enable-disable requests wake it) | ✅ working (`document/EVENT_BUS.md` §3) |
@@ -260,8 +261,10 @@ cmake --build build/Windows --target export_sdk
 cmake --build build/Windows --target package_sdk
 
 # or use the CMake presets (the same path CI and cross-platform builds use; output in build/<platform>/)
-cmake --preset release -DVCPKG_TARGET_TRIPLET=x64-linux   # triplet depends on the platform
+cmake --preset release          # on Windows this already is the static hybrid layout (build/Windows)
 cmake --build --preset release
+# Windows Debug check: cmake --preset debug && bash tools/verify/build.sh
+# (debug/release share build/Windows; static-hybrid is their Windows alias)
 ```
 
 On the Windows dev machine the vcvars + cmake steps are wrapped by `bash tools/verify/build.sh`
@@ -270,15 +273,21 @@ The on-device e2e scripts and their run discipline are documented in
 [`tools/verify/README.md`](tools/verify/README.md).
 
 Optional `-DSHOT_ENABLE_OPENCV=OFF` skips the plugins that depend on OpenCV
-(`opencv_provider` / `example_processor`) for faster CI or OpenCV-less environments; default `ON`.
+(`opencv_provider` / `example_processor`): default `ON` on Windows, `OFF` on Linux/macOS
+(the root manifest no longer ships opencv4; OpenCV is provided on Windows through a separate
+dynamic tree).
 
-The first configure installs the manifest dependencies (`opencv4` with jpeg/png/tiff/webp
-features, `nlohmann-json`, `spdlog`, `glfw3`, `nativefiledialog-extended`, `stb`, `lua` (the
-Lua 5.5 interpreter used by the script-plugin host), and `imgui`
-— a static library with `glfw-binding` + `opengl3-binding` for the settings window), which
-takes a while. Like OpenCV, the runtime DLLs of the settings window (`glfw3.dll`, `nfd.dll`)
-and of the script host (`lua.dll`) are laid out into `bin/` by
-`cmake/copy_runtime_deps.cmake`, not stored in the plugin directory.
+**Windows uses the static hybrid layout by default**: the main dependency tree is
+`x64-windows-static-md` (static libraries + the /MD dynamic CRT), so
+`spdlog` / `fmt` / `nlohmann-json` / `glfw3` / `nfd` / `imgui` / `lua` are all linked statically
+into the host or the plugins, and `bin/` contains **zero third-party DLLs** (system CRT DLLs
+excepted). The only dynamic libraries are OpenCV ones: they come from a separate dynamic vcpkg
+tree (`build/Windows/vcpkg-opencv`, triplet `x64-windows`, manifest
+`tools/opencv-dynamic/vcpkg.json`) and at runtime live only in
+`plugins/opencv_provider/runtime/`, which the package-directory loader adds to the DLL search
+path. The first configure installs both trees (the main one in
+`build/Windows/vcpkg_installed`), so it takes a while; the dynamic tree is installed
+automatically when missing.
 The generic list protocol adds no new dependency: a list snapshot is just JSON serialized with
 `nlohmann-json`. The 0.2.0 plugins add no new vcpkg dependency either: `clipboard` reuses `stb` /
 `nlohmann-json`, `notify` only needs `user32` / `shell32`, `hotkey` only `user32`, and
@@ -410,16 +419,17 @@ keyed as `<owner>/<id>`, matching the `owner` / `id` of a `config_list` entry).
 
 | Path | Contents |
 | --- | --- |
-| `bin/` | host exe plus this configuration's runtime DLLs (**no `*.pdb` / `*.ilk`**) |
-| `bin/plugins/` | plugin artifacts only (**no OpenCV or other base dependencies**) |
+| `bin/` | host exe / icon / `files/` / `plugins/`; **zero third-party DLLs at the root** (system CRT DLLs excepted; no `*.pdb` / `*.ilk`) |
+| `bin/plugins/` | flat plugin DLLs + package-directory plugins `<pkg>/` (the package's `runtime/` holds that plugin's private dynamic dependencies, e.g. `opencv_provider/runtime/`; bare base-dependency DLLs are not allowed at the top level) |
 | `build/<platform>/pdb/` | every debug symbol |
 | `sdk/` | offline SDK: contract headers + `third_party/` + `cmake/` + `docs/` + `templates/` + `demos/` + `skill/` + `manifest.json`, plus the optional `opencv/` overlay |
 
 These rules are enforced at build time by `cmake/copy_runtime_deps.cmake` and
-`cmake/prune_output_dir.cmake`. Plugin artifacts use the platform extension
-(`.dll` / `.dylib` / `.so`); on non-Windows platforms runtime libraries are not copied —
-RPATH points into vcpkg's `lib/`. See contract rule 3 below: a plugin that ships its
-own OpenCV puts two instances into one process.
+`cmake/prune_output_dir.cmake` (including the "zero DLLs in the root" assertion).
+Plugin artifacts use the platform extension (`.dll` / `.dylib` / `.so`); on Windows the only
+dynamic-library set lives in `plugins/opencv_provider/runtime/`; on non-Windows platforms
+runtime libraries are not copied — RPATH points into vcpkg's `lib/`. See contract rule 3 below:
+a plugin that ships its own OpenCV at the plugin root puts two instances into one process.
 
 ## Plugin contract
 
@@ -669,13 +679,15 @@ host has no main window:
 
 1. **Use the /MD runtime (`MultiThreadedDLL`)** on both sides; `/MT` gives you two CRTs.
 2. **Match the host's Debug/Release configuration** — a Debug plugin only loads into a Debug host.
-3. **Never bundle base dependencies** (`opencv_*.dll` etc.). One copy already sits in `bin/` next to the host exe; a second copy in the plugin directory means two OpenCV instances in one process — split type info, global state and allocators.
+3. **Never bundle base dependencies at the plugin root.** In the default Windows static hybrid layout the host and ordinary plugins are fully static and `bin/` has no `opencv_*.dll`; the only dynamic-library set lives in `plugins/opencv_provider/runtime/`. A second copy at a plugin root means two OpenCV instances in one process — split type info, global state and allocators.
 
    > The host itself **does not link** OpenCV (`CMakeLists.txt` only links `nlohmann_json` and `spdlog`).
-   > The `opencv_*.dll` files in `bin/` are placed there by `cmake/copy_runtime_deps.cmake`,
-   > which copies the whole vcpkg runtime directory — they are not pulled in by linking.
-   > A plugin that needs OpenCV calls `find_package(OpenCV QUIET)` in its **own**
-   > `CMakeLists.txt` (see `plugins/opencv_provider`) and resolves the same DLL from `bin/` at run time.
+   > The OpenCV runtime comes from a separate dynamic vcpkg tree (`build/Windows/vcpkg-opencv`) and is
+   > laid out into the provider's own `runtime/` by its POST_BUILD step; it is not linked into `bin/`.
+   > Plugins with private dynamic dependencies are deployed as **package directories**
+   > (`plugins/<pkg>/<pkg>.dll` + `<pkg>/runtime/*.dll`); the host calls
+   > `AddDllDirectory(<pkg>/runtime)` before loading, and `--test-plugin` / the portable package
+   > support the same layout.
 4. **Do not pass STL containers / `std::string` / `cv::Mat` across the boundary**, and no C++ objects with virtual functions either: only POD structs and function pointers cross.
 5. **Use fixed-width types only** (`uint32_t` / `int32_t` / `double`), never `int` / `long` / `size_t`; no C enums inside structs, use fixed-width constants.
 6. **Never let an exception cross a DLL boundary**: catch inside every `extern "C"` function and report failure through the return value.
@@ -811,7 +823,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_pack
 > The 0.1.0 release assets remain. This section records the state of the repository code and
 > real-hardware verification.
 
-Windows is the primary development and verification platform (MSVC + vcpkg `x64-windows`). On Linux
+Windows is the primary development and verification platform (MSVC + vcpkg `x64-windows-static-md`; OpenCV comes from a separate dynamic tree). On Linux
 the **default target is Wayland** (this round's environment: Ubuntu 26 / Wayland session), with X11
 kept as the **second priority** and verified on Ubuntu 24.04 / X11. **The Linux core chain (single
 monitor) now runs on real hardware**: Ubuntu 24.04 (X11) full-screen capture (Ctrl+Alt+S / D-Bus),

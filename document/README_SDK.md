@@ -566,10 +566,16 @@ if errorlevel 1 exit /b 1
    `Plugin-shot.exe` 同级的那个目录）。
 2. 启动宿主，或对运行中的宿主热启用插件（设置页 / 托盘插件列表；宿主会重新扫描）。
 3. 插件目录里**只放插件自己的 DLL**：不要拷 `opencv_*.dll`、VC 运行库或 SDK 里的
-   任何基础依赖——它们由宿主安装目录（exe 旁边）提供。插件再带一份会造成"同一进程
-   加载两个 OpenCV 实例"，类型信息/全局状态/内存分配器全部割裂，表现为莫名崩溃。
-4. Debug 插件只能进 Debug 宿主，Release 同理（见 §13）。
-5. 插件用 `/MD` 动态 CRT；目标机器需要 VC++ 运行库（宿主本身也依赖，装机通常已有）。
+   任何基础依赖——Windows 宿主默认是静态混合布局，`bin\` 根目录零第三方 DLL；
+   OpenCV 运行库在宿主自己的 `plugins\opencv_provider\runtime\` 里。
+   插件再带一份裸依赖到插件根目录会造成"同一进程加载两个 OpenCV 实例"，
+   类型信息/全局状态/内存分配器全部割裂，表现为莫名崩溃。
+4. **如果插件确实需要私有动态依赖**（例如 SDK 叠加包里的 OpenCV 导入库以动态方式
+   链接），按**包目录**部署：`plugins\<pkg>\<pkg>.dll` + `plugins\<pkg>\runtime\*.dll`。
+   宿主加载包目录插件前会把 `<pkg>\runtime` 加进 DLL 搜索路径；`--test-plugin` 与
+   便携包脚本都支持这种布局。不要把依赖 DLL 散放在 `plugins\` 顶层或 `bin\` 根目录。
+5. Debug 插件只能进 Debug 宿主，Release 同理（见 §13）。
+6. 插件用 `/MD` 动态 CRT；目标机器需要 VC++ 运行库（宿主本身也依赖，装机通常已有）。
 
 ---
 
@@ -584,8 +590,10 @@ if errorlevel 1 exit /b 1
   （看 `CMAKE_BUILD_TYPE`）与多配置生成器都能得到正确结果。库名由插件工程按配置选
   （§7 的生成器表达式），混用会链接期报
   `LNK2019: cv::debug_build_guard::_InputArray ...`。
-- 运行期：宿主 exe 所在的 `bin\` 里是该配置对应的那一套 DLL。Debug 插件配 Debug 宿主、
-  Release 插件配 Release 宿主，否则会出现"找不到 `opencv_core4d.dll`"或行为异常。
+- 运行期：Windows 静态混合布局下，宿主 `bin\` 根目录没有第三方 DLL；OpenCV 运行库在
+  `bin\plugins\opencv_provider\runtime\`（由宿主构建时按配置布置：Debug 是 `*4d.dll` 变体）。
+  Debug 插件配 Debug 宿主、Release 插件配 Release 宿主，否则会出现"找不到
+  `opencv_core4d.dll`"或行为异常；SDK 插件自己的私有动态依赖放包目录 `runtime/`（§12）。
 - 多配置生成器（Visual Studio）下 `CMAKE_BUILD_TYPE` 无效、Debug/Release 输出同目录；
   **建议用 Ninja 单配置**，或给每个配置各一个构建目录（§6.2）。
 - 需要把运行库带进进程的能力（典型：OpenCV）应实现 `shot.lib_provider`（`lib_provider`
@@ -620,7 +628,7 @@ if errorlevel 1 exit /b 1
 | 宿主日志说 ABI 不匹配、插件被跳过 | 插件 `metadata.abi.major` 与宿主契约不一致，或用了别处的旧契约头 | 用本 SDK 整体替换旧 SDK 后重新编译；`abi.major` 写 `2` |
 | 构建报 `找不到 ShotPlugin` / `include could not find requested file: ShotPlugin` | 没设 `CMAKE_MODULE_PATH` 或 `SHOT_SDK_ROOT` 不对 | 照 §6.2 传 `-DSHOT_SDK_ROOT=<SDK 根>` |
 | 构建报"这个工程还是模板：..." | 直接编了 `templates/` 里的模板，没替换占位符 | 用 `tools/new_plugin.cmake` 生成（§6.1） |
-| Debug 宿主提示找不到 `opencv_core4d.dll` / `zd.dll` | Debug 插件配了 Release 宿主（或环境里只有一套 DLL） | Debug 插件只进 Debug 宿主；确认宿主 `bin\` 是 debug 变体 |
+| Debug 宿主提示找不到 `opencv_core4d.dll` / `zd.dll` | Debug 插件配了 Release 宿主（或宿主 `plugins\opencv_provider\runtime\` 里只有一套 DLL） | Debug 插件只进 Debug 宿主；宿主构建时确认 runtime 目录是 debug 变体（`*4d.dll`） |
 | 插件加载后崩溃/异常 | 插件自带了基础依赖（两份 OpenCV），或 CRT 不是 `/MD` | 插件目录只放自己的 DLL；`shot_add_plugin()` 已统一 `/MD`，不要覆盖 `MSVC_RUNTIME_LIBRARY` |
 | `--test-plugin` 退出码 2 | 用法/IO 错误或超时 | 看 `--json-out` 报告与宿主日志；必要时加 `--verbose` / `--timeout-ms` |
 

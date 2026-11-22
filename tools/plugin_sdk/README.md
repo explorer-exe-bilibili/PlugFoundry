@@ -233,7 +233,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
   `processor_mosaic` / `pipeline_lite`：三工程 Release 构建 exit 0，产物
   `<build>/bin/plugins/<target>.dll`；
 - 同一批 DLL 用 Release 宿主
-  `build/Windows-release/bin/Plugin-shot.exe --test-plugin` 自检：三个都 exit 0
+  `build/Windows/bin/Plugin-shot.exe --test-plugin` 自检：三个都 exit 0
   （`result=pass`，`summary.fail=0`；action_archive 15 pass / processor_mosaic 20 pass /
   pipeline_lite 9 pass）；
 - 其余三个示例（`action_tray_hotkey` / `saver_custom` / `capture_gdi`）也在同一份

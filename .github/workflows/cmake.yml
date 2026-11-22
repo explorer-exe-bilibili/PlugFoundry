@@ -11,7 +11,10 @@
 #         opencv_provider 全部产出 .so）  `Plugin-shot --help` ✅（exit 0）
 #         无头 `Plugin-shot --publish capture.request --expect capture.done`（0.2.0 起宿主
 #         通用 CLI；旧的内置 --capture 已改为插件别名）✅ 验证到 dlopen 加载插件、
-#         贴尾 metadata 解析、OpenCV provider 报 4.12.0、事件总线/退出路径。
+#         贴尾 metadata 解析、事件总线/退出路径。
+#       注意：根 vcpkg.json 已不含 opencv4，OpenCV 只在 Windows 用独立动态树提供；
+#       Linux/macOS 的 SHOT_ENABLE_OPENCV 默认 OFF（跳过 opencv_provider /
+#       example_processor），CI 不再期待 OpenCV provider 报版本。
 #         另外用 `git archive HEAD` 在 ext4 上按本 workflow 的 preset 流程
 #         （干净 checkout + `cmake --preset release` + `cmake --build --preset
 #         release`）重跑了一遍以模拟真实 CI：configure/build/--help 全绿。
@@ -23,11 +26,12 @@
 #   [ ] macOS   macos-latest   / AppleClang / arm64-osx   / Ninja / Release
 #       仅完成代码级跨平台修复（base.cpp 的 _NSGetExecutablePath 分支等）；
 #       GitHub Actions 尚未实际跑到该 job，等账号恢复后由本 workflow 验证。
-#   [x] Windows windows-latest / MSVC       / x64-windows / Ninja / Release
-#       本地 Windows（VS2022 MSVC + Ninja + vcpkg x64-windows 依赖）在隔离目录
-#       build/ci-verify-win 回归构建通过：宿主 + settings_ui/image_saver/
-#       example_processor/opencv_provider 全部编译链接成功，0 警告 0 错误。
-#       本 workflow 的 Windows job 保留在矩阵里，非"必须绿"（Linux + macOS 是准入门槛）。
+#   [x] Windows windows-latest / MSVC       / x64-windows-static-md / Ninja / Release
+#       Windows 采用**静态混合布局**（本仓库默认）：宿主与普通插件全部静态链接
+#       （主 vcpkg 树 x64-windows-static-md），只有 OpenCV 来自独立的动态树
+#       （build/Windows/vcpkg-opencv，triplet x64-windows），因此
+#       build/Windows/bin/ 根目录零第三方 DLL，runtime DLL 只在
+#       plugins/opencv_provider/runtime/。本机真机完整验证见 AGENTS §6.1.1。
 #
 #  ⚠ 账号状态备注：写下这段时，仓库所属账号的 GitHub Actions 被 billing 锁定，
 #    job 无法启动（Windows/Linux 立即失败、macOS 排队数分钟后同样失败），注解为
@@ -39,6 +43,9 @@
 #  ── 构建约定 ────────────────────────────────────────────────────────────
 #   · 配置：`cmake --preset release`，产物目录 build/<hostSystemName>（Linux /
 #     Darwin / Windows），即 build/<platform>/bin/Plugin-shot[.exe]。
+#   · Windows 主依赖树：x64-windows-static-md（静态库、/MD），装到
+#     build/Windows/vcpkg_installed；OpenCV 单独装到 build/Windows/vcpkg-opencv
+#     （x64-windows，tools/opencv-dynamic/vcpkg.json）。两棵树都进 actions/cache。
 #   · vcpkg：清单模式，baseline 见 vcpkg-configuration.json。CI 里 clone 一份
 #     vcpkg 到 $VCPKG_ROOT 并 bootstrap，preset 用 $env{VCPKG_ROOT} 找工具链；
 #     依赖产物与源码下载目录用 actions/cache 缓存（命中后 configure 几乎瞬时）。
@@ -54,10 +61,10 @@
 #     libgtk-3-dev/libdbus-1-dev 不是必装项。清单按实际报错逐条补齐。
 #
 #  ── 可选裁剪（OpenCV 让 CI 太慢时）─────────────────────────────────────
-#   在 configure 步骤追加 -DSHOT_ENABLE_OPENCV=OFF 可跳过依赖 OpenCV 的插件
-#   （opencv_provider / example_processor；默认 ON，本地构建行为不变）。
-#   注意：vcpkg 清单里的 opencv4 仍会安装（清单模式不支持按选项剔除依赖），
-#   该开关只裁剪插件目标的编译/链接。
+#   Windows 默认构建 OpenCV 插件（opencv_provider / example_processor），
+#   OpenCV 来自独立动态树（首次 CI 需源码构建，缓存命中后很快）；
+#   在 configure 步骤追加 -DSHOT_ENABLE_OPENCV=OFF 可跳过它们（不装动态树）。
+#   Linux/macOS 默认 OFF（根清单没有 opencv4，OpenCV 只 Windows 提供）。
 # ============================================================================
 name: CMake CI
 
@@ -90,10 +97,10 @@ jobs:
             os: macos-latest
             platform: Darwin
             triplet: arm64-osx
-          - name: Windows / msvc / x64-windows
+          - name: Windows / msvc / x64-windows-static-md
             os: windows-latest
             platform: Windows
-            triplet: x64-windows
+            triplet: x64-windows-static-md
 
     env:
       # preset（CMakePresets.json）用 $env{VCPKG_ROOT} 拼 vcpkg 工具链路径。
@@ -205,9 +212,30 @@ jobs:
           path: |
             build/${{ matrix.platform }}/vcpkg_installed
             ${{ env.VCPKG_ROOT }}/downloads
-          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-v1-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          key: vcpkg-${{ runner.os }}-${{ matrix.triplet }}-v2-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
           restore-keys: |
-            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-v1-
+            vcpkg-${{ runner.os }}-${{ matrix.triplet }}-v2-
+
+      # Windows 的 OpenCV 动态树是独立安装根（triplet x64-windows），单独缓存；
+      # 首次未命中时由下面 Preinstall 步骤源码构建，之后命中即解压。
+      - name: Restore dynamic OpenCV tree cache (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/cache@v4
+        with:
+          path: build/Windows/vcpkg-opencv
+          key: vcpkg-opencv-${{ runner.os }}-x64-windows-v1-${{ hashFiles('tools/opencv-dynamic/vcpkg.json', 'tools/opencv-dynamic/vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-opencv-${{ runner.os }}-x64-windows-v1-
+
+      - name: Preinstall dynamic OpenCV tree (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: tools/opencv-dynamic
+        run: |
+          # 根 CMake 配置期也会自动装（缺失时），这里显式先装一遍：
+          # 让耗时/日志在独立步骤里可见，并确保缓存路径在 configure 前就存在。
+          & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows "--x-install-root=$env:GITHUB_WORKSPACE/build/Windows/vcpkg-opencv"
+          if ($LASTEXITCODE -ne 0) { throw "动态 OpenCV 树安装失败（exit $LASTEXITCODE）" }
 
       # ---------------------------------------------------------------------
       #  4. 配置 + 构建（Release，Ninja）
@@ -224,6 +252,23 @@ jobs:
         # 不写 --parallel 时不保证每个生成器都并发，所以这里写死 4。
         run: |
           cmake --build --preset release -j 4
+
+      # ---------------------------------------------------------------------
+      #  5. 静态混合布局断言（Windows）：根目录零第三方 DLL，OpenCV runtime 在包目录
+      # ---------------------------------------------------------------------
+      - name: Assert static hybrid layout (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $bin = 'build/Windows/bin'
+          $rootDlls = @(Get-ChildItem -LiteralPath $bin -Filter '*.dll' -File -ErrorAction SilentlyContinue)
+          if ($rootDlls.Count -ne 0) {
+            throw "静态混合布局要求 bin 根目录零第三方 DLL，实际：$($rootDlls.Name -join ', ')"
+          }
+          if (-not (Test-Path -LiteralPath "$bin/plugins/opencv_provider/runtime/opencv_core4.dll")) {
+            throw "缺少 plugins/opencv_provider/runtime/opencv_core4.dll"
+          }
+          Write-Host '静态混合布局检查通过：根目录 0 DLL，OpenCV runtime 在包目录'
 
       # ---------------------------------------------------------------------
       #  5. 冒烟测试：--help 在 GUI/插件/日志初始化之前返回，可无头执行。

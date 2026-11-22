@@ -50,8 +50,10 @@ cd build/Linux/bin
 ./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed
 ```
 
-首次 configure 会以 vcpkg 清单模式安装 OpenCV、spdlog、nlohmann-json、GLFW、ImGui、
-nativefiledialog-extended、stb 等依赖，**耗时较长**；之后的增量构建很快。
+首次 configure 会以 vcpkg 清单模式安装 spdlog、nlohmann-json、GLFW、ImGui、
+nativefiledialog-extended、stb、lua 等依赖，**耗时较长**；之后的增量构建很快。
+根清单**不再包含 opencv4**：OpenCV 只在 Windows 用独立动态树提供，Linux 上
+`opencv_provider` / `example_processor` 默认跳过（见 §4.3）。
 
 ---
 
@@ -170,17 +172,24 @@ cmake --build --preset release
 preset 的产物目录同样是 `build/Linux`。如果之前用普通命令配置过，建议删掉
 `build/Linux/CMakeCache.txt` 再切 preset，避免缓存里的工具链路径冲突。
 
-### 4.3 跳过 OpenCV（可选）
+### 4.3 OpenCV 插件（Linux 默认关闭）
+
+根 `vcpkg.json` 不含 opencv4：OpenCV 只在 Windows 通过独立的动态 vcpkg 树提供。
+`SHOT_ENABLE_OPENCV` 在 Linux/macOS 默认 **OFF**，因此默认构建会跳过
+`opencv_provider` 与 `example_processor`，也不会去装 OpenCV。
+
+确实需要这两个插件时，显式打开并自备 OpenCV（系统包或自己装的 CMake 包都能被
+`find_package(OpenCV QUIET)` 找到）：
 
 ```bash
 cmake -S . -B build/Linux -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DVCPKG_TARGET_TRIPLET=x64-linux \
-  -DSHOT_ENABLE_OPENCV=OFF
+  -DSHOT_ENABLE_OPENCV=ON
 ```
 
-只跳过 `opencv_provider` 与 `example_processor` 两个插件目标，**不会**让 vcpkg 少装 OpenCV
-（清单模式不支持按选项剔除依赖）。没有 OpenCV 的机器可以用这个开关缩短插件编译时间。
+注意：Linux 没有 Windows 那种"OpenCV 动态树 + 包目录 runtime"的部署支持（该机制是
+Windows 静态混合布局的一部分）；Linux 产物仍然靠 RPATH 找 OpenCV `.so`。
 
 ### 4.4 导出离线插件 SDK（可选）
 

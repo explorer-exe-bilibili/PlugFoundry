@@ -601,7 +601,8 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 退出码: 0=无失败 1=至少一条失败 2=用法/IO 错误或超时
 ```
 
-自检做什么：把被测 DLL（及同目录能解析到的依赖提供者）拷进隔离插件目录 → 设
+自检做什么：把被测 DLL（及同目录/一级包目录能解析到的依赖提供者，包目录含 `runtime/`）
+拷进隔离插件目录 → 设
 `PLUGIN_SHOT_DATA_DIR` 指向临时目录 → 走真实的 `HostRuntime`（扫描/校验/依赖/加载 + 真实
 服务表）→ 逐插件检查 metadata、模块表、能力行为、配置项回写、列表贡献、i18n → 真实卸载并
 重载一次（验证热卸载）→ 清理隔离目录（`--keep-data` 时保留）。
@@ -653,8 +654,11 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 1. 关闭宿主；备份 `plugins/`（记录将新增/覆盖的文件名）。
 2. 把 `<target>.dll` 复制到**宿主 exe 所在目录的 `plugins/`**：
    - 不是数据目录、不是 `bin/`；
-   - 不要带任何基础依赖 DLL（`opencv_*.dll` / `fmt` / `spdlog` / `glfw3` 等），
-     需要 OpenCV 就声明依赖宿主已有的 provider。
+   - 不要带任何基础依赖 DLL（`opencv_*.dll` / `fmt` / `spdlog` / `glfw3` 等）到插件根目录，
+     需要 OpenCV 就声明依赖宿主已有的 provider；
+   - 如果插件**确实**需要私有动态依赖（例如自己链接的 OpenCV DLL），按包目录部署：
+     `plugins/<pkg>/<pkg>.dll` + `plugins/<pkg>/runtime/*.dll` —— 宿主加载前会把
+     `<pkg>/runtime` 加进 DLL 搜索路径，`--test-plugin` 与便携包脚本都支持。
 3. 启动宿主。新插件**默认启用**；只有 `config.json` 里 `plugins.disabled` 数组列出的才禁用。
 4. 冒烟：`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
    → exit 0，stdout 有 `capture.done` JSON；`--settings` 能看到
