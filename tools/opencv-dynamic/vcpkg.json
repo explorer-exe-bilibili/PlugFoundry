@@ -1,0 +1,17 @@
+{
+  "name": "plugin-shot-opencv-dynamic",
+  "version-string": "0.1.0",
+  "description": "Plugin-shot 静态混合构建专用的动态 OpenCV 安装树（只有 OpenCV 及其运行库是 DLL，宿主与普通插件全静态）",
+  "dependencies": [
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "jpeg",
+        "png",
+        "tiff",
+        "webp"
+      ]
+    }
+  ]
+}

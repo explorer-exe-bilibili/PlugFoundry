@@ -477,6 +477,13 @@ public:
      * 命中的插件不创建实例、记为 SHOT_PLUGIN_STATE_DISABLED；每个插件（含被禁用
      * 与加载失败的）都会留下一条记录供注册表枚举。
      *
+     * 支持的运行时布局（静态混合构建用）：
+     *   - `plugins/<name>.dll`           平铺插件，依赖全部静态链接；
+     *   - `plugins/<pkg>/<name>.dll`     包目录插件，私有动态依赖在 `<pkg>/runtime/`，
+     *                                    加载前把该目录加进 DLL 搜索路径（见
+     *                                    include/dllHandler.h）。
+     * 包目录只下探一层：runtime/ 里的依赖 DLL 不会被当成插件包扫描。
+     *
      * @param[in] dir 插件目录；不存在或不是目录时返回 false。
      * @return true = 扫描完成（个别插件失败只跳过并记录）；false = 目录不可用。
      */

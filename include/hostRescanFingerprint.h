@@ -36,6 +36,13 @@ struct PluginFileFingerprint {
 /**
  * @brief 扫描目录里的插件文件（Windows 只认 .dll；POSIX 认 .so / .dylib）并取指纹。
  *
+ * 布局与 PluginManager::loadPlugins 的扫描规则保持一致：
+ *   - `plugins/<name>.dll`          平铺插件
+ *   - `plugins/<pkg>/<name>.dll`    包目录插件（只下探一层）
+ * 包目录里的 `runtime/` 是插件私有动态依赖（OpenCV 等），里面的 DLL **不是**插件包，
+ * 不纳入指纹：它们随宿主加载后处于占用状态，本来也无法在运行期被替换；把依赖 DLL
+ * 的 mtime 算进来只会制造"看起来变了却卸不掉"的假变化。
+ *
  * 只 stat、不打开内容，也不调用任何插件代码，所以监视线程可以安全调用。
  * 扫描期间被删除/正在替换的文件（stat 失败）直接跳过——下一轮会重新看到它。
  *

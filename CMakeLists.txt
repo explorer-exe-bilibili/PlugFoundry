@@ -44,11 +44,13 @@ set(VERSION_H_IN                  "${INC_DIR}/version.h.in")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # 依赖 OpenCV 的插件开关（默认 ON，本地构建行为不变）：
-#   ON  —— 构建 opencv_provider（链接 OpenCV 的示例）与 example_processor（运行时声明
-#          opencv 依赖的示例插件）。
-#   OFF —— 跳过这两个插件目标，供 CI / 无 OpenCV 的机器裁剪构建时间。
-# 注意：vcpkg 清单里的 opencv4 仍然会被安装（清单模式不支持按选项剔除依赖），
-#       本开关只裁剪插件目标的编译/链接。
+#   ON  —— 构建 opencv_provider（链接动态 OpenCV 的提供者：唯一动态库）与
+#          example_processor（只在 metadata 里声明运行时依赖的示例插件）。
+#   OFF —— 跳过这两个插件目标，供 CI / 无 OpenCV 的机器裁剪构建时间；同时跳过
+#          OpenCV 动态安装树的检查与自动安装（见 §15.1）。
+# 静态混合布局：主清单 vcpkg.json 不含 opencv4（宿主与普通插件全部静态链接），
+# OpenCV 单独走 tools/opencv-dynamic/vcpkg.json 的独立动态安装树（triplet
+# x64-windows），只有它会往产物里放 DLL（包目录 opencv_provider/runtime/）。
 option(SHOT_ENABLE_OPENCV "Build plugins that depend on OpenCV (opencv_provider / example_processor)" ON)
 
 # --- Windows 图标与资源文件 -----------------------------------
@@ -120,6 +122,18 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
 endif()
 message(STATUS "Vcpkg target triplet: ${VCPKG_TARGET_TRIPLET}")
 message(STATUS "Vcpkg toolchain file: ${CMAKE_TOOLCHAIN_FILE}")
+
+# 静态混合布局是唯一受支持的运行时布局（宿主/普通插件全静态 + 仅 OpenCV 动态）。
+# 旧的 x64-windows 动态 triplet 构建里普通依赖（fmt/spdlog/glfw/nfd）仍然会产出
+# DLL，而 copy_dlls 不再把它们拷到 bin/，运行期会缺 DLL。这里显式 WARNING，
+# 避免"配置成功、启动才缺 DLL"的误导；过渡期确实需要动态布局时，恢复
+# copy_runtime_deps 里的 legacy 拷贝分支或改用 static-hybrid preset（AGENTS §6.1.1）。
+if(WIN32 AND NOT VCPKG_TARGET_TRIPLET MATCHES "static")
+    message(WARNING
+        "VCPKG_TARGET_TRIPLET=${VCPKG_TARGET_TRIPLET} 不是静态 triplet：本分支的运行时布局"
+        "只支持静态混合布局（preset static-hybrid），bin/ 不再拷贝 vcpkg 运行库，"
+        "动态 triplet 构建出的产物可能无法启动。")
+endif()
 
 set(VCPKG_MANIFEST_MODE ON CACHE BOOL "Use vcpkg manifest mode for auto-install" FORCE)
 set(VCPKG_MANIFEST_DIR  "${CMAKE_SOURCE_DIR}" CACHE PATH "Directory containing vcpkg.json" FORCE)
@@ -262,6 +276,18 @@ set(SHOT_VCPKG_TRIPLET_DIR "${SHOT_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}"
 set(SHOT_VCPKG_LIB_DIRS
     "${SHOT_VCPKG_TRIPLET_DIR}/lib"
     "${SHOT_VCPKG_TRIPLET_DIR}/debug/lib")
+
+# ---- 静态混合布局：OpenCV 独立的动态 vcpkg 安装树 ------------------------------
+# 主安装树（SHOT_VCPKG_*）用静态 triplet（推荐 x64-windows-static-md：静态库 +
+# /MD 动态 CRT），只装宿主/插件的静态依赖；OpenCV 单独装进第二棵 vcpkg 树，
+# triplet 用 x64-windows（DLL + /MD）。两棵树必须分开：vcpkg 的一个安装根只对应
+# 一个 triplet，而且动态 OpenCV 的 DLL 依赖（jpeg/png/tiff/webp/z）只在动态树里。
+# 动态树的安装命令由 §15.1 在配置期自动执行（可用 SHOT_OPENCV_DYNAMIC_AUTO_INSTALL
+# 关掉），默认落在构建目录下，可用 -DSHOT_OPENCV_DYNAMIC_PREFIX=<dir> 覆盖。
+set(SHOT_OPENCV_DYNAMIC_PREFIX "${CMAKE_BINARY_DIR}/vcpkg-opencv" CACHE PATH
+    "OpenCV 动态 vcpkg 安装根（triplet x64-windows；静态混合布局专用）")
+set(SHOT_OPENCV_DYNAMIC_TRIPLET_DIR "${SHOT_OPENCV_DYNAMIC_PREFIX}/x64-windows")
+set(SHOT_OPENCV_DYNAMIC_CONFIG_DIR "${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/share/opencv4")
 
 
 # ============================================================================
@@ -523,17 +549,82 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 #  每个插件是一个独立的小工程：自带 CMakeLists.txt + metadata.json + include/ + src/。
 #  构建规则统一由 cmake/ShotPlugin.cmake 的 shot_add_plugin() 提供（/MD、隐藏符号、
 #  输出目录、贴元数据、剪枝），宿主这里只负责发现并纳入，不再重复写目标属性。
-#  关键：绝不为插件复制任何依赖 DLL。宿主本身不链接 OpenCV，`bin/` 里的
-#  opencv_*4.dll 由 copy_runtime_deps 从 vcpkg 运行时目录整目录布置 —— 需要 OpenCV
-#  的插件在自己的 CMakeLists 里 find_package(OpenCV) 并链接，运行时解析到 bin/ 那一份。
-#  插件目录里再放一份副本会在同一进程内造出第二个 OpenCV（类型/分配器全部割裂），
-#  所以 prune_output_dir 会把与 vcpkg 同名的基础依赖从插件目录清走。
+#  关键：静态混合布局下不把普通依赖拷到 bin/ —— 宿主与普通插件全部静态链接
+#  （vcpkg x64-windows-static-md，bin/ 根目录零第三方 DLL）。唯一动态提供者是
+#  opencv_provider：它是包目录插件（plugins/opencv_provider/，运行库在自己的
+#  runtime/ 子目录），链接独立的动态 OpenCV 树；需要 OpenCV 但只声明运行时依赖的
+#  插件（如 example_processor）不链接任何 OpenCV 库，靠宿主加载顺序解析。
 # ============================================================================
 set(SHOT_APP_OUTPUT_DIR       "${APP_OUTPUT_DIR}")
 set(SHOT_PLUGINS_OUTPUT_DIR   "${PLUGINS_OUTPUT_DIR}")
 set(SHOT_BUILD_LIB_DIR        "${CMAKE_BINARY_DIR}/lib")
 set(SHOT_PDB_DIR              "${PROJECT_PDB_DIR}/plugins")
 set(SHOT_CONTRACT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/${INC_DIR}")
+
+# ---------------------------------------------------------------------------
+# 静态混合布局：OpenCV 指向独立的动态安装树（opencv_provider 用）
+#
+# 根 vcpkg.json 不含 opencv4，find_package(OpenCV) 找不到；这里在插件子目录之前
+# 显式把 OpenCV_DIR / CMAKE_PREFIX_PATH 指到动态安装树：
+#   · OpenCV_DIR 指 share/opencv4（OpenCVConfig.cmake 所在目录）；
+#   · OpenCVModules.cmake 里还有 find_dependency(TIFF)，FindTIFF 需要能找
+#     到 tiff 的头/库，所以动态树的 <triplet> 与 <triplet>/share 也要进
+#     CMAKE_PREFIX_PATH（主静态树里没有 tiff，不能指望它）。
+# 动态树缺失时默认用 vcpkg 自动安装（清单见 tools/opencv-dynamic/vcpkg.json）；
+# CI/离线机器可以 -DSHOT_OPENCV_DYNAMIC_AUTO_INSTALL=OFF 后手动执行提示里的命令。
+# opencv_provider 的 POST_BUILD 用下面两个"本配置/另一配置"目录把运行库拷进
+# plugins/opencv_provider/runtime/（Debug 是 debug/bin 的 *d.dll 变体）。
+# ---------------------------------------------------------------------------
+option(SHOT_OPENCV_DYNAMIC_AUTO_INSTALL
+       "静态混合布局：配置期自动用 vcpkg 安装动态 OpenCV 树（缺失时）" ON)
+
+if(WIN32 AND SHOT_ENABLE_OPENCV)
+    if(NOT EXISTS "${SHOT_OPENCV_DYNAMIC_CONFIG_DIR}/OpenCVConfig.cmake")
+        if(SHOT_OPENCV_DYNAMIC_AUTO_INSTALL)
+            find_program(SHOT_VCPKG_EXECUTABLE NAMES vcpkg vcpkg.exe
+                HINTS "$ENV{VCPKG_ROOT}" "$ENV{VCPKG_INSTALLATION_ROOT}")
+            if(NOT SHOT_VCPKG_EXECUTABLE)
+                message(FATAL_ERROR
+                    "静态混合布局：动态 OpenCV 树不存在，且找不到 vcpkg 可执行文件"
+                    "（设置 VCPKG_ROOT 或用 -DSHOT_VCPKG_EXECUTABLE=<path>）。")
+            endif()
+            message(STATUS "静态混合布局：动态 OpenCV 树缺失，自动安装到 ${SHOT_OPENCV_DYNAMIC_PREFIX}")
+            execute_process(
+                COMMAND "${SHOT_VCPKG_EXECUTABLE}" install --triplet x64-windows
+                        "--x-install-root=${SHOT_OPENCV_DYNAMIC_PREFIX}"
+                WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/tools/opencv-dynamic"
+                RESULT_VARIABLE _shot_cv_install_result
+            )
+            if(NOT _shot_cv_install_result EQUAL 0)
+                message(FATAL_ERROR
+                    "静态混合布局：动态 OpenCV 树安装失败（exit ${_shot_cv_install_result}）；"
+                    "可在 ${CMAKE_CURRENT_SOURCE_DIR}/tools/opencv-dynamic 下手动执行提示命令排查。")
+            endif()
+        endif()
+    endif()
+    if(NOT EXISTS "${SHOT_OPENCV_DYNAMIC_CONFIG_DIR}/OpenCVConfig.cmake")
+        message(FATAL_ERROR
+            "静态混合布局：找不到动态 OpenCV 安装树 ${SHOT_OPENCV_DYNAMIC_CONFIG_DIR}。\n"
+            "  先执行（在 ${CMAKE_CURRENT_SOURCE_DIR}/tools/opencv-dynamic 目录）：\n"
+            "    vcpkg install --triplet x64-windows --x-install-root=${SHOT_OPENCV_DYNAMIC_PREFIX}\n"
+            "  或重新配置（SHOT_OPENCV_DYNAMIC_AUTO_INSTALL=ON 时配置期会自动安装）。")
+    endif()
+
+    set(OpenCV_DIR "${SHOT_OPENCV_DYNAMIC_CONFIG_DIR}" CACHE PATH
+        "OpenCV 动态安装树的 CMake 包目录（静态混合布局专用）" FORCE)
+    list(APPEND CMAKE_PREFIX_PATH
+        "${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}"
+        "${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/share")
+    # 运行库布置用：Debug 取 debug/bin 的 *d.dll 变体，Release 取 bin。
+    # （opencv_provider 的 POST_BUILD 会把它交给 cmake/copy_opencv_runtime.cmake）
+    set(SHOT_OPENCV_RUNTIME_BIN_DIR
+        "$<IF:$<CONFIG:Debug>,${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/debug/bin,${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/bin>")
+    set(SHOT_OPENCV_RUNTIME_OTHER_BIN_DIR
+        "$<IF:$<CONFIG:Debug>,${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/bin,${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}/debug/bin>")
+else()
+    set(SHOT_OPENCV_RUNTIME_BIN_DIR "")
+    set(SHOT_OPENCV_RUNTIME_OTHER_BIN_DIR "")
+endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ShotPlugin.cmake")
 
@@ -678,12 +769,18 @@ endif()
 
 
 # ============================================================================
-#  20. DLL 复制与 SDK 导出
+#  20. 运行时布局检查与 SDK 导出
 #
-#  产物布局（硬约束）：
-#    bin/          只放运行依赖，禁止 *.pdb
-#    bin/plugins/  只放插件自身产物，禁止 OpenCV 等基础依赖（动态库/调试符号都不许）
-#    sdk/          离线 SDK（仅 Windows）：include(契约头 + opencv4) / lib(仅 *.lib) / bin(仅 *.dll)
+#  产物布局（硬约束，静态混合布局）：
+#    bin/           宿主 exe / 图标 / files/ / plugins/ —— 根目录【零第三方 DLL】
+#    bin/plugins/   平铺插件 *.dll + 包目录插件 <pkg>/（DLL + 自带 runtime/）
+#    bin/plugins/opencv_provider/runtime/  唯一的动态库集合：OpenCV 及编解码依赖
+#    sdk/           离线 SDK（仅 Windows）：include(契约头 + opencv4) / lib(仅 *.lib) / bin(仅 *.dll)
+#
+#  静态混合布局说明：主 vcpkg 树（x64-windows-static-md）的依赖全部是静态库，
+#  不会被拷到 bin/；OpenCV 来自独立的动态安装树（x64-windows），由
+#  opencv_provider 的 POST_BUILD 拷进它自己的包目录 runtime/（§15.1）。
+#  copy_dlls 只做自愈 + 布局自检（bin/ 根目录零 DLL、plugins/ 顶层仅插件产物）。
 #
 #  动态库扩展名随平台：Windows *.dll / macOS *.dylib / Linux *.so（SHOT_DYN_EXT）；
 #  非 Windows 不复制运行库，改由 RPATH 指向 vcpkg 的 lib 目录。
@@ -711,30 +808,23 @@ set(SDK_PACKAGE_DIR      "${CMAKE_SOURCE_DIR}/dist")
 
 if(WIN32)
     set(VCPKG_TRIPLET_DIR   "${SHOT_VCPKG_TRIPLET_DIR}")
-    set(VCPKG_BIN_DIR       "${VCPKG_TRIPLET_DIR}/bin")          # release 运行时 DLL
-    set(VCPKG_DEBUG_BIN_DIR "${VCPKG_TRIPLET_DIR}/debug/bin")    # debug   运行时 DLL
+    set(VCPKG_BIN_DIR       "${VCPKG_TRIPLET_DIR}/bin")          # 主静态树没有运行时 DLL
+    set(VCPKG_DEBUG_BIN_DIR "${VCPKG_TRIPLET_DIR}/debug/bin")
     set(VCPKG_LIB_DIR       "${VCPKG_TRIPLET_DIR}/lib")
     set(VCPKG_INC_DIR       "${VCPKG_TRIPLET_DIR}/include")
 
-    # 缺陷3：运行时依赖目录必须按【配置】选择，不能用固定的 release bin。
-    #   Debug   -> <triplet>/debug/bin  （opencv_core4d.dll 等带 d 后缀）
-    #   Release -> <triplet>/bin
-    # 用生成器表达式实现：单配置 Ninja（CONFIG=CMAKE_BUILD_TYPE）与多配置
-    # 生成器（逐配置解析）都能得到正确路径。
-    # 选错目录的后果：Debug 宿主找不到 opencv_core4d.dll，一调用 OpenCV 就启动失败。
-    set(RUNTIME_BIN_DIR "${VCPKG_TRIPLET_DIR}/$<$<CONFIG:Debug>:debug/>bin")
-
-    # ---- 运行时依赖：本配置的 vcpkg bin/*.dll -> bin/ ----
-    # 泄漏检测同时对照 release 与 debug 两个 bin 目录（缺陷3-b）
+    # ---- 运行时布局：自愈 + 自检（不再把 vcpkg 的 DLL 拷到 bin/）----
+    # 静态混合布局下 bin/ 根目录必须零 DLL；OpenCV 的运行库由 opencv_provider
+    # 的 POST_BUILD 布置到包目录 runtime/（见 §15.1）。这里同时把旧动态布局
+    # 遗留的 bin/ 根 DLL 清掉并断言，避免"看起来能跑、实际混了两套布局"。
     add_custom_target(copy_dlls ALL
         COMMAND ${CMAKE_COMMAND}
-            "-DRUNTIME_BIN_DIR=${RUNTIME_BIN_DIR}"
-            "-DVCPKG_BIN_DIR=${VCPKG_BIN_DIR}"
-            "-DVCPKG_DEBUG_BIN_DIR=${VCPKG_DEBUG_BIN_DIR}"
             "-DAPP_OUTPUT_DIR=${APP_OUTPUT_DIR}"
             "-DPLUGINS_OUTPUT_DIR=${PLUGINS_OUTPUT_DIR}"
+            "-DVCPKG_BIN_DIR=${VCPKG_BIN_DIR}"
+            "-DVCPKG_DEBUG_BIN_DIR=${VCPKG_DEBUG_BIN_DIR}"
             -P "${COPY_DEPS_SCRIPT}"
-        COMMENT "布局运行时 DLL（按配置选 debug/release）"
+        COMMENT "检查运行时布局：bin/ 根目录零 DLL，plugins/ 仅插件自身产物"
         VERBATIM
     )
 
@@ -757,13 +847,28 @@ if(WIN32)
     )
 
     # ---- 离线 SDK 导出（手动 target：cmake --build <dir> --target export_sdk）----
+    # 静态混合布局的 SDK 来源拆分：
+    #   · VCPKG_INC_DIR      = 主静态树 include（nlohmann/stb 头）；
+    #   · OPENCV_VCPKG_*     = 独立动态 OpenCV 树（头/导入库/DLL 都在它里面）。
+    # 旧的动态布局（OpenCV 与主依赖同一棵 vcpkg 树）在没有动态树时自动回落。
+    set(SHOT_SDK_OPENCV_TRIPLET_DIR "${SHOT_OPENCV_DYNAMIC_TRIPLET_DIR}")
+    if(NOT IS_DIRECTORY "${SHOT_SDK_OPENCV_TRIPLET_DIR}/include/opencv4")
+        set(SHOT_SDK_OPENCV_TRIPLET_DIR "${SHOT_VCPKG_TRIPLET_DIR}")
+    endif()
+    set(SHOT_SDK_WITH_OPENCV_RESOLVED "${SHOT_SDK_WITH_OPENCV}")
+    if(SHOT_SDK_WITH_OPENCV AND NOT IS_DIRECTORY "${SHOT_SDK_OPENCV_TRIPLET_DIR}/include/opencv4")
+        message(WARNING "SDK 导出：找不到 OpenCV 安装树，本次 SDK 不含 OpenCV 叠加包")
+        set(SHOT_SDK_WITH_OPENCV_RESOLVED OFF)
+    endif()
+
     add_custom_target(export_sdk
         COMMAND ${CMAKE_COMMAND}
-            "-DVCPKG_BIN_DIR=${VCPKG_BIN_DIR}"
-            "-DVCPKG_LIB_DIR=${VCPKG_LIB_DIR}"
-            "-DVCPKG_DEBUG_BIN_DIR=${VCPKG_DEBUG_BIN_DIR}"
-            "-DVCPKG_DEBUG_LIB_DIR=${VCPKG_TRIPLET_DIR}/debug/lib"
+            "-DVCPKG_BIN_DIR=${SHOT_SDK_OPENCV_TRIPLET_DIR}/bin"
+            "-DVCPKG_LIB_DIR=${SHOT_SDK_OPENCV_TRIPLET_DIR}/lib"
+            "-DVCPKG_DEBUG_BIN_DIR=${SHOT_SDK_OPENCV_TRIPLET_DIR}/debug/bin"
+            "-DVCPKG_DEBUG_LIB_DIR=${SHOT_SDK_OPENCV_TRIPLET_DIR}/debug/lib"
             "-DVCPKG_INC_DIR=${VCPKG_INC_DIR}"
+            "-DOPENCV_VCPKG_INC_DIR=${SHOT_SDK_OPENCV_TRIPLET_DIR}/include"
             "-DCONTRACT_INCLUDE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSHOT_CMAKE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake"
             "-DSDK_OUTPUT_DIR=${SDK_OUTPUT_DIR}"
@@ -771,7 +876,7 @@ if(WIN32)
             "-DHOST_MIN_VERSION=${PROJECT_VERSION_STRING}"
             "-DPLATFORM=win64"
             "-DARCH=x64"
-            "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV}"
+            "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV_RESOLVED}"
             "-DPLUGIN_TEMPLATES_DIR=${PLUGIN_SDK_TOOLS_DIR}/templates"
             "-DPLUGIN_DEMOS_DIR=${PLUGIN_SDK_TOOLS_DIR}/demos"
             "-DPIPELINE_SDK_DIR=${PLUGIN_SDK_TOOLS_DIR}/pipeline"
@@ -794,7 +899,7 @@ if(WIN32)
             "-DOUTPUT_DIR=${SDK_PACKAGE_DIR}"
             "-DSDK_VERSION=${PROJECT_VERSION_STRING}"
             "-DHOST_PLATFORM=win64"
-            "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV}"
+            "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV_RESOLVED}"
             "-DCMAKE_COMMAND=${CMAKE_COMMAND}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_sdk.cmake"
         DEPENDS export_sdk

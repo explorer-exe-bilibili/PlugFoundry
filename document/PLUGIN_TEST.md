@@ -58,7 +58,7 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 | 检查 id | 说明 |
 | --- | --- |
 | `metadata` | DLL 尾部 metadata.json 可解析（schema / abi / 插件条目数）。**缺失直接 FAIL**：第三方插件包必须带 metadata |
-| `dependencies` | 按 metadata 的 `requires` 在**被测 DLL 同目录**找提供者并一并拷入；找不到记 WARN（宿主会按缺少依赖跳过） |
+| `dependencies` | 按 metadata 的 `requires` 在**被测 DLL 所在插件目录**（平铺 DLL + 一级包目录）找提供者并一并拷入；包目录插件保持 `<pkg>/<dll> + <pkg>/runtime/` 结构（动态依赖随包一起拷）；找不到记 WARN（宿主会按缺少依赖跳过） |
 | `host.init` | `HostRuntime::init` 成功（插件目录可用） |
 | `i18n.snapshot` | `i18n_list` 可读、`@meta` 存在，报告生效语言与回退语言 |
 | `i18n.language` | `--language` 与生效语言一致；语言不在目录里时按回退链处理，记 WARN |
@@ -110,7 +110,7 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 被测 DLL: D:\...\example_processor.dll
 隔离数据目录: C:\Users\...\Temp\plugin-shot-test\1234-1700000000000（结束后删除）
 语言: en-US | 宿主 ABI 2.0 | Windows x64 Debug
-一并拷贝的依赖: opencv_provider.dll
+一并拷贝的依赖: opencv_provider/opencv_provider.dll
 工具/环境检查:
 [PASS] example.invert  state=loaded type=image_processor  pass=13 fail=0 skip=1 warn=0
 检查汇总: pass=34 fail=0 skip=3 warn=0 | 耗时 52 ms
@@ -171,7 +171,7 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 | `checks[].status` | `"pass"` / `"fail"` / `"skip"` / `"warn"`（**稳定枚举**） |
 | `checks[].id` | 稳定检查 id（见 §3），CI 可按 id 精确断言 |
 | `summary` | 全部检查（工具级 + 逐插件）的计数；`fail > 0` ⇒ 退出码 1 |
-| `dependencies` | 自检自动一并拷进隔离目录的依赖提供者文件名 |
+| `dependencies` | 自检自动一并拷进隔离目录的依赖提供者（包目录插件写成 `<pkg>/<dll>`；私有 `runtime/` 会随包一起拷） |
 | `dataKept` | 是否保留了隔离目录（`--keep-data`） |
 
 **约定**：`--json` 时 stdout 只有这一个 JSON 对象（可被 `ConvertFrom-Json` /
@@ -210,9 +210,11 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
 - **事件试运行有真实副作用**：`capture.done` 会真的发给所有订阅者——`clipboard` 会写
   系统剪贴板、`notify` 会弹一条系统通知。这是"验证订阅链路"的代价；需要完全安静时
   不要用带订阅者的 DLL 跑自检。
-- **依赖提供者只在同目录找**：自检按 metadata 的 `requires` 在被测 DLL 所在目录找
-  提供者（插件部署常态），不递归全盘、不查 PATH。找不到时宿主会按缺少依赖跳过，
-  JSON 里 `dependencies` 检查给 WARN；这不是插件代码缺陷，是部署环境不完整。
+- **依赖提供者只在插件目录范围找**：自检按 metadata 的 `requires` / `consumes` 在被测
+  DLL 所在插件目录找提供者——支持平铺 DLL（`plugins/<name>.dll`）和一级包目录
+  （`plugins/<pkg>/<name>.dll`，私有动态依赖在 `<pkg>/runtime/`）；被测 DLL 本身在包
+  目录里时会再扫它的父目录（真正的插件根）。不递归全盘、不查 PATH。找不到时宿主会按
+  缺少依赖跳过，JSON 里 `dependencies` 检查给 WARN；这不是插件代码缺陷，是部署环境不完整。
 - **配置回写会改隔离配置**：自检把每项的默认值写回并回读，`config.json` 因此是
   "回写后"的状态；它只影响隔离目录，不影响用户真实配置。
 - **看门狗超时是硬退出**：`--timeout-ms` 到期时进程直接 `_Exit(2)`，不会清理临时

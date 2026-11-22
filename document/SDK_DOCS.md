@@ -20,7 +20,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `document/EVENT_BUS.md` | `docs/EVENT_BUS.md` | 原文拷贝 | 主题/线程/64 KiB |
 | `document/CAPTURE.md` | `docs/CAPTURE.md` | 原文拷贝 | 采集/处理/保存流水线 |
 | `document/PIPELINE.md` | `docs/PIPELINE.md` | 原文拷贝 | 流水线插件化：broker、`role`/`consumes`、第三方接口、加新流水线的步骤 |
-| `document/SCRIPTING.md` | `docs/SCRIPTING.md` | 原文拷贝（**预期映射**，导出接入见下方“待补齐”） | 脚本插件（Lua）：脚本包格式、`host.*`/`img` API、状态机、示例与 DSH 指引；脚本不需要 SDK |
+| `document/SCRIPTING.md` | `docs/SCRIPTING.md` | 原文拷贝 | 脚本插件（Lua）：脚本包格式、`host.*`/`img` API、状态机、示例与 DSH 指引；脚本不需要 SDK |
 | `document/I18N.md` | `docs/I18N.md` | 原文拷贝 | 语言表/两个 i18n 列表/回退链 |
 | `document/SETTINGS.md` | `docs/SETTINGS.md` | 原文拷贝 | config_list、控件映射、提交语义 |
 | `document/PLATFORMS.md` | `docs/PLATFORMS.md` | 原文拷贝 | 平台矩阵（含未验证项） |
@@ -49,8 +49,8 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 
 - 文档版本页眉（见 §2.2）尚未由导出脚本注入；`docs/*.md` 缺失目前只 WARN，打包门禁
   只要求 ≥3 份。
-- `document/SCRIPTING.md` → `docs/SCRIPTING.md` 的导出**尚未接入** `export_sdk.cmake`（静态
-  分支合并时统一加入导出列表）；在接入前打包门禁只要求 `docs/*.md` ≥ 3 份，不会因缺这份报错。
+- ~~`document/SCRIPTING.md` → `docs/SCRIPTING.md` 的导出尚未接入~~ **已接入**（2026-11
+  静态混合分支合并时加入 `export_sdk.cmake` 的 docs 列表；缺失只 WARN）。
 
 ## 2. 防漂移策略
 
@@ -85,7 +85,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | metadata 语义 | `document/METADATA.md` | 导出拷贝 |
 | 列表/事件/i18n/设置 | `document/LISTS.md` 等 | 导出拷贝 |
 | 插件开发教程 | `document/AUTHORING.md` | 导出拷贝 |
-| 脚本插件 API/语义 | `document/SCRIPTING.md` | 导出拷贝（预期映射，接入见 §1“待补齐”） |
+| 脚本插件 API/语义 | `document/SCRIPTING.md` | 导出拷贝（已接入，见 §1） |
 | DSH 工作流 | `skills/plugin-shot-dev/SKILL.md` | 导出拷贝 |
 | 模板工程 | `tools/plugin_sdk/templates/` | 整树拷贝 |
 | 示例库 / 索引 / 自取脚本 | `tools/plugin_sdk/examples/` | 整树拷贝（核心包） |

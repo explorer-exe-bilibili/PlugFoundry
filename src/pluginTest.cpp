@@ -42,7 +42,7 @@
 //
 //  这个文件只负责"把真实宿主装起来"和"把结果说清楚"：
 //    1. 解析参数、建隔离数据目录并设置 PLUGIN_SHOT_DATA_DIR（必须在 getDataPath 之前）；
-//    2. 把被测 DLL 与同目录里能解析到的依赖提供者拷进 <dataDir>/plugins；
+//    2. 把被测 DLL 与能找到的依赖提供者拷进 <dataDir>/plugins（保持平铺/包目录结构）；
 //    3. 初始化真实的日志 / 配置 / HostRuntime（PluginManager 扫描→校验→依赖→加载）；
 //    4. 调 pluginTestChecks.cpp 做逐插件检查；
 //    5. 输出人类摘要 / JSON，最后真实卸载（HostRuntime 析构）并清理临时目录。
@@ -445,9 +445,152 @@ bool copyOneFile(const fs::path& source, const fs::path& destination, std::strin
 
 /** @brief 一并拷进隔离目录的依赖提供者。 */
 struct DependencyCopy {
-    std::vector<std::string> copied;  /**< 实际拷贝的依赖文件名（不含被测 DLL 本身）。 */
+    std::string copiedTarget;         /**< 被测 DLL 在隔离目录里的最终路径（包目录插件带子目录）。 */
+    std::vector<std::string> copied;  /**< 实际拷贝的依赖（包目录插件写成 <pkg>/<dll>）。 */
     std::vector<std::string> missing; /**< metadata 声明了、但在源目录找不到的依赖。 */
 };
+
+/**
+ * @brief 包目录插件的判定：目录里有 runtime/ 子目录。
+ *
+ * 运行期布局约定（与宿主 PluginManager 的扫描规则一致）：
+ *   plugins/<name>.dll            平铺插件（自身静态链接依赖）
+ *   plugins/<pkg>/<name>.dll      包目录插件，私有动态依赖在 <pkg>/runtime/ 下
+ * --test-plugin 的隔离目录必须保持同样的结构，否则宿主不会给包目录加
+ * AddDllDirectory(<pkg>/runtime)，动态依赖（例如 OpenCV）加载会失败。
+ *
+ * @param[in] dir 候选包目录。
+ * @return true = 该目录是带私有运行库的包目录。
+ */
+bool isPluginPackageDir(const fs::path& dir) {
+    std::error_code ec;
+    return fs::is_directory(dir / "runtime", ec) && !ec;
+}
+
+/** @brief 一个可以被拷贝的插件候选：平铺 DLL 或包目录里的 DLL。 */
+struct PluginCandidate {
+    fs::path dll;        /**< DLL 绝对路径。 */
+    fs::path packageDir; /**< 包目录；空 = 平铺插件。 */
+};
+
+/**
+ * @brief 把插件（连同包目录的 runtime/）拷进隔离插件目录。
+ *
+ * @param[in]  candidate  插件候选（平铺或包目录）。
+ * @param[in]  pluginsDir 隔离插件根目录。
+ * @param[out] copiedDll  拷贝后的 DLL 路径（供报告与宿主加载记录匹配）。
+ * @param[out] error      失败原因。
+ * @return true = 拷贝成功。
+ */
+bool copyPluginCandidate(const PluginCandidate& candidate, const fs::path& pluginsDir,
+                         fs::path& copiedDll, std::string& error) {
+    std::error_code ec;
+    if (candidate.packageDir.empty()) {
+        copiedDll = pluginsDir / candidate.dll.filename();
+        return copyOneFile(candidate.dll, copiedDll, error);
+    }
+    const fs::path destinationDir = pluginsDir / candidate.packageDir.filename();
+    fs::create_directories(destinationDir, ec);
+    if (ec) {
+        error = "无法创建包目录 " + destinationDir.string() + ": " + ec.message();
+        return false;
+    }
+    copiedDll = destinationDir / candidate.dll.filename();
+    if (!copyOneFile(candidate.dll, copiedDll, error)) {
+        return false;
+    }
+    // runtime/ 是包目录插件私有的动态依赖（OpenCV 等）：只拷动态库、不拷 pdb，
+    // 让隔离目录里的包目录可以直接被宿主加载。
+    const fs::path runtimeSource = candidate.packageDir / "runtime";
+    std::error_code runtimeEc;
+    if (!fs::is_directory(runtimeSource, runtimeEc) || runtimeEc) {
+        return true;
+    }
+    const fs::path runtimeDest = destinationDir / "runtime";
+    fs::create_directories(runtimeDest, ec);
+    if (ec) {
+        error = "无法创建 runtime 目录 " + runtimeDest.string() + ": " + ec.message();
+        return false;
+    }
+    for (const auto& entry : fs::directory_iterator(runtimeSource, runtimeEc)) {
+        if (runtimeEc) {
+            break;
+        }
+        std::error_code fileEc;
+        if (!entry.is_regular_file(fileEc) || fileEc || !isPluginFileName(entry.path())) {
+            continue;
+        }
+        if (!copyOneFile(entry.path(), runtimeDest / entry.path().filename(), error)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief 扫一个目录，把里面的插件候选登记进"提供者索引"。
+ *
+ * 目录布局与宿主的扫描规则保持一致：平铺 DLL + 一级包目录；包目录的 runtime/
+ * 是私有依赖、不是插件包，跳过。
+ *
+ * @param[in]     root                  扫描根（插件根目录或包目录的父目录）。
+ * @param[in]     sourceDll             被测 DLL（跳过它自己）。
+ * @param[in,out] providersByName       包 id / provides -> 候选。
+ * @param[in,out] providersByInterface  接口 id -> 候选列表。
+ */
+void indexPluginCandidates(const fs::path& root, const fs::path& sourceDll,
+                           std::map<std::string, PluginCandidate>& providersByName,
+                           std::map<std::string, std::vector<PluginCandidate>>& providersByInterface) {
+    const auto addCandidate = [&](const PluginCandidate& candidate) {
+        Plugin::PluginPackageMeta package;
+        std::string ignoredError;
+        if (!package.readFromFile(candidate.dll.string(), ignoredError)) {
+            return;  // 读不到 metadata 的包无法当提供者解析，跳过。
+        }
+        for (const Plugin::PluginMetaEntry& item : package.getMetaData()) {
+            providersByName.emplace(item.id, candidate);
+            for (const std::string& provided : item.provides) {
+                providersByName.emplace(provided, candidate);
+            }
+            for (const std::string& interfaceId : item.interfaces) {
+                providersByInterface[interfaceId].push_back(candidate);
+            }
+        }
+    };
+    const auto isWantedDll = [&](const fs::path& path) {
+        std::error_code fileEc;
+        return fs::is_regular_file(path, fileEc) && !fileEc && isPluginFileName(path) &&
+               !sameFile(path.string(), sourceDll.string());
+    };
+
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(root, ec)) {
+        if (ec) {
+            break;
+        }
+        std::error_code dirEc;
+        if (entry.is_regular_file(dirEc) && !dirEc && isWantedDll(entry.path())) {
+            addCandidate(PluginCandidate{entry.path(), fs::path()});
+            continue;
+        }
+        if (!entry.is_directory(dirEc) || dirEc) {
+            continue;
+        }
+        if (entry.path().filename() == "runtime") {
+            continue;  // 包目录的私有运行库，里面没有插件包
+        }
+        std::error_code packageEc;
+        for (const auto& subEntry : fs::directory_iterator(entry.path(), packageEc)) {
+            if (packageEc) {
+                break;
+            }
+            if (!isWantedDll(subEntry.path())) {
+                continue;
+            }
+            addCandidate(PluginCandidate{subEntry.path(), entry.path()});
+        }
+    }
+}
 
 /**
  * @brief 把被测 DLL 与它的依赖提供者拷进隔离插件目录。
@@ -461,8 +604,9 @@ struct DependencyCopy {
  * 为什么 consumes 也要拷：像 capture_pipeline 这种"流水线宿主"插件本身不实现能力，
  * 只 consumes 其它插件的能力；只拷它自己的 DLL 会让自检看到"没有提供者"，测不到
  * 真实行为。两类依赖都做闭包（provider 自己也可能有 requires/consumes）。
- * 做法很保守：只扫被测 DLL 所在目录，能找多少拷多少；找不到的 requires 留给宿主
- * 按缺少依赖失败，报告里也会列出（这是"部署环境不完整"，不是插件代码缺陷）。
+ * 搜索范围：被测 DLL 所在目录；如果它本身在包目录里（plugins/<pkg>/），再扫它的
+ * 父目录（真正的插件根），这样包目录插件也能找到平铺/包目录形式的提供者。找不到的
+ * requires 留给宿主按缺少依赖失败，报告里也会列出（"部署环境不完整"，不是代码缺陷）。
  *
  * @param[in]  sourceDll       被测 DLL 的绝对路径。
  * @param[in]  targetMeta      被测 DLL 的 metadata。
@@ -481,67 +625,46 @@ bool copyDllWithDependencies(const fs::path& sourceDll,
         error = "无法创建隔离插件目录 " + pluginsDir.string() + ": " + ec.message();
         return false;
     }
-    if (!copyOneFile(sourceDll, pluginsDir / sourceDll.filename(), error)) {
+
+    const fs::path sourceDir = sourceDll.parent_path();
+    const fs::path targetPackageDir = isPluginPackageDir(sourceDir) ? sourceDir : fs::path();
+    fs::path copiedTarget;
+    if (!copyPluginCandidate(PluginCandidate{sourceDll, targetPackageDir}, pluginsDir, copiedTarget,
+                             error)) {
         return false;
     }
+    result.copiedTarget = copiedTarget.string();
     if (!metadataAvailable) {
         return true;  // 没有声明可解析：只拷 DLL 本身，宿主会按无元数据包处理。
     }
 
-    // 建两个索引，都只扫被测 DLL 所在目录：插件部署时依赖提供者与依赖者通常同目录
-    // （构建产物 bin/plugins 就是这样），不递归、不去 PATH 里猜。
-    //   · 名字索引：包 id / provides -> DLL，服务 requires；
-    //   · 接口索引：接口 id -> 声明 interfaces 含它的所有 DLL，服务 consumes。
-    // TODO: 插件把提供者放在别的目录时这里会找不到；需要时应增加 --plugin-dir 之类的
-    //       显式参数，而不是偷偷扩大搜索范围（会引入"测的到底是谁"的歧义）。
-    std::map<std::string, fs::path> providersByName;
-    std::map<std::string, std::vector<fs::path>> providersByInterface;
-    const fs::path sourceDir = sourceDll.parent_path();
-    for (const auto& entry : fs::directory_iterator(sourceDir, ec)) {
-        if (ec) {
-            break;
-        }
-        std::error_code fileEc;
-        if (!entry.is_regular_file(fileEc) || fileEc) {
-            continue;
-        }
-        if (!isPluginFileName(entry.path())) {
-            continue;
-        }
-        if (sameFile(entry.path().string(), sourceDll.string())) {
-            continue;
-        }
-        Plugin::PluginPackageMeta package;
-        std::string ignoredError;
-        if (!package.readFromFile(entry.path().string(), ignoredError)) {
-            continue;  // 读不到 metadata 的包无法当提供者解析，跳过。
-        }
-        for (const Plugin::PluginMetaEntry& item : package.getMetaData()) {
-            providersByName.emplace(item.id, entry.path());
-            for (const std::string& provided : item.provides) {
-                providersByName.emplace(provided, entry.path());
-            }
-            for (const std::string& interfaceId : item.interfaces) {
-                providersByInterface[interfaceId].push_back(entry.path());
-            }
-        }
+    // 建两个索引：
+    //   · 名字索引：包 id / provides -> 候选，服务 requires；
+    //   · 接口索引：接口 id -> 声明 interfaces 含它的候选，服务 consumes。
+    std::map<std::string, PluginCandidate> providersByName;
+    std::map<std::string, std::vector<PluginCandidate>> providersByInterface;
+    indexPluginCandidates(sourceDir, sourceDll, providersByName, providersByInterface);
+    if (!targetPackageDir.empty() && sourceDir.has_parent_path()) {
+        // 被测 DLL 在包目录里：真正的插件根是它的父目录，依赖提供者多半在那里。
+        indexPluginCandidates(sourceDir.parent_path(), sourceDll, providersByName,
+                              providersByInterface);
     }
 
     std::set<std::string> visited;
     visited.insert(pathKey(sourceDll));
     std::set<std::string> missing;
-    std::vector<fs::path> toCopy;
+    std::vector<PluginCandidate> toCopy;
     std::vector<Plugin::PluginPackageMeta> pending;
     pending.push_back(targetMeta);
     // 把提供者加入待拷贝表，并继续解析它自己的依赖；同一个包按路径归一化结果去重。
-    const auto addProvider = [&](const fs::path& providerPath) {
-        if (!visited.insert(pathKey(providerPath)).second) {
+    const auto addProvider = [&](const PluginCandidate& candidate) {
+        if (!visited.insert(pathKey(candidate.dll)).second) {
             return;
         }
-        toCopy.push_back(providerPath);
+        toCopy.push_back(candidate);
         Plugin::PluginPackageMeta providerMeta;
         std::string ignoredError;
-        if (providerMeta.readFromFile(providerPath.string(), ignoredError)) {
+        if (providerMeta.readFromFile(candidate.dll.string(), ignoredError)) {
             pending.push_back(std::move(providerMeta));
         }
     };
@@ -570,23 +693,24 @@ bool copyDllWithDependencies(const fs::path& sourceDll,
                     // broker 查不到能力，插件自己决定降级还是失败）。
                     continue;
                 }
-                for (const fs::path& providerPath : interfaceProviders->second) {
-                    addProvider(providerPath);
+                for (const PluginCandidate& providerCandidate : interfaceProviders->second) {
+                    addProvider(providerCandidate);
                 }
             }
         }
     }
 
-    for (const fs::path& dependency : toCopy) {
-        const fs::path destination = pluginsDir / dependency.filename();
-        std::error_code existsEc;
-        if (fs::exists(destination, existsEc) && !existsEc) {
-            continue;
-        }
-        if (!copyOneFile(dependency, destination, error)) {
+    for (const PluginCandidate& dependency : toCopy) {
+        fs::path copiedDependency;
+        if (!copyPluginCandidate(dependency, pluginsDir, copiedDependency, error)) {
             return false;
         }
-        result.copied.push_back(dependency.filename().string());
+        if (dependency.packageDir.empty()) {
+            result.copied.push_back(dependency.dll.filename().string());
+        } else {
+            result.copied.push_back(dependency.packageDir.filename().string() + "/" +
+                                    dependency.dll.filename().string());
+        }
     }
     result.missing.assign(missing.begin(), missing.end());
     return true;
@@ -946,7 +1070,7 @@ int runPluginTest(int argc, char** argv) {
 
     PluginTestReport report;
     report.dll = sourceDll.string();
-    report.copiedDll = (pluginsDir / sourceDll.filename()).string();
+    report.copiedDll = dependencyCopy.copiedTarget;
     report.dataDir = dataDir.string();
     report.language = options.language;
     report.dependencies = dependencyCopy.copied;

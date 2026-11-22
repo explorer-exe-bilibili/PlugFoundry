@@ -2,9 +2,7 @@
 #  cmake/export_sdk.cmake — 导出离线插件 SDK（核心包 + 可选 OpenCV 叠加包）
 #
 #  用法（脚本模式，由根 CMakeLists.txt 的 export_sdk 目标调用）：
-#    cmake -DVCPKG_BIN_DIR=<vcpkg bin>            \
-#          -DVCPKG_LIB_DIR=<vcpkg lib>            \
-#          -DVCPKG_INC_DIR=<vcpkg include>        \
+#    cmake -DVCPKG_INC_DIR=<vcpkg include（nlohmann/stb）> \
 #          -DCONTRACT_INCLUDE_DIR=<源码 include/> \
 #          -DSHOT_CMAKE_DIR=<源码 cmake/>         \
 #          -DSDK_OUTPUT_DIR=<仓库 sdk/>           \
@@ -12,13 +10,19 @@
 #          -DPLATFORM=win64 -DARCH=x64            \
 #          [-DWITH_OPENCV=ON]                     \
 #          [-DHOST_MIN_VERSION=0.1.0]             \
-#          [-DVCPKG_DEBUG_BIN_DIR=...] [-DVCPKG_DEBUG_LIB_DIR=...] \
+#          [-DOPENCV_VCPKG_INC_DIR=...]           \
+#          [-DOPENCV_VCPKG_LIB_DIR=...] [-DOPENCV_VCPKG_BIN_DIR=...] \
+#          [-DOPENCV_VCPKG_DEBUG_BIN_DIR=...] [-DOPENCV_VCPKG_DEBUG_LIB_DIR=...] \
 #          [-DPLUGIN_TEMPLATES_DIR=...] [-DPLUGIN_DEMOS_DIR=...] [-DPLUGIN_EXAMPLES_DIR=...]
 #          [-DPIPELINE_SDK_DIR=...]
 #          [-DSKILL_DIR=...]
 #          [-DLICENSES_DIR=...] [-DNEW_PLUGIN_SCRIPT=...]         \
 #          [-DREPO_ROOT=...]                      \
 #          -P cmake/export_sdk.cmake
+#
+#  OpenCV 来源：静态混合布局下 OpenCV 在独立的动态 vcpkg 树，与主静态树的
+#  include 目录不在一起，所以 OPENCV_VCPKG_* 单独传（不传时回落到旧的
+#  VCPKG_BIN_DIR/VCPKG_LIB_DIR/VCPKG_INC_DIR 同目录布局）。
 #
 #  产物布局（sdk/ 每次【整树重建】，杜绝上一次导出的残留）：
 #    sdk/manifest.json                 机器可读清单：版本 / ABI / 契约哈希 / 文件哈希
@@ -46,7 +50,9 @@
 #  用户解压后把 opencv/ 或 pipeline/ 放进核心 SDK 根即可；核心 manifest 用
 #  opencv_overlay / pipeline_sdk 两个布尔字段标记"本次导出带了哪些叠加包"。
 #  sdk/docs/ 里始终收录 PIPELINE.md（缺文档只 WARN），因为流水线插件作者也可能
-#  只装核心包 + 自己的流水线插件。
+#  只装核心包 + 自己的流水线插件；SCRIPTING.md（脚本插件指南）与 PLUGIN_TYPES.md
+#  同理随核心包导出——脚本插件不需要 SDK，但文档要能让 DSH/用户先判断该写脚本还是
+#  原生插件。
 #
 #  为什么拆"核心包 / OpenCV 叠加包"（用户已拍板）：
 #    大多数插件（Generic / 配置 / 订阅者）根本不需要 OpenCV，却被迫下载 58 MB。
@@ -250,15 +256,13 @@ endfunction()
 # ---------------------------------------------------------------------------
 #  1. 参数：必需项 + 新增可选项（缺目录只 WARN，不失败）
 # ---------------------------------------------------------------------------
-foreach(_required VCPKG_BIN_DIR VCPKG_LIB_DIR VCPKG_INC_DIR CONTRACT_INCLUDE_DIR
-        SDK_OUTPUT_DIR SHOT_CMAKE_DIR)
+foreach(_required VCPKG_INC_DIR CONTRACT_INCLUDE_DIR SDK_OUTPUT_DIR SHOT_CMAKE_DIR)
     if(NOT DEFINED ${_required} OR "${${_required}}" STREQUAL "")
         message(FATAL_ERROR "export_sdk: 缺少必需参数 -D${_required}=<path>")
     endif()
 endforeach()
 
-foreach(_required_dir VCPKG_BIN_DIR VCPKG_LIB_DIR VCPKG_INC_DIR CONTRACT_INCLUDE_DIR
-        SHOT_CMAKE_DIR)
+foreach(_required_dir VCPKG_INC_DIR CONTRACT_INCLUDE_DIR SHOT_CMAKE_DIR)
     if(NOT IS_DIRECTORY "${${_required_dir}}")
         message(FATAL_ERROR "export_sdk: 目录不存在 ${_required_dir} = ${${_required_dir}}")
     endif()
@@ -269,13 +273,32 @@ if(DEFINED REPO_ROOT AND NOT "${REPO_ROOT}" STREQUAL "")
     get_filename_component(_repo_root "${REPO_ROOT}" ABSOLUTE)
 endif()
 
+# OpenCV 叠加包的来源目录（静态混合布局）：默认沿用主 vcpkg 目录（旧动态布局）；
+# 静态混合构建里 root CMake 单独传独立的动态 OpenCV 树：VCPKG_INC_DIR 仍是主
+# 静态树（只提供 nlohmann/stb 头），OpenCV 的头/库/DLL 走 OPENCV_VCPKG_*。
+if(NOT DEFINED OPENCV_VCPKG_INC_DIR OR "${OPENCV_VCPKG_INC_DIR}" STREQUAL "")
+    set(OPENCV_VCPKG_INC_DIR "${VCPKG_INC_DIR}")
+endif()
+if(NOT DEFINED OPENCV_VCPKG_LIB_DIR OR "${OPENCV_VCPKG_LIB_DIR}" STREQUAL "")
+    set(OPENCV_VCPKG_LIB_DIR "${VCPKG_LIB_DIR}")
+endif()
+if(NOT DEFINED OPENCV_VCPKG_BIN_DIR OR "${OPENCV_VCPKG_BIN_DIR}" STREQUAL "")
+    set(OPENCV_VCPKG_BIN_DIR "${VCPKG_BIN_DIR}")
+endif()
+if(NOT DEFINED OPENCV_VCPKG_DEBUG_LIB_DIR OR "${OPENCV_VCPKG_DEBUG_LIB_DIR}" STREQUAL "")
+    set(OPENCV_VCPKG_DEBUG_LIB_DIR "${VCPKG_DEBUG_LIB_DIR}")
+endif()
+if(NOT DEFINED OPENCV_VCPKG_DEBUG_BIN_DIR OR "${OPENCV_VCPKG_DEBUG_BIN_DIR}" STREQUAL "")
+    set(OPENCV_VCPKG_DEBUG_BIN_DIR "${VCPKG_DEBUG_BIN_DIR}")
+endif()
+
 # debug 变体目录可以从 vcpkg 目录结构推出来（vcpkg_installed/<triplet>/debug/lib），
 # 传了就尊重传入值；没传时推导，避免脚本在独立使用时因为少一个 -D 直接失败。
-if(NOT DEFINED VCPKG_DEBUG_LIB_DIR OR "${VCPKG_DEBUG_LIB_DIR}" STREQUAL "")
-    get_filename_component(VCPKG_DEBUG_LIB_DIR "${VCPKG_LIB_DIR}/../debug/lib" ABSOLUTE)
+if(NOT DEFINED OPENCV_VCPKG_DEBUG_LIB_DIR OR "${OPENCV_VCPKG_DEBUG_LIB_DIR}" STREQUAL "")
+    get_filename_component(OPENCV_VCPKG_DEBUG_LIB_DIR "${OPENCV_VCPKG_LIB_DIR}/../debug/lib" ABSOLUTE)
 endif()
-if(NOT DEFINED VCPKG_DEBUG_BIN_DIR OR "${VCPKG_DEBUG_BIN_DIR}" STREQUAL "")
-    get_filename_component(VCPKG_DEBUG_BIN_DIR "${VCPKG_BIN_DIR}/../debug/bin" ABSOLUTE)
+if(NOT DEFINED OPENCV_VCPKG_DEBUG_BIN_DIR OR "${OPENCV_VCPKG_DEBUG_BIN_DIR}" STREQUAL "")
+    get_filename_component(OPENCV_VCPKG_DEBUG_BIN_DIR "${OPENCV_VCPKG_BIN_DIR}/../debug/bin" ABSOLUTE)
 endif()
 
 if(NOT DEFINED SDK_VERSION OR "${SDK_VERSION}" STREQUAL "")
@@ -482,7 +505,7 @@ message(STATUS "export_sdk: 插件构建模块 -> sdk/cmake")
 # ---------------------------------------------------------------------------
 file(MAKE_DIRECTORY "${SDK_OUTPUT_DIR}/docs")
 set(_sdk_docs
-    README_SDK.md AUTHORING.md PLUGIN_TYPES.md METADATA.md LISTS.md EVENT_BUS.md
+    README_SDK.md AUTHORING.md PLUGIN_TYPES.md SCRIPTING.md METADATA.md LISTS.md EVENT_BUS.md
     CAPTURE.md PIPELINE.md I18N.md SETTINGS.md ABI_POLICY.md PLATFORMS.md PLUGIN_TEST.md)
 foreach(_doc IN LISTS _sdk_docs)
     if(EXISTS "${_repo_root}/document/${_doc}")
@@ -664,69 +687,69 @@ if(WITH_OPENCV)
     file(MAKE_DIRECTORY "${_cv_dir}/include" "${_cv_dir}/lib" "${_cv_dir}/bin")
 
     # 13.1 头文件（保留 opencv4 子目录结构）
-    if(IS_DIRECTORY "${VCPKG_INC_DIR}/opencv4")
+    if(IS_DIRECTORY "${OPENCV_VCPKG_INC_DIR}/opencv4")
         file(GLOB_RECURSE _opencv_headers
-            "${VCPKG_INC_DIR}/opencv4/*.h"
-            "${VCPKG_INC_DIR}/opencv4/*.hpp")
+            "${OPENCV_VCPKG_INC_DIR}/opencv4/*.h"
+            "${OPENCV_VCPKG_INC_DIR}/opencv4/*.hpp")
         if(_opencv_headers)
-            _copy_files_tree("${VCPKG_INC_DIR}/opencv4" "${_cv_dir}/include/opencv4" ${_opencv_headers})
+            _copy_files_tree("${OPENCV_VCPKG_INC_DIR}/opencv4" "${_cv_dir}/include/opencv4" ${_opencv_headers})
             list(LENGTH _opencv_headers _hdr_count)
             message(STATUS "export_sdk: ${_hdr_count} 个 OpenCV 头 -> sdk/opencv/include/opencv4")
         endif()
     else()
-        message(FATAL_ERROR "export_sdk: WITH_OPENCV=ON 但 ${VCPKG_INC_DIR}/opencv4 不存在")
+        message(FATAL_ERROR "export_sdk: WITH_OPENCV=ON 但 ${OPENCV_VCPKG_INC_DIR}/opencv4 不存在")
     endif()
 
     # 13.2 导入库 / 运行时 DLL（release 在 lib|bin，debug 在 lib/debug|bin/debug）
-    _copy_whitelisted("${VCPKG_LIB_DIR}" "${_cv_dir}/lib" ".lib"
+    _copy_whitelisted("${OPENCV_VCPKG_LIB_DIR}" "${_cv_dir}/lib" ".lib"
                       "${_SDK_LIB_WHITELIST}" _lib_count _lib_dropped)
     list(LENGTH _lib_dropped _lib_dropped_count)
     if(_lib_count GREATER 0)
         message(STATUS "export_sdk: ${_lib_count} 个导入库 -> sdk/opencv/lib（排除 ${_lib_dropped_count} 个非 SDK 依赖）")
     else()
-        message(WARNING "export_sdk: ${VCPKG_LIB_DIR} 下没有白名单命中的 *.lib，opencv 包不完整")
+        message(WARNING "export_sdk: ${OPENCV_VCPKG_LIB_DIR} 下没有白名单命中的 *.lib，opencv 包不完整")
     endif()
 
-    _copy_whitelisted("${VCPKG_BIN_DIR}" "${_cv_dir}/bin" ".dll"
+    _copy_whitelisted("${OPENCV_VCPKG_BIN_DIR}" "${_cv_dir}/bin" ".dll"
                       "${_SDK_DLL_WHITELIST}" _dll_count _dll_dropped)
     list(LENGTH _dll_dropped _dll_dropped_count)
     if(_dll_count GREATER 0)
         message(STATUS "export_sdk: ${_dll_count} 个运行时 DLL -> sdk/opencv/bin（排除 ${_dll_dropped_count} 个非 SDK 依赖）")
     else()
-        message(WARNING "export_sdk: ${VCPKG_BIN_DIR} 下没有白名单命中的 *.dll，opencv 包不完整")
+        message(WARNING "export_sdk: ${OPENCV_VCPKG_BIN_DIR} 下没有白名单命中的 *.dll，opencv 包不完整")
     endif()
 
     # debug 变体必须分目录：vcpkg debug 里大量文件与 release 同名（jpeg62.dll /
     # turbojpeg.dll / liblzma.dll / jpeg.lib ...），平铺会静默互相覆盖。
-    if(IS_DIRECTORY "${VCPKG_DEBUG_LIB_DIR}")
-        _copy_whitelisted("${VCPKG_DEBUG_LIB_DIR}" "${_cv_dir}/lib/debug" ".lib"
+    if(IS_DIRECTORY "${OPENCV_VCPKG_DEBUG_LIB_DIR}")
+        _copy_whitelisted("${OPENCV_VCPKG_DEBUG_LIB_DIR}" "${_cv_dir}/lib/debug" ".lib"
                           "${_SDK_LIB_WHITELIST}" _debug_lib_count _debug_lib_dropped)
         list(LENGTH _debug_lib_dropped _debug_lib_dropped_count)
         if(_debug_lib_count GREATER 0)
             message(STATUS "export_sdk: ${_debug_lib_count} 个 debug 导入库 -> sdk/opencv/lib/debug")
         else()
-            message(WARNING "export_sdk: ${VCPKG_DEBUG_LIB_DIR} 下没有白名单命中的 *.lib，debug 变体不完整")
+            message(WARNING "export_sdk: ${OPENCV_VCPKG_DEBUG_LIB_DIR} 下没有白名单命中的 *.lib，debug 变体不完整")
         endif()
     else()
-        message(WARNING "export_sdk: 未找到 debug 导入库目录 ${VCPKG_DEBUG_LIB_DIR}，opencv 包仅含 release")
+        message(WARNING "export_sdk: 未找到 debug 导入库目录 ${OPENCV_VCPKG_DEBUG_LIB_DIR}，opencv 包仅含 release")
     endif()
 
-    if(IS_DIRECTORY "${VCPKG_DEBUG_BIN_DIR}")
-        _copy_whitelisted("${VCPKG_DEBUG_BIN_DIR}" "${_cv_dir}/bin/debug" ".dll"
+    if(IS_DIRECTORY "${OPENCV_VCPKG_DEBUG_BIN_DIR}")
+        _copy_whitelisted("${OPENCV_VCPKG_DEBUG_BIN_DIR}" "${_cv_dir}/bin/debug" ".dll"
                           "${_SDK_DLL_WHITELIST}" _debug_dll_count _debug_dll_dropped)
         list(LENGTH _debug_dll_dropped _debug_dll_dropped_count)
         if(_debug_dll_count GREATER 0)
             message(STATUS "export_sdk: ${_debug_dll_count} 个 debug DLL -> sdk/opencv/bin/debug")
         else()
-            message(WARNING "export_sdk: ${VCPKG_DEBUG_BIN_DIR} 下没有白名单命中的 *.dll，debug 变体不完整")
+            message(WARNING "export_sdk: ${OPENCV_VCPKG_DEBUG_BIN_DIR} 下没有白名单命中的 *.dll，debug 变体不完整")
         endif()
     else()
-        message(WARNING "export_sdk: 未找到 debug 运行时目录 ${VCPKG_DEBUG_BIN_DIR}，opencv 包仅含 release")
+        message(WARNING "export_sdk: 未找到 debug 运行时目录 ${OPENCV_VCPKG_DEBUG_BIN_DIR}，opencv 包仅含 release")
     endif()
 
     # 13.3 OpenCV 版本（从 version.hpp 读，不依赖 find_package）
     set(_opencv_version "unknown")
-    set(_opencv_version_hpp "${VCPKG_INC_DIR}/opencv4/opencv2/core/version.hpp")
+    set(_opencv_version_hpp "${OPENCV_VCPKG_INC_DIR}/opencv4/opencv2/core/version.hpp")
     if(EXISTS "${_opencv_version_hpp}")
         file(READ "${_opencv_version_hpp}" _opencv_version_text)
         set(_opencv_parts "")

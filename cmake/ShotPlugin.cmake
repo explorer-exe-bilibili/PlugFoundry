@@ -9,6 +9,7 @@
 #        SOURCES      src/a.cpp src/b.cpp
 #        INCLUDE_DIRS include                    # 可选
 #        LINK_LIBRARIES opencv_core4)            # 可选
+#        PACKAGE_SUBDIR opencv_provider)         # 可选：输出到 plugins/<子目录>/
 #
 #  本函数统一负责（这些规则以前散落在根 CMakeLists 里，容易与文档漂移）：
 #    · PREFIX "" —— 产物名就是目标名
@@ -16,6 +17,9 @@
 #    · MSVC 运行库 /MD —— 与宿主一致，否则跨 DLL 释放会崩
 #    · 动态库落插件输出目录（Windows .dll / macOS .dylib / Linux .so），
 #      导入库落 build/lib，pdb 落 build/pdb/plugins
+#    · 可选 PACKAGE_SUBDIR：插件产物落到 plugins/<子目录>/（包目录插件，例如
+#      opencv_provider 把自己的 OpenCV 运行库放在同目录的 runtime/ 下；宿主加载时
+#      会把 runtime/ 加进 DLL 搜索路径，见 include/dllHandler.h）
 #    · 构建后先校验 metadata.json（id 唯一 / interfaces 已注册 / abi 与头一致），
 #      校验不过就不贴尾、直接构建失败
 #    · 构建后把 metadata.json 贴到 dll 尾部（纯 CMake，不需要 Python）
@@ -97,7 +101,8 @@ if(EXISTS "${_shot_sdk_root_candidate}/manifest.json")
 endif()
 
 function(shot_add_plugin _target)
-    cmake_parse_arguments(PARSE_ARGV 1 _arg "" "METADATA" "SOURCES;INCLUDE_DIRS;LINK_LIBRARIES")
+    cmake_parse_arguments(PARSE_ARGV 1 _arg "" "METADATA;PACKAGE_SUBDIR"
+                          "SOURCES;INCLUDE_DIRS;LINK_LIBRARIES")
 
     if(NOT _arg_METADATA)
         message(FATAL_ERROR "shot_add_plugin(${_target}): 缺少 METADATA <metadata.json>")
@@ -134,13 +139,20 @@ function(shot_add_plugin _target)
     # 把 json 塞进源文件列表没用（Ninja 不认非编译文件），要显式声明链接依赖。
     set_property(TARGET ${_target} APPEND PROPERTY LINK_DEPENDS "${_meta}")
 
+    # 插件产物目录：默认 plugins/ 平铺；PACKAGE_SUBDIR 时落 plugins/<子目录>/
+    # （包目录插件自带 runtime/ 动态依赖，宿主加载时 AddDllDirectory(<pkg>/runtime)）。
+    set(_shot_plugin_output_dir "${SHOT_PLUGINS_OUTPUT_DIR}")
+    if(_arg_PACKAGE_SUBDIR)
+        set(_shot_plugin_output_dir "${SHOT_PLUGINS_OUTPUT_DIR}/${_arg_PACKAGE_SUBDIR}")
+    endif()
+
     set_target_properties(${_target} PROPERTIES
         OUTPUT_NAME                   "${_target}"
         PREFIX                        ""
         CXX_VISIBILITY_PRESET         hidden
         VISIBILITY_INLINES_HIDDEN     ON
-        RUNTIME_OUTPUT_DIRECTORY      "${SHOT_PLUGINS_OUTPUT_DIR}"
-        LIBRARY_OUTPUT_DIRECTORY      "${SHOT_PLUGINS_OUTPUT_DIR}"
+        RUNTIME_OUTPUT_DIRECTORY      "${_shot_plugin_output_dir}"
+        LIBRARY_OUTPUT_DIRECTORY      "${_shot_plugin_output_dir}"
         ARCHIVE_OUTPUT_DIRECTORY      "${SHOT_BUILD_LIB_DIR}"
         PDB_OUTPUT_DIRECTORY          "${SHOT_PDB_DIR}"
         COMPILE_PDB_OUTPUT_DIRECTORY  "${SHOT_PDB_DIR}"

@@ -23,10 +23,36 @@
       "displayName": "Release",
       "inherits": "base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "static-hybrid-base",
+      "hidden": true,
+      "inherits": "base",
+      "binaryDir": "${sourceDir}/build/Windows-static",
+      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "cacheVariables": {
+        "VCPKG_TARGET_TRIPLET": "x64-windows-static-md",
+        "VCPKG_INSTALLED_DIR": "${sourceDir}/build/Windows-static/vcpkg_installed",
+        "SHOT_OPENCV_DYNAMIC_PREFIX": "${sourceDir}/build/Windows-static/vcpkg-opencv"
+      }
+    },
+    {
+      "name": "static-hybrid",
+      "displayName": "Windows static hybrid (Release；宿主/插件全静态 + 动态 OpenCV)",
+      "inherits": "static-hybrid-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "static-hybrid-debug",
+      "displayName": "Windows static hybrid (Debug；宿主/插件全静态 + 动态 OpenCV)",
+      "inherits": "static-hybrid-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
     }
   ],
   "buildPresets": [
     { "name": "debug",   "configurePreset": "debug"   },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "static-hybrid",       "configurePreset": "static-hybrid"       },
+    { "name": "static-hybrid-debug", "configurePreset": "static-hybrid-debug" }
   ]
 }

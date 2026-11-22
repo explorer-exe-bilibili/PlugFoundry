@@ -118,6 +118,92 @@ std::string joinPluginIds(const std::vector<std::string>& ids) {
     return text;
 }
 
+/** @brief 判断路径是否是本平台的插件动态库（扩展名按平台区分）。 */
+bool isPluginFileExtension(const std::filesystem::path& path) {
+#ifdef _WIN32
+    return path.extension() == ".dll";
+#else
+    const std::string ext = path.extension().string();
+    return ext == ".so" || ext == ".dylib";
+#endif
+}
+
+/**
+ * @brief 包目录插件的额外 DLL 搜索目录（加载时喂给 DllHandler）。
+ *
+ * 包目录布局：`plugins/<pkg>/<name>.dll` + `plugins/<pkg>/runtime/*.dll`。
+ * 只有存在 runtime/ 子目录的才是"包目录"；平铺插件（`plugins/<name>.dll`）
+ * 没有这个子目录，返回空表，加载顺序与旧版完全一致（不加任何搜索路径）。
+ *
+ * 直接用 DLL 所在目录判断而不记录"插件根目录"：热启用（enableOne）只拿得到
+ * DLL 路径，按布局判断让启动加载与热加载共用同一套规则。
+ *
+ * @param[in] dllPath 插件 DLL 路径。
+ * @return 额外搜索目录；不是包目录时为空。
+ */
+std::vector<std::string> packageSearchDirs(const std::string& dllPath) {
+    std::error_code ec;
+    const std::filesystem::path runtimeDir =
+        std::filesystem::path(dllPath).parent_path() / "runtime";
+    if (!std::filesystem::is_directory(runtimeDir, ec)) {
+        return {};
+    }
+    return {runtimeDir.string()};
+}
+
+/**
+ * @brief 扫描插件目录，返回全部插件 DLL 路径（平铺 + 一级包目录）。
+ *
+ * 支持的运行时布局：
+ *   - `plugins/<name>.dll`              平铺插件（自身静态链接依赖）
+ *   - `plugins/<pkg>/<name>.dll`        包目录插件（依赖在 `<pkg>/runtime/`）
+ *
+ * 包目录只下探一层：`runtime/` 里的 OpenCV 等依赖 DLL 不是插件包，不能递归扫描，
+ * 否则会被当成插件加载（读不到 metadata → 进入"无元数据兜底"分支）并污染加载顺序。
+ *
+ * @param[in] dir 插件根目录。
+ * @return 排好序的 DLL 路径；目录读不了时为空并打 WARN。
+ */
+std::vector<std::string> scanPluginDllPaths(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    std::vector<std::string> dllPaths;
+
+    std::error_code ec;
+    fs::directory_iterator rootIt(dir, ec);
+    if (ec) {
+        spdlog::warn("Scanning plugin directory {} failed: {}", dir.string(), ec.message());
+        return dllPaths;
+    }
+
+    for (const fs::directory_entry& entry : rootIt) {
+        std::error_code entryEc;
+        if (entry.is_regular_file(entryEc) && !entryEc && isPluginFileExtension(entry.path())) {
+            dllPaths.push_back(entry.path().string());
+            continue;
+        }
+        if (!entry.is_directory(entryEc) || entryEc) {
+            continue;
+        }
+        // 包目录：再读一层，找 <pkg>/<name>.dll；不再往里递归 —— runtime/ 里的
+        // OpenCV 等依赖 DLL 不是插件包，扫进来会被当成无元数据插件兜底加载。
+        std::error_code packageEc;
+        fs::directory_iterator packageIt(entry.path(), packageEc);
+        if (packageEc) {
+            continue;
+        }
+        for (const fs::directory_entry& subEntry : packageIt) {
+            std::error_code fileEc;
+            if (subEntry.is_regular_file(fileEc) && !fileEc &&
+                isPluginFileExtension(subEntry.path())) {
+                dllPaths.push_back(subEntry.path().string());
+            }
+        }
+    }
+
+    std::sort(dllPaths.begin(), dllPaths.end());  // 同样的输入得到同样的加载顺序
+    return dllPaths;
+}
+
 }  // namespace
 
 std::string PluginManager::fallbackId(const std::string& dllPath, uint32_t index) {
@@ -285,7 +371,16 @@ bool PluginManager::acquireModule(const std::string& dllPath, std::shared_ptr<Dl
     // 否则插件 init 里回调宿主服务（查配置目录等）会和这把锁互相等待。
     std::shared_ptr<DllHandler> handler;
     try {
-        handler = std::make_shared<DllHandler>(dllPath);
+        // 包目录插件把 <pkg>/runtime 加进本模块的 DLL 搜索路径（句柄析构时撤销）；
+        // 平铺插件传空表，仍走原来的搜索顺序。
+        // 加载路径显式转绝对：宿主以 "./plugins" 扫描时记录里是相对路径，而
+        // AddDllDirectory / LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 只接受绝对路径
+        // （相对路径会让包目录插件加载失败）。记录本身保持相对路径不变，plugin_list
+        // 暴露的 dllPath 行为与旧版一致。
+        std::error_code pathEc;
+        const std::filesystem::path loadPath = std::filesystem::absolute(dllPath, pathEc);
+        const std::string loaderPath = pathEc ? dllPath : loadPath.string();
+        handler = std::make_shared<DllHandler>(loaderPath, packageSearchDirs(loaderPath));
     } catch (const std::exception& e) {
         reason = Reason("plugin.error.dll_load", e.what());
         return false;
@@ -439,22 +534,8 @@ bool PluginManager::loadPlugins(const std::string& dir) {
     };
 
     // ---- 阶段 1：扫目录，读每个 DLL 尾部的 metadata，建记录表 ----
-    std::vector<std::string> dllPaths;
-    for (const auto& entry : fs::directory_iterator(dir)) {
-        if (!entry.is_regular_file()) {
-            continue;
-        }
-        const std::string ext = entry.path().extension().string();
-#ifdef _WIN32
-        const bool isPluginFile = (ext == ".dll");
-#else
-        const bool isPluginFile = (ext == ".so" || ext == ".dylib");
-#endif
-        if (isPluginFile) {
-            dllPaths.push_back(entry.path().string());
-        }
-    }
-    std::sort(dllPaths.begin(), dllPaths.end());  // 同样的输入得到同样的加载顺序
+    // 支持平铺插件（plugins/*.dll）与包目录插件（plugins/<pkg>/*.dll + <pkg>/runtime/）。
+    const std::vector<std::string> dllPaths = scanPluginDllPaths(dir);
 
     std::vector<Record> records;
     std::map<std::string, PluginPackageMeta> packageMeta;

@@ -16,8 +16,9 @@
 | 事项 | 值 |
 | --- | --- |
 | 工程根 | `D:\src\repo\plugin-shot\Host`（Windows-first，C++23） |
-| 构建目录 | `build\Windows`（Ninja + MSVC Debug），Linux 用 `build\Linux`（WSL 已验证） |
+| 构建目录 | `build\Windows`（Ninja + MSVC Debug），Linux 用 `build\Linux`（WSL 已验证）；**Windows 静态混合布局**用 `build\Windows-static`（preset `static-hybrid`，见 §6.1.1） |
 | 宿主产物 | `build\Windows\bin\Plugin-shot.exe`，插件在 `build\Windows\bin\plugins\*.dll`；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
+| 静态混合产物 | `build\Windows-static\bin\`：根目录**零第三方 DLL**（/MD 系统 CRT 除外），插件平铺 DLL + `plugins\opencv_provider\runtime\`（唯一动态库集合，OpenCV 及编解码依赖）；便携包见 §6.1.1 |
 | 配置文件 | `%LOCALAPPDATA%\plugin-shot\config.json` |
 | 日志 | `%LOCALAPPDATA%\plugin-shot\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
 | CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
@@ -77,6 +78,7 @@ tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provide
                     （watermark/archive）+ examples/ 示例库（6 个按类型示例 + index.json + fetch 脚本）
                     + new_plugin.cmake 脚手架（-DTEMPLATE / -DEXAMPLE）+ 第三方许可证
 tools/package/      宿主便携包打包脚本（dist/）
+tools/opencv-dynamic/  静态混合布局的独立动态 OpenCV vcpkg 清单（triplet x64-windows，只装 opencv4；见 §6.1.1）
 skills/plugin-shot-dev/   DSH 技能正文（下载 SDK→写插件→编译→自检→安装）
 dsh-plugin-shot-dev/      可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
 STYLE.md            ★ 代码风格与工程约定（硬约定）
@@ -379,6 +381,47 @@ Ninja 目录时必须串行；锁目录 `build/.build-lock` 里写 PID，能自�
 `bash tools/verify/build.sh [cmake --build 的参数]`，**调用时给足超时**（默认 2 分钟不够，
 建议 600000ms）。
 
+#### 6.1.1 静态混合布局（Windows；宿主/普通插件全静态 + 仅 OpenCV 动态）
+
+preset：`static-hybrid`（Release）/ `static-hybrid-debug`，构建目录 `build\Windows-static`。
+目标布局：
+
+```text
+build\Windows-static\bin\
+  Plugin-shot.exe            # spdlog/fmt/nlohmann 等静态链接；根目录零第三方 DLL（/MD 系统 CRT 除外）
+  plugins\*.dll              # 普通插件，各自静态链接 glfw3/nfd/imgui 等
+  plugins\opencv_provider\
+     opencv_provider.dll     # 唯一动态库提供者
+     runtime\                # 唯一动态库集合：opencv_*.dll + jpeg/png/tiff/webp/z 等
+  files\
+```
+
+构建（首次配置会自动装两棵独立 vcpkg 树，需要 `VCPKG_ROOT`；逻辑见根 CMakeLists §15.1）：
+
+```bash
+cmake --preset static-hybrid            # Debug 用 static-hybrid-debug（需另建/重配置）
+cmake --build build/Windows-static -j 10
+```
+
+- 主树：`build\Windows-static\vcpkg_installed`，triplet `x64-windows-static-md`（静态库 + /MD），
+  清单是根 `vcpkg.json`（**已不含 opencv4**）。
+- OpenCV 树：`build\Windows-static\vcpkg-opencv`，triplet `x64-windows`，清单是
+  `tools/opencv-dynamic/vcpkg.json`；缺失时配置期自动执行 `vcpkg install --x-install-root`，
+  可用 `-DSHOT_OPENCV_DYNAMIC_AUTO_INSTALL=OFF` 关掉后按报错提示手动装。
+- 加载：包目录插件（`plugins/<pkg>/`）在 LoadLibrary 前把 `<pkg>/runtime` 加进 DLL 搜索路径
+  （`include/dllHandler.h` + `src/PluginManager.cpp`）；平铺插件行为不变。
+- `--test-plugin` 支持包目录插件：被测 DLL 在包目录里时按 `<pkg>/<dll> + <pkg>/runtime/`
+  结构复制进隔离目录，宿主按同一布局加载。
+- 实测（本机 18 核、vcpkg 二进制缓存已预热）：两棵树首装 ~75s（静态树 68s + 动态 OpenCV 7s），
+  配置 ~10s，全量构建（131 个 target、`-j10`）~90s；产物 `bin` ~17MB、便携包 ~6.6MB，
+  与旧动态布局基本持平（根目录 DLL 24→0，插件静态链接增大约 0.4MB，OpenCV runtime 集中进包目录）。
+- 注意 `tools/verify/build.sh/build.bat` 写死 `build/Windows` 与主工作区路径；静态混合布局
+  直接用上面的 cmake 命令（需要时自己包一层 vcvars + `-DENABLE_KILL_RUNNING=OFF`，
+  避免构建期杀别的 agent 正在跑的宿主）。
+- 旧的 `debug` / `release` preset（`x64-windows` 动态 triplet）在这个分支上**不再是受支持的
+  运行时布局**：`copy_dlls` 不再把 vcpkg 运行库拷到 `bin/`，配置期会打 WARNING。过渡期需要
+  动态布局时，恢复 `cmake/copy_runtime_deps.cmake` 的 legacy 拷贝分支，或继续用主分支构建。
+
 ### 6.2 冒烟 / e2e 脚本
 
 常用验证脚本已固化在 `tools/verify/`（用法与断言语义见 `tools/verify/README.md`）：
@@ -536,6 +579,19 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     `image_processor`。Lua 每次调用有约 4000 万条指令预算（防死循环）；`process` 失败只 WARN
     并继续、事件/timer 错误会禁用该脚本；**没有文件监听**——改脚本后必须
     `script_host.reload`（v1 已知限制，见 `document/SCRIPTING.md` §14）。
+
+32. **包目录插件的私有依赖搜索路径必须是绝对路径**：`plugins/<pkg>/<name>.dll` 的依赖在
+    `<pkg>/runtime/`，宿主加载前用 `AddDllDirectory` + `LoadLibraryEx(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`（cookie 在句柄析构时移除，见 `include/dllHandler.h`）。
+    这两个 API **只接受绝对路径**——宿主以 `./plugins` 扫描时记录里是相对路径，
+    `PluginManager::acquireModule` 加载前必须转绝对，否则包目录插件会加载失败
+    （`Failed to load DLL`；平铺插件走 `LoadLibraryA` 不受影响，很难第一眼看出）。
+33. **静态混合布局是两棵 vcpkg 树，不能合并**：一个 `VCPKG_INSTALLED_DIR` 只对应一个 triplet。
+    主树 `x64-windows-static-md`、OpenCV 树 `x64-windows`（DLL + /MD）；`find_package(OpenCV)`
+    除了 `OpenCV_DIR` 还要把动态树的 `<triplet>` / `<triplet>/share` 加进 `CMAKE_PREFIX_PATH`
+    ——`OpenCVModules.cmake` 里有 `find_dependency(TIFF)`，主静态树没有 tiff，找不到会报
+    `Could NOT find TIFF`。`bin/` 根目录零 DLL 是硬约束（`cmake/copy_runtime_deps.cmake`
+    会清掉旧布局遗留的根 DLL 并断言），`plugins/opencv_provider/runtime/` 是唯一动态库目录。
 
 ---
 
