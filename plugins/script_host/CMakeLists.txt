@@ -65,15 +65,23 @@ if(WIN32)
     target_link_libraries(${SHOT_PLUGIN_NAME} PRIVATE shell32 ole32 winhttp)
 endif()
 
-# Lua 是 vcpkg 的共享库：只构建本插件（--target script_host）时全量 copy_dlls 不会跑，
-# 宿主 bin/ 里可能还没有 lua.dll，--test-plugin 加载插件会失败。这里在链接后兜底拷
-# 一份到宿主输出目录（全量构建时 copy_dlls 会覆盖同一文件，无害）。
+# Lua 的动态/静态链接要分开处理：
+#   · 动态 triplet（x64-windows）：lua 是 DLL，只构建本插件（--target script_host）时
+#     全量 copy_dlls 不会跑，宿主 bin/ 里可能还没有 lua.dll，--test-plugin 加载插件会
+#     失败。这里在链接后兜底拷一份到宿主输出目录（全量构建时 copy_dlls 会覆盖同一
+#     文件，无害）。
+#   · 静态混合布局（x64-windows-static-md）：lua 是静态库，会被链进本插件；不能把
+#     .lib 当 DLL 拷到宿主根目录（静态混合布局要求根目录零第三方 DLL）。所以先看
+#     导入目标的类型，只有 SHARED_LIBRARY 才拷。
 if(WIN32 AND TARGET unofficial::lua::lua AND DEFINED APP_OUTPUT_DIR)
-    add_custom_command(TARGET ${SHOT_PLUGIN_NAME} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:unofficial::lua::lua>" "${APP_OUTPUT_DIR}/lua.dll"
-        COMMENT "Copy lua.dll next to host executable"
-    )
+    get_target_property(_shot_lua_lib_type unofficial::lua::lua TYPE)
+    if(_shot_lua_lib_type STREQUAL "SHARED_LIBRARY")
+        add_custom_command(TARGET ${SHOT_PLUGIN_NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "$<TARGET_FILE:unofficial::lua::lua>" "${APP_OUTPUT_DIR}/lua.dll"
+            COMMENT "Copy lua.dll next to host executable"
+        )
+    endif()
 endif()
 
 if(MSVC)

@@ -390,13 +390,15 @@ preset：`static-hybrid`（Release）/ `static-hybrid-debug`，构建目录 `bui
 build\Windows-static\bin\
   Plugin-shot.exe            # spdlog/fmt/nlohmann 等静态链接；根目录零第三方 DLL（/MD 系统 CRT 除外）
   plugins\*.dll              # 普通插件，各自静态链接 glfw3/nfd/imgui 等
+                             #   其中 script_host.dll 静态链接 Lua 5.5（bin 根目录没有 lua.dll）
   plugins\opencv_provider\
      opencv_provider.dll     # 唯一动态库提供者
      runtime\                # 唯一动态库集合：opencv_*.dll + jpeg/png/tiff/webp/z 等
   files\
 ```
 
-构建（首次配置会自动装两棵独立 vcpkg 树，需要 `VCPKG_ROOT`；逻辑见根 CMakeLists §15.1）：
+构建（首次配置会自动装两棵独立 vcpkg 树，清单里的 lua 会作为静态包装进主树；
+需要 `VCPKG_ROOT`；逻辑见根 CMakeLists §15.1）：
 
 ```bash
 cmake --preset static-hybrid            # Debug 用 static-hybrid-debug（需另建/重配置）
@@ -412,15 +414,31 @@ cmake --build build/Windows-static -j 10
   （`include/dllHandler.h` + `src/PluginManager.cpp`）；平铺插件行为不变。
 - `--test-plugin` 支持包目录插件：被测 DLL 在包目录里时按 `<pkg>/<dll> + <pkg>/runtime/`
   结构复制进隔离目录，宿主按同一布局加载。
-- 实测（本机 18 核、vcpkg 二进制缓存已预热）：两棵树首装 ~75s（静态树 68s + 动态 OpenCV 7s），
-  配置 ~10s，全量构建（131 个 target、`-j10`）~90s；产物 `bin` ~17MB、便携包 ~6.6MB，
-  与旧动态布局基本持平（根目录 DLL 24→0，插件静态链接增大约 0.4MB，OpenCV runtime 集中进包目录）。
+- script_host（0.3.0）：vcpkg `lua` 在 `x64-windows-static-md` 下是静态库，直接链进
+  `plugins/script_host.dll`；**bin 根目录不会出现 lua.dll**（script_host 的 CMake 只在导入
+  目标是 SHARED_LIBRARY 时才 POST_BUILD 拷 lua.dll，动态 triplet 布局沿用旧行为）。
+- 插件目录热重扫（0.3.0）对包目录同样生效：运行期新增/替换/移除 `plugins/<pkg>/` 会被
+  `Host::scanPluginFiles`（下探一层、跳过 `runtime/` 依赖）识别，加载走 `acquireModule`
+  的包 runtime 搜索路径；有已加载消费者时整包跳过并 WARN。本轮实测运行期加入/移除/放回
+  `plugins/opencv_provider/`（含 20 个 runtime DLL）均正常，OpenCV 初始化成功两次。
+- 实测（本机 18 核、vcpkg 二进制缓存已预热；rebase 到 main 0.3 后重测）：两棵树首装 ~75s
+  （静态树 68s + 动态 OpenCV 7s，另 lua 静态包 8.3s），配置 ~20s，**全量 clean 构建
+  （146 个 target、`-j10`）82s**；产物 `bin` ~18.0MB、便携包 ~7.0MB（14 个插件：13 平铺 +
+  opencv_provider 包目录）。与 main 0.3 动态布局基线（`build\Windows` Release：根目录 25 个
+  DLL / 12.3MB、exe 0.89MB）相比：**根目录 DLL 25→0**、exe +0.20MB、平铺插件合计 +0.29MB
+  （settings_ui/script_host 静态链接代价），`bin` 总字节基本持平（18.26MB→18.01MB）。
 - 注意 `tools/verify/build.sh/build.bat` 写死 `build/Windows` 与主工作区路径；静态混合布局
   直接用上面的 cmake 命令（需要时自己包一层 vcvars + `-DENABLE_KILL_RUNNING=OFF`，
   避免构建期杀别的 agent 正在跑的宿主）。
 - 旧的 `debug` / `release` preset（`x64-windows` 动态 triplet）在这个分支上**不再是受支持的
   运行时布局**：`copy_dlls` 不再把 vcpkg 运行库拷到 `bin/`，配置期会打 WARNING。过渡期需要
   动态布局时，恢复 `cmake/copy_runtime_deps.cmake` 的 legacy 拷贝分支，或继续用主分支构建。
+- 本轮静态混合布局验证覆盖：`--help`、截图链路（PNG 落盘 2560x1600，脚本 processor
+  `processors=1`）、`--test-plugin example_processor` / `opencv_provider`（包目录）/
+  `script_host`（带 `PLUGIN_SHOT_SCRIPTS_DIR` demo 脚本）、`--settings`、便携包解压运行、
+  插件目录热重扫（平铺 + 包目录 + 消费者跳过 + opencv_provider 运行期增删）、SDK
+  `export_sdk`/`package_sdk`（docs 含 SCRIPTING.md、examples 6 个示例）。验证脚本在
+  `build/verify-static/` 下（一次性、不入库）。
 
 ### 6.2 冒烟 / e2e 脚本
 
@@ -579,7 +597,6 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     `image_processor`。Lua 每次调用有约 4000 万条指令预算（防死循环）；`process` 失败只 WARN
     并继续、事件/timer 错误会禁用该脚本；**没有文件监听**——改脚本后必须
     `script_host.reload`（v1 已知限制，见 `document/SCRIPTING.md` §14）。
-
 32. **包目录插件的私有依赖搜索路径必须是绝对路径**：`plugins/<pkg>/<name>.dll` 的依赖在
     `<pkg>/runtime/`，宿主加载前用 `AddDllDirectory` + `LoadLibraryEx(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
     LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`（cookie 在句柄析构时移除，见 `include/dllHandler.h`）。

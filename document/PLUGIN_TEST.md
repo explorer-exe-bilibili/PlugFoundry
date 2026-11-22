@@ -215,6 +215,10 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
   （`plugins/<pkg>/<name>.dll`，私有动态依赖在 `<pkg>/runtime/`）；被测 DLL 本身在包
   目录里时会再扫它的父目录（真正的插件根）。不递归全盘、不查 PATH。找不到时宿主会按
   缺少依赖跳过，JSON 里 `dependencies` 检查给 WARN；这不是插件代码缺陷，是部署环境不完整。
+- **脚本宿主自检**：`script_host` 是原生插件，脚本本身不是插件包；
+  跑 `PLUGIN_SHOT_SCRIPTS_DIR=<脚本目录> --test-plugin plugins/script_host.dll` 可以覆盖
+  脚本加载/失败隔离（`--keep-data` 保留隔离日志核对 `plugin_children_list` 的 reason）。
+  静态混合布局下 Lua 已静态链接进 `script_host.dll`，不需要额外 `lua.dll`。
 - **配置回写会改隔离配置**：自检把每项的默认值写回并回读，`config.json` 因此是
   "回写后"的状态；它只影响隔离目录，不影响用户真实配置。
 - **看门狗超时是硬退出**：`--timeout-ms` 到期时进程直接 `_Exit(2)`，不会清理临时

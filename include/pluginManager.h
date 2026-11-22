@@ -483,6 +483,8 @@ public:
      *                                    加载前把该目录加进 DLL 搜索路径（见
      *                                    include/dllHandler.h）。
      * 包目录只下探一层：runtime/ 里的依赖 DLL 不会被当成插件包扫描。
+     * 加载完成后按同样的布局记录文件指纹基线（含包目录内的插件 DLL），供
+     * rescanPlugins 做运行期增量扫描；runtime/ 里的私有依赖不纳入指纹。
      *
      * @param[in] dir 插件目录；不存在或不是目录时返回 false。
      * @return true = 扫描完成（个别插件失败只跳过并记录）；false = 目录不可用。
@@ -498,6 +500,8 @@ public:
      *  - 删除 DLL：卸载其插件实例；替换（指纹变了）按"删除 + 新增"处理。
      *    **只要有已加载消费者 consumed 的接口属于这个包，本次就整体跳过并 WARN**
      *    （消费者仍加载时先卸提供者会踩悬空函数表，v2 语义要求消费者先死）；
+     *  - 包目录插件与平铺插件一视同仁：指纹路径就是 `plugins/<pkg>/<name>.dll`，
+     *    新增/替换后加载时由 acquireModule 给 `<pkg>/runtime/` 加 DLL 搜索路径；
      *  - 失败隔离：单个包/插件失败只记 reason，不影响其它包；
      *  - 不主动删用户配置：被删插件的 `<id>/<key>` 与 plugins.disabled 条目保持原样。
      *

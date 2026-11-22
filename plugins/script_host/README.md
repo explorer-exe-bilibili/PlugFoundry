@@ -78,6 +78,14 @@ scripts/<脚本 id>/
   `脚本执行超过指令预算（可能是死循环）` 并禁用该脚本——防用户脚本死循环拖死宿主线程；
 - 所有 Lua 调用由 script_host 用一把互斥量串行化（事件回调、timer、`process(img)`）。
 
+**链接方式与静态混合布局（0.3.0 起）**：
+
+- 动态 triplet（`x64-windows`）下 vcpkg `lua` 是 DLL，script_host 的 CMake 在
+  `--target script_host` 单目标构建时会兜底拷 `lua.dll` 到宿主 exe 旁；
+- 静态混合布局（`x64-windows-static-md`，见 AGENTS.md §6.1.1）下 `lua` 是静态库，直接链进
+  `plugins/script_host.dll`：**bin 根目录没有 `lua.dll`**，发布物只需一个插件 DLL。
+  CMake 用导入目标的 `TYPE` 判断，只在 SHARED_LIBRARY 时才做拷贝。
+
 `main.lua` 里可以定义：
 
 ```lua
