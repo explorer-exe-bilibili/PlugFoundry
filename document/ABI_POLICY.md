@@ -136,14 +136,17 @@ include guard）；插件源码照旧只写 `#include "plugin_api.h"`，子头�
   2. **禁用级联（入口 → 阶段子插件）**：`consumes` 表达"入口/父插件 → 它消费的阶段子
      插件"。禁用插件 P 时，宿主先禁用 P 本身，再一并禁用它的阶段子插件（已加载插件里
      `interfaces` ∩ P 的 `consumes` 非空、且只被 P 使用的提供者；`requires` 的提供者不
-     列入）；设置页先弹确认框，确认后执行，直接调 `set_enabled(id, 0)` 也走级联。
+     列入；**`role == "script_host"` 的运行时宿主即使提供了这些接口也不列入**——它代理
+     脚本能力、不是入口专用阶段子插件，避免禁用入口时连带关掉脚本宿主）；设置页先弹
+     确认框，确认后执行，直接调 `set_enabled(id, 0)` 也走级联。
      **反向不级联**：禁用这些子插件不被拒绝、也不连带禁用 P（软依赖，P 运行期报
      `capture.failed`）；`plugin.error.required_by` 不再产生（宿主已删除该 i18n 键）。
   3. **卸载顺序**：`PluginManager::unloadAll()` 按逆加载顺序销毁实例，保证消费者先于
      提供者析构；UI 的 `host.shutdown` / `deinit` 通知顺序不变。
   4. **展示**：`plugin_list` 每个条目带 `role`（空串=无）、`consumes`（数组）、
      `interfaces`（数组）与 `dependents`（数组，该插件消费的、只被它使用的已加载提供者
-     ——它的阶段子插件 id）。
+     ——它的阶段子插件 id；`role == "script_host"` 的运行时宿主不列入）。该排除只影响
+     级联与展示；加载顺序、逆序卸载、热重扫的消费者保护不变。
 - 与 `requires` 的区别：`requires` 是加载期硬依赖（提供者缺失/版本不满足 → 插件
   加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、入口禁用时的阶段子插件级联与
   展示）。

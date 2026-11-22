@@ -516,6 +516,11 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 "入口"语义，禁用它们也不会连带禁用谁。示例省略了处理器条目，实际快照里
 `example.invert` 这类实现了 `shot.image_processor` 的已加载插件也会列进去。
 
+**`script.host` 不会出现在这里**：`role == "script_host"` 的运行时宿主即使声明提供
+`shot.image_processor` 也被排除在入口禁用级联 / `dependents` 投影之外——它代理脚本提供的
+能力，不是入口专用的阶段子插件，禁用入口不应连带关掉脚本宿主（否则用户的动作脚本 / 托盘 /
+热键贡献会被一起关掉）；该排除不影响加载顺序、逆序卸载与热重扫的消费者保护。
+
 | 字段 | 类型 | 必填 | 含义 |
 | --- | --- | --- | --- |
 | `id` | string | ✅ | 插件 id（如 `image_saver.main`） |
@@ -525,16 +530,17 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 | `state` | string | ✅ | 注册表状态名的字符串形式：`loaded` / `disabled` / `failed` / `unknown`（对应 `SHOT_PLUGIN_STATE_*`） |
 | `enabled` | bool | ✅ | 用户是否启用（与注册表 `is_enabled` 语义一致；`failed` 仍可能是 `true`——用户没关它，只是这次没起来） |
 | `entry` | bool | ✅ | 是否是设置页入口插件（`id == "settings_ui.main"`）。宿主只投影标记，消费方据此把入口行置灰；"入口"不是通用 ABI 概念 |
-| `role` | string | ✅（无则 `""`） | metadata 的 `role`（如 `"pipeline_host"`）；没有 metadata 或没写时为空串。只用于展示/排查，见 [`PIPELINE.md`](PIPELINE.md) §3 |
+| `role` | string | ✅（无则 `""`） | metadata 的 `role`（如 `"pipeline_host"` / `"script_host"`）；没有 metadata 或没写时为空串。用于展示/排查；`script_host` 另有"不参与入口禁用级联"的运行时宿主语义，见 [`PIPELINE.md`](PIPELINE.md) §3 |
 | `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"消费哪些能力"，宿主已按它做过加载顺序、**禁用本插件（入口）时的阶段子插件级联**（设置页先确认）与卸载顺序 |
 | `provides` | array&lt;string&gt; | ✅ | metadata 的 `provides` 名字列表；没有 metadata 时 `[]` |
 | `requires` | array&lt;string&gt; | ✅ | metadata 的 `requires` **原文**（含版本运算符，如 `"core>=0.1.0"`）；没有 metadata 时 `[]` |
 | `interfaces` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `interfaces` **原文**（本插件声明的能力接口 id，如 `"shot.screen_capture"`）；没有 metadata 时 `[]`。只读投影，不代表运行期一定实现了它（metadata 与真实回答不一致时宿主只 WARN） |
-| `dependents` | array&lt;string&gt; | ✅（无则 `[]`） | **本插件消费的、只被它使用的已加载提供者**——即它的**阶段子插件**——的插件 id，按加载顺序稳定排列；没有则 `[]`。判定 = 已加载插件的 `interfaces` ∩ 本插件 `consumes`，再剔除还被其它已加载插件 `consumes` 的提供者（公共能力不算任何一个入口的子插件）；`requires` 的提供者（`core` / `opencv` / 通用 lib_provider）不列入。只统计加载中的实例——被禁用 / 加载失败的提供者不算。字段名沿用 0.2.0 早期设计，**语义是"子插件"**（概念上子插件依赖父入口），不是按 `requires` 算出来的反向依赖集合 |
+| `dependents` | array&lt;string&gt; | ✅（无则 `[]`） | **本插件消费的、只被它使用的已加载提供者**——即它的**阶段子插件**——的插件 id，按加载顺序稳定排列；没有则 `[]`。判定 = 已加载插件的 `interfaces` ∩ 本插件 `consumes`，再剔除还被其它已加载插件 `consumes` 的提供者（公共能力不算任何一个入口的子插件）；`requires` 的提供者（`core` / `opencv` / 通用 lib_provider）不列入；**`role == "script_host"` 的运行时宿主不列入**（它代理脚本提供的能力，不是入口专用的阶段子插件，禁用入口不应连带关掉脚本宿主）。只统计加载中的实例——被禁用 / 加载失败的提供者不算。字段名沿用 0.2.0 早期设计，**语义是"子插件"**（概念上子插件依赖父入口），不是按 `requires` 算出来的反向依赖集合 |
 
 `interfaces` / `dependents` 是 0.2.0 在条目**末尾追加**的只读投影字段：前者是 metadata
 原文；后者由宿主按当前加载实例现算（`PluginManager::getLoadedDependents(id)`，与
-`shot.host.plugin_registry::set_enabled(false)` 禁用该插件时一并禁用的阶段子插件集合同源）。
+`shot.host.plugin_registry::set_enabled(false)` 禁用该插件时一并禁用的阶段子插件集合同源；
+**不含 `role == "script_host"` 的运行时宿主**）。
 消费方必须容忍字段缺失（老宿主）并安静降级为空数组；追加字段不改 list id / 条目 id，也不进 ABI。
 
 读写与刷新：

@@ -333,9 +333,11 @@ join。`host.shutdown` 事件要先响应。
    `capture.failed` 的 stage 语义）；回调只入队，执行放 worker；
 4. 入口用 `cli_command_list` / `tray_command_list` / `hotkey_list` 贡献，**不要改宿主 CLI**；
 5. `consumes` 会让宿主做三件事：提供者先加载、**禁用入口时先确认再一并禁用它的阶段子插件**
-   （子插件 = 该插件 `consumes` 命中且只被它使用的已加载提供者；**禁用子插件本身不级联、
-   不被拒绝**，入口运行期按既有路径报 `capture.failed`；`plugin.error.required_by` 已删除）、
-   退出/卸载时消费者先于提供者销毁——这是流水线执行安全的前提。
+   （子插件 = 该插件 `consumes` 命中且只被它使用的已加载提供者；`role: script_host` 的
+   脚本运行时宿主不列入，它提供接口只是代理脚本能力、不是入口专用阶段插件；
+   **禁用子插件本身不级联、不被拒绝**，入口运行期按既有路径报 `capture.failed`；
+   `plugin.error.required_by` 已删除）、退出/卸载时消费者先于提供者销毁——这是流水线执行
+   安全的前提。
 
 ### 5.11 写一个脚本插件（零编译，不走 SDK）
 

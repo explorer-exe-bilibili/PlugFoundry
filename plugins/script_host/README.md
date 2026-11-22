@@ -5,6 +5,10 @@
 
 - 对宿主暴露 **一张** `shot.image_processor` 表：内部按脚本 `order` 依次调用所有启用
   processor 脚本，单个脚本失败只 WARN 并继续（与宿主处理器语义一致）。
+- **不作为流水线的阶段子插件**：`role == "script_host"` 的运行时宿主被排除在入口禁用级联与
+  `plugin_list.dependents` 之外——禁用 `capture.pipeline` 不会连带关掉 script.host（否则用户
+  的动作脚本 / 托盘 / 热键贡献会被一起关掉）；该排除只作用于级联与展示，加载顺序、逆序
+  卸载与热重扫的消费者保护不变。
 - 同时实现 `shot.configurable`：每脚本一项 `enabled` + metadata 里声明的配置项，
   脚本集合/状态变化后重建 `config_list`。
 - 脚本状态与启停通过 `plugin_children_list` / `plugin_children.set_enabled` 与 UI 交互

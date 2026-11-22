@@ -548,8 +548,11 @@ public:
      * @brief 取插件 id 的"子插件"集合：它作为入口运行时消费的已加载提供者。
      *
      * 判定（v2 方向）：候选 Q 是加载中的插件（Q ≠ id），且
-     * Q.meta.interfaces ∩ id.meta.consumes ≠ ∅。互斥过滤：若另一个已加载消费者
-     * （不等于 id）也声明消费 Q 的接口，说明 Q 不只服务这个入口，剔除。
+     * Q.meta.interfaces ∩ id.meta.consumes ≠ ∅。**运行时宿主（Q.meta.role ==
+     * "script_host"）不算子插件**：它代理脚本提供的能力（如 shot.image_processor），
+     * 但不是入口专用的阶段提供者；禁用入口不应连带关掉它的动作脚本 / 托盘 / 热键
+     * 贡献（同一 role 约定供以后的 python / wasm 宿主复用）。互斥过滤：若另一个
+     * 已加载消费者（不等于 id）也声明消费 Q 的接口，说明 Q 不只服务这个入口，剔除。
      * requires 的通用提供者（core / opencv 等）不列入。只统计 m_instances 里活着
      * 的插件，结果按加载顺序稳定排序。禁用入口的级联（disableWithDependents）与
      * plugin_list 的 dependents 投影共用这份结果。

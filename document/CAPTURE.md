@@ -226,7 +226,10 @@ Z 序找光标下的顶层窗口（排除覆盖层自身、不可见、最小化
    `image_saver` 是它消费的**阶段子插件**。用户禁用 `capture.pipeline` 本身时，设置页先弹
    确认框（「一并禁用」/「回退」）；确认后宿主**先禁用入口**——它先走 `destroy`（退订、
    置停止、`join` 在途那张图）——再一并禁用它的阶段子插件，不会出现"流水线还在、采集插件
-   已经没了"的半坏状态。直接调
+   已经没了"的半坏状态。**`script.host`（`role == "script_host"`）即使声明提供
+   `shot.image_processor` 也不在阶段子插件集合里**——禁用入口不会连带关掉脚本宿主，用户的
+   动作脚本 / 托盘 / 热键贡献照常保留（该排除只作用于级联与 `dependents` 展示，script_host
+   仍按普通插件参与加载顺序、逆序卸载与热重扫的消费者保护）。直接调
    `shot.host.plugin_registry::set_enabled("capture.pipeline", 0)` 同样级联。**反向是软
    依赖**：禁用 `screen_capture` / 处理器 / `image_saver` 不被拒绝、也不连带禁用入口，
    下次采集由入口发布 `capture.failed`（`no_capture_plugin` / `no_saver_plugin` 等）；

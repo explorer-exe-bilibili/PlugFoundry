@@ -45,6 +45,12 @@
 **只暴露一张** `shot.image_processor` 表——内部把所有启用的 processor 脚本按 `order` 串成
 一条链，所以流水线通过 broker 看到的仍然只是一个提供者（§6.1）。
 
+**但它不是流水线的阶段子插件**：`role == "script_host"` 的运行时宿主被排除在入口禁用级联
+与 `plugin_list.dependents` 之外（即使它声明提供 `shot.image_processor`）——禁用
+`capture.pipeline` 不会连带关掉脚本宿主、带走用户的动作脚本 / 托盘 / 热键贡献；它仍按普通
+插件参与加载顺序、逆序卸载与热重扫的消费者保护（见 [`PIPELINE.md`](PIPELINE.md) §3.2、
+[`METADATA.md`](METADATA.md) §4.4）。
+
 ---
 
 ## 2. 形态与目录

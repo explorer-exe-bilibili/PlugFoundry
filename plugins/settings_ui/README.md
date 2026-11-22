@@ -178,6 +178,13 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 `document/SETTINGS.md` §3.1 明确这一行由设置页负责置灰，宿主不加特判。勾掉一个有**已加载
 子插件**的插件（`plugin_list` 条目的 `dependents` 非空）会先弹确认框，见 §4.3。
 
+**窄窗口文本（760x620@150%）**：名称(id)、状态 + 脚本计数、版本、阶段数与失败原因放不进
+列宽时统一做**省略号截断 + 悬停 tooltip 显示全文**（只在真的截断时才弹 tooltip），
+不再让中文/括号被列边界硬裁成半个字；描述与失败原因仍是 `TextWrapped`，但最多显示 3 / 2
+行（超出部分省略号收尾、tooltip 给全文），长描述不会把行高撑爆。宽窗口（1500x1400）下
+列宽足够、不触发截断，观感与改造前一致；列宽仍是两个 Stretch 列（`2.3 : 1.9`），
+**不引入横向滚动条**。
+
 ### 4.1 热键组合录入（`options == "hotkey"`）
 
 `kind == STRING` 且描述符 `options` 为 `"hotkey"`（大小写不敏感）的配置项（目前是 hotkey
@@ -258,6 +265,11 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 确认框、不被拒绝、也不影响入口；入口下次运行按 `capture.failed` 报缺能力。所以
 `dependents` 非空**不等于**"这个插件有依赖者、不能单独禁用"，它只表示"禁用它会一并禁用
 这些子插件"。
+
+**确认框不会列出 `script.host`**：`role == "script_host"` 的运行时宿主被排除在入口
+`dependents` / 禁用级联之外——即使它声明提供 `shot.image_processor`，勾掉
+`capture.pipeline` 时的确认框也不会列出它，确认后也不会关闭脚本宿主（用户的动作脚本 /
+托盘 / 热键贡献照常保留）。
 
 ### 4.4 插件页分组树（pipeline → 能力小节 → 提供者）
 

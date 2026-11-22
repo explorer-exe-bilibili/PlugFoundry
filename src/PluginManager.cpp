@@ -1892,6 +1892,14 @@ std::vector<std::string> PluginManager::getLoadedDependents(const std::string& i
         if (candidate->info.id == id) {
             continue;  // 入口自己不是自己的子插件
         }
+        // 运行时宿主（role = "script_host"）不是流水线阶段插件：它声明
+        // shot.image_processor 等接口是为了代理脚本提供的真实能力，但它不是入口
+        // 专用的阶段提供者，禁用入口（如 capture.pipeline）不该连带关掉脚本宿主——
+        // 否则用户的动作脚本 / 托盘 / 热键贡献会被一起关掉。按 metadata 的 role 约定
+        // 排除，不写死插件 id；以后加 python / wasm 宿主复用同一 role 约定即可。
+        if (candidate->meta.role == "script_host") {
+            continue;
+        }
         if (intersects(candidate->meta.interfaces, parent->meta.consumes)) {
             children.push_back(candidate->info.id);
         }

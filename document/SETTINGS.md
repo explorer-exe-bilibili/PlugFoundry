@@ -172,8 +172,12 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 
 - **子插件判定**：已加载插件里 `interfaces` ∩ 目标的 `consumes` 非空，且**只被目标使用**
   （还被其它已加载插件 `consumes` 的提供者不算公共子插件）；`requires` 的提供者
-  （`core` / `opencv` / 通用 lib_provider）不列入；只统计**加载中**的实例，按加载顺序
-  稳定排序。
+  （`core` / `opencv` / 通用 lib_provider）不列入；**`role == "script_host"` 的运行时宿主
+  也不列入**——它声明提供 `shot.image_processor` 等接口只是为了代理脚本能力，不是入口
+  专用的阶段子插件，禁用入口不应连带关掉脚本宿主（否则用户的动作脚本 / 托盘 / 热键贡献
+  会被一起关掉）；该排除只作用于这条级联与 `plugin_list.dependents` 投影，script_host 仍
+  按普通插件参与加载顺序、逆序卸载与热重扫的消费者保护；只统计**加载中**的实例，按加载
+  顺序稳定排序。
 - **设置页（用户路径）**：把某行从"已勾选"改为"未勾选"、且它的 `dependents`
   （`plugin_list` 字段，见 [`LISTS.md`](LISTS.md) §5.6）非空时，先弹确认框（正文列出它的
   阶段子插件）：「禁用 X 会同时禁用依赖它的 N 个插件：A、B…。一并禁用还是回退？」
