@@ -106,7 +106,7 @@ cmake -DTEMPLATE=generic \
 
 | 文件 | 改什么 |
 | --- | --- |
-| `metadata.json` | `plugins[]` 顺序 = `create(index)` 顺序；`id/name/version`；`interfaces` 与 `query_interface` 实际回答一致；`requires` 写 `core>=<host_min>`，用 OpenCV 才加 `opencv>=4.12`；**流水线插件**再写 `role: "pipeline_host"` 与 `consumes: [<消费的接口 id>...]`（影响加载顺序/禁用级联/卸载顺序；禁用被依赖插件时设置页先确认、依赖者先禁用，见 SDK `docs/PIPELINE.md`） |
+| `metadata.json` | `plugins[]` 顺序 = `create(index)` 顺序；`id/name/version`；`interfaces` 与 `query_interface` 实际回答一致；`requires` 写 `core>=<host_min>`，用 OpenCV 才加 `opencv>=4.12`；**流水线插件**再写 `role: "pipeline_host"` 与 `consumes: [<消费的接口 id>...]`（影响加载顺序/卸载顺序；**禁用本插件（入口）**时设置页先确认、一并禁用它的阶段子插件；反向禁用子插件不级联、不被拒绝（软依赖），见 SDK `docs/PIPELINE.md`） |
 | `src/plugin_entry.cpp` | **唯一导出 `shot_module_entry`**：模块表、能力目录、`create/destroy`；ABI 胶水只放这里 |
 | `src/*.cpp` | 业务实现；图像按 `stride` 逐行写 `width*channels` 字节，不碰结构体字段 |
 | `src/lang_tables.cpp` | 每语言一张单行 JSON（`@meta` 必填）；至少 `plugin.name` / `plugin.description` / `config.<key>.label` / `.tooltip` |

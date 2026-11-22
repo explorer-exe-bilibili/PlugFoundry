@@ -91,7 +91,6 @@ const std::vector<Host::I18n::CoreText> kMessages = {
     {"plugin.error.no_metadata", {{"zh-CN", "没有 metadata 且没有本宿主认识的任何能力"}, {"en-US", "No metadata and no capability this host understands"}}},
     {"plugin.error.empty_id", {{"zh-CN", "插件 id 为空"}, {"en-US", "Plugin id is empty"}}},
     {"plugin.error.no_such_plugin", {{"zh-CN", "没有这个插件"}, {"en-US", "No such plugin"}}},
-    {"plugin.error.required_by", {{"zh-CN", "被 {0} 依赖"}, {"en-US", "Required by {0}"}}},
     {"plugin.error.dependency_enable_failed", {{"zh-CN", "依赖 {0} 启用失败：{1}"}, {"en-US", "Failed to enable dependency {0}: {1}"}}},
     {"plugin.state.not_loaded", {{"zh-CN", "未加载"}, {"en-US", "Not loaded"}}},
     {"plugin.state.disabled", {{"zh-CN", "已在配置中禁用"}, {"en-US", "Disabled in configuration"}}},

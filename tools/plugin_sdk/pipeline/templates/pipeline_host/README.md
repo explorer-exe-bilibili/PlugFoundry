@@ -136,8 +136,9 @@ Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
   只做"拷贝 + 入队"。
 - `destroy` / `stop()` 必须**先退订、再停线程、最后 join**，并且可重复调用 ——
   宿主在禁用/卸载插件时会走这条路径，顺序错了会踩悬空回调。
-- `metadata.consumes` 只是**声明与展示**：它让宿主保证加载顺序，并在禁用提供者时先确认、
-  级联禁用依赖它的已加载插件（依赖者先禁用、目标最后；`plugin.error.required_by` 仅兜底），
+- `metadata.consumes` 只是**声明与展示**：它让宿主保证加载顺序，并在**禁用本插件（入口）**
+  时先确认、一并禁用它的阶段子插件（`consumes` 命中的、只被它使用的已加载提供者）；
+  反向禁用子插件不级联、不被拒绝（软依赖，本插件运行期要自己报失败）；
   但不会阻止你越权访问 —— 同进程插件本来就共享地址空间，安全边界不在这里。
 - 本模板只用 `plugin_api.h` + `shot_plugin_helpers.h` + 标准库 + SDK 内置的
   nlohmann-json，**不需要 vcpkg / OpenCV**。要抓屏/落盘时，借子插件（`shot.screen_capture`

@@ -9,9 +9,9 @@
 // 禁用它会连设置页一起卸载。
 //
 // 禁用确认：勾掉一个 plugin_list 里 dependents 非空的插件时，宿主应用启停会级联
-// 禁用它的全部（传递）依赖者，所以不能直接生效。这里先把该行保持未勾选、弹出
-// 模态确认框（列出依赖者显示名），用户选「一并禁用」才保持未勾选、选「回退」
-// 则恢复勾选且不发任何请求。真正的级联顺序由宿主负责，设置页只消费
+// 禁用它的全部子插件（它消费的能力提供者），所以不能直接生效。这里先把该行保持
+// 未勾选、弹出模态确认框（列出子插件显示名），用户选「一并禁用」才保持未勾选、
+// 选「回退」则恢复勾选且不发任何请求。真正的级联顺序由宿主负责，设置页只消费
 // plugin_list 的 dependents 快照（数据形状不进 ABI）。
 
 #include <algorithm>
@@ -252,8 +252,8 @@ void SettingsPanel::Impl::confirmDependentsDisable() {
     const std::string pluginId = dependentsDisableConfirm.pendingDisableId;
     dependentsDisableConfirm = DependentsDisableConfirm{};
     // 保持未勾选：真正的禁用发生在用户点「应用」→ beginApplyPlugins → 宿主级联
-    // （依赖者先禁用、目标最后）。这里不发任何请求，也不改状态栏——该行本来就
-    // 显示「（待应用）」。
+    // （先禁用目标、再禁用它消费的子插件）。这里不发任何请求，也不改状态栏——该行
+    // 本来就显示「（待应用）」。
     shot::Logger(host).info("settings_ui：确认一并禁用依赖 " + pluginId +
                             " 的插件（点「应用」后由宿主级联）");
 }

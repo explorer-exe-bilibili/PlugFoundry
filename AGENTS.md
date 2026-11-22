@@ -324,8 +324,9 @@ join。`host.shutdown` 事件要先响应。
 3. 订阅自己的入口主题（不要复用 `capture.request`），发布自己的结果主题（不要冒用
    `capture.failed` 的 stage 语义）；回调只入队，执行放 worker；
 4. 入口用 `cli_command_list` / `tray_command_list` / `hotkey_list` 贡献，**不要改宿主 CLI**；
-5. `consumes` 会让宿主做三件事：提供者先加载、禁用提供者走**级联**（设置页先弹确认框，
-   确认后依赖者先禁用、最后禁用目标；`plugin.error.required_by` 只作级联异常兜底）、
+5. `consumes` 会让宿主做三件事：提供者先加载、**禁用入口时先确认再一并禁用它的阶段子插件**
+   （子插件 = 该插件 `consumes` 命中且只被它使用的已加载提供者；**禁用子插件本身不级联、
+   不被拒绝**，入口运行期按既有路径报 `capture.failed`；`plugin.error.required_by` 已删除）、
    退出/卸载时消费者先于提供者销毁——这是流水线执行安全的前提。
 
 ---
@@ -476,15 +477,18 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     看日志用 Debug）。Release 从终端带参数启动（`--publish` / `--capture` 别名 / `--test-plugin` /
     `--help` / `--settings`）依赖 `src/main.cpp` 顶部的 `AttachConsole(ATTACH_PARENT_PROCESS)`
     分支附着父控制台才有命令行输出。改 CMake 前先看这两处，否则控制台窗口会回来。
-26. **`consumes` 只影响顺序/级联，不是权限**：broker `shot.host.capabilities` 不校验调用方
-    是否声明过 `consumes`，也不校验返回表是否完整（缺函数指针的表由消费方 `SHOT_HAS_FIELD`
-    自己判）。把 `consumes` 当权限或安全边界会写出错误假设；同进程插件本来就完全互信。
+26. **`consumes` 只影响顺序/入口禁用时的子插件级联，不是权限**：broker
+    `shot.host.capabilities` 不校验调用方是否声明过 `consumes`，也不校验返回表是否完整
+    （缺函数指针的表由消费方 `SHOT_HAS_FIELD` 自己判）。把 `consumes` 当权限或安全边界会
+    写出错误假设；同进程插件本来就完全互信。
 27. **流水线执行期间**不能靠插件自己"持锁"防止提供者被卸载：宿主按**逆加载顺序**销毁实例
     （消费者先死、提供者后死），`capture.pipeline.destroy` 里 `join` 自己的 worker 是保证
     当前这张图走完的关键。改 `PluginManager::unloadAll` 的销毁顺序前先读
-    [`document/PIPELINE.md`](document/PIPELINE.md) §3.3。**禁用被依赖的 provider 已改为级联**：
-    设置页先确认，确认后依赖者先禁用、目标最后（见 [`document/SETTINGS.md`](document/SETTINGS.md)
-    §3.1）；`plugin.error.required_by` 只是级联顺序异常时的安全兜底，出现在常规拒绝路径就是回退了。
+    [`document/PIPELINE.md`](document/PIPELINE.md) §3.3。**依赖方向是"入口 → 阶段子插件"**：
+    禁用**入口**（`capture.pipeline`）时设置页先确认，确认后宿主先禁用入口、再一并禁用它的
+    阶段子插件（见 [`document/SETTINGS.md`](document/SETTINGS.md) §3.1）；**禁用子插件不
+    级联、不被拒绝**（软依赖，入口运行期报 `capture.failed`）。`plugin.error.required_by`
+    已随宿主 i18n 删除，再看到它出现在代码/日志里就是回退了。
 28. **别名是插件贡献的**：`--capture` / `--capture-region` / `--long-capture` 等来自
     `cli_command_list`，插件被禁用/卸载后这些参数变成"未知参数 exit 2"。排错先看
     `capture.pipeline` 是否加载、`cli_command_list` 快照里有没有该 id；**不要**因为"脚本里
@@ -547,8 +551,8 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
    代理 `shot.host.capabilities`（ABI 2.1）+ 通用 CLI `--publish/--expect/--fail/--quit`；
    截图编排搬进第一方插件 `plugins/capture_pipeline`（`role: pipeline_host`，`consumes` 三类
    能力，贡献 `--capture` 等别名与托盘两条命令）；metadata 追加 `role`/`consumes`（加载顺序、
-   禁用级联（设置页先确认、依赖者先禁用）、逆序卸载、`plugin_list` 展示）；新增 pipeline SDK
-   叠加包与 `document/PIPELINE.md`。回归：三平台构建 + 集成 e2e（见 CHANGELOG 0.2.0）。
+   入口禁用时的阶段子插件级联（设置页先确认）、逆序卸载、`plugin_list` 展示）；新增 pipeline
+   SDK 叠加包与 `document/PIPELINE.md`。回归：三平台构建 + 集成 e2e（见 CHANGELOG 0.2.0）。
 3. **跨屏框选**（`region_selector` TODO）：现在只覆盖鼠标所在显示器，跨屏选择被夹在当前屏。
 4. ~~光标合成~~ **已完成**：`plugins/screen_capture` 可选 `include_cursor`（默认开），
    `GetCursorInfo` + `DrawIconEx` 合成；`tools/verify/smoke_cursor_capture.ps1` 用两处光标

@@ -295,10 +295,11 @@ struct PluginRow {
     shot::PluginStatus status;   /**< 注册表快照（字符串已拷成本地副本）。 */
     std::string description;     /**< plugin_list 的 metadata description；读不到列表时为空。 */
     /**
-     * @brief 当前加载中、且（传递）依赖这个插件的插件 id（plugin_list 的 dependents）。
+     * @brief 当前加载中、作为这个插件子插件的插件 id（plugin_list 的 dependents）。
      *
-     * 宿主在应用启停时会级联禁用它们，所以设置页勾掉这一行前必须先确认；老宿主没有
-     * 这个字段时为空数组，按"没有依赖者"处理（安静降级）。
+     * 子插件 = 提供了这个插件 `consumes` 所需能力的已加载插件（`requires` 的通用库
+     * 提供者不列入）。宿主在应用启停时会级联禁用它们，所以设置页勾掉这一行前必须
+     * 先确认；老宿主没有这个字段时为空数组，按"没有子插件"处理（安静降级）。
      */
     std::vector<std::string> dependents;
     bool enabledNow = false;     /**< 宿主当前状态，用来判断这一行脏不脏。 */
@@ -309,9 +310,10 @@ struct PluginRow {
 /**
  * @brief 一次"禁用被依赖插件"的确认会话（定义与实现在 settings_plugin_table.cpp）。
  *
- * 为什么不能直接生效：宿主在 `set_enabled(false)` 里会级联禁用目标插件的全部（传递）
- * 依赖者，用户勾掉一个有依赖者的插件时其实是"一次禁用一串"。设置页先把该行保持
- * 未勾选、弹出确认框，让用户在「一并禁用」与「回退」之间选择：回退不发任何请求。
+ * 为什么不能直接生效：宿主在 `set_enabled(false)` 里会级联禁用目标插件的全部子插件
+ * （它消费的能力提供者），用户勾掉一个子插件非空的插件时其实是"一次禁用一串"。
+ * 设置页先把该行保持未勾选、弹出确认框，让用户在「一并禁用」与「回退」之间选择：
+ * 回退不发任何请求。
  *
  * 目标只记插件 id 而不是 `PluginRow*`：弹窗打开期间模型可能被 `plugins.changed` /
  * `lists.changed` 整表重建，指针会失效，id 不会。
@@ -522,7 +524,7 @@ struct SettingsPanel::Impl {
     /**
      * @brief 「一并禁用」：关闭弹窗并保持该行未勾选。
      *
-     * 真正禁用（先依赖者、最后目标）由宿主在「应用」时完成，设置页不在这里发请求。
+     * 真正禁用（先目标、再它消费的子插件）由宿主在「应用」时完成，设置页不在这里发请求。
      */
     void confirmDependentsDisable();
 

@@ -133,16 +133,20 @@ include guard）；插件源码照旧只写 `#include "plugin_api.h"`，子头�
   能力"。宿主用它：
   1. **加载顺序**：所有 metadata `interfaces` 含该接口的插件排在消费者之前（提供者
      先加载；多个提供者全部加边）。没有提供者**不阻塞加载**——`consumes` 不是硬依赖。
-  2. **禁用级联**：提供者的接口被某个已加载插件的 `consumes` 命中（或它被已加载插件的
-     `requires` 依赖）时，禁用不再被拒绝，而是级联：设置页先弹确认框，确认后宿主先禁用
-     所有已加载的（传递）依赖者、最后禁用该提供者；直接调 `set_enabled(id, 0)` 也走级联。
-     `plugin.error.required_by` 仅作为级联异常时的安全兜底。
+  2. **禁用级联（入口 → 阶段子插件）**：`consumes` 表达"入口/父插件 → 它消费的阶段子
+     插件"。禁用插件 P 时，宿主先禁用 P 本身，再一并禁用它的阶段子插件（已加载插件里
+     `interfaces` ∩ P 的 `consumes` 非空、且只被 P 使用的提供者；`requires` 的提供者不
+     列入）；设置页先弹确认框，确认后执行，直接调 `set_enabled(id, 0)` 也走级联。
+     **反向不级联**：禁用这些子插件不被拒绝、也不连带禁用 P（软依赖，P 运行期报
+     `capture.failed`）；`plugin.error.required_by` 不再产生（宿主已删除该 i18n 键）。
   3. **卸载顺序**：`PluginManager::unloadAll()` 按逆加载顺序销毁实例，保证消费者先于
      提供者析构；UI 的 `host.shutdown` / `deinit` 通知顺序不变。
   4. **展示**：`plugin_list` 每个条目带 `role`（空串=无）、`consumes`（数组）、
-     `interfaces`（数组）与 `dependents`（数组，当前加载中且传递依赖它的插件 id）。
+     `interfaces`（数组）与 `dependents`（数组，该插件消费的、只被它使用的已加载提供者
+     ——它的阶段子插件 id）。
 - 与 `requires` 的区别：`requires` 是加载期硬依赖（提供者缺失/版本不满足 → 插件
-  加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、禁用级联与展示）。
+  加载失败）；`consumes` 是运行期声明式依赖（只影响顺序、入口禁用时的阶段子插件级联与
+  展示）。
 
 ## 5. 配置 key 约定
 

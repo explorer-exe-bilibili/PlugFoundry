@@ -137,7 +137,7 @@
 | 插件元数据贴尾（`metadata.json` → DLL 尾部，纯 CMake） | ✅ 可用（宿主加载前读取：预筛 + 依赖拓扑排序） |
 | 元数据构建期校验（id 唯一 / interfaces 已注册 / abi 与头一致 / 依赖语法） | ✅ 可用（`cmake/ValidatePluginMeta.cmake`） |
 | 插件级依赖声明（`requires` / `provides`，带版本区间，`core` 为宿主） | ✅ 可用（`document/METADATA.md`） |
-| 插件元数据 `role` / `consumes`（0.2.0 追加：声明"流水线宿主角色"与"运行时消费哪些接口"，宿主据此排序加载、禁用级联（设置页确认）、逆序卸载） | ✅ 可用（`document/METADATA.md` §4.4、[`document/PIPELINE.md`](document/PIPELINE.md) §3） |
+| 插件元数据 `role` / `consumes`（0.2.0 追加：声明"流水线宿主角色"与"运行时消费哪些接口"，宿主据此排序加载、入口禁用时的阶段子插件级联（设置页确认）、逆序卸载） | ✅ 可用（`document/METADATA.md` §4.4、[`document/PIPELINE.md`](document/PIPELINE.md) §3） |
 | 依赖驱动加载顺序（拓扑排序，不满足只跳过该插件） | ✅ 可用 |
 | 插件工程公共构建规则（`shot_add_plugin()`） | ✅ 可用（宿主与离线 SDK 共用） |
 | 多语言 i18n（`core/language` = `auto` 或语言目录 tag；`i18n_source_list` 插件贡献 + 宿主合并生成只读 `i18n_list`；外部语言包 `files/lang/` 与 `%LOCALAPPDATA%\plugin-shot\langs\`；设置页/托盘按 `display(owner,key) ?? key` 解析，旧插件字面量零破坏） | ✅ 可用（`document/I18N.md`；内置 27 个标签，仓库内置译文仅 zh-CN / en-US；外部语言包协议已就绪、翻译插件 `plugins/translator` 已加入（默认关）；Windows / Linux 真机已验证语言包加载与切换，官方 zh-TW 包界面/托盘跟随；字体动态图集 + Segoe UI/Arial 补字，RTL 与韩/泰/阿拉伯字形未做） |
@@ -448,9 +448,10 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 
 - **新增一条流水线 = 一个插件**（录屏/连拍/OCR……），步骤与伪代码见
   [`document/PIPELINE.md`](document/PIPELINE.md) §5；宿主零改动。
-- `consumes` 决定加载顺序（提供者先加载）、禁用级联（禁用提供者时设置页先确认，确认后
-  依赖它的已加载插件一并被禁用）与卸载顺序（消费者先销毁、提供者后销毁）。见
-  [`document/METADATA.md`](document/METADATA.md) §4.4。
+- `consumes` 决定加载顺序（提供者先加载）、**入口禁用时的阶段子插件级联**（禁用
+  `capture.pipeline` 时设置页先确认，确认后宿主先禁用入口、再一并禁用它的阶段子插件；
+  反向禁用子插件不级联、不被拒绝，入口运行时报 `capture.failed`）与卸载顺序（消费者先
+  销毁、提供者后销毁）。见 [`document/METADATA.md`](document/METADATA.md) §4.4。
 - 第三方能力用作者前缀（如 `acme.recorder`），**不要占用 `shot.*`**；broker 不解释表内容，
   也不做调用方身份校验（同进程信任模型）。
 
@@ -520,9 +521,10 @@ schema**，运行期用 `lists.add` 注册、宿主用 `lists.changed` 通知；
   窗口的 DPI / 多屏行为见「多显示器与 DPI」与 `document/SETTINGS.md` §6.1；
 - 通过 `shot.host.plugin_registry` 管理插件启停。**禁用是热卸载**：销毁实例、UI 插件先
   `host.shutdown` + `deinit`、退订事件总线，同包最后一个实例卸载后 `FreeLibrary`；
-  重新启用则重新加载 DLL 并回灌已存配置。禁用被其他已加载插件 `requires` / `consumes`
-  依赖的插件时，设置页先弹确认框：确认后宿主级联禁用所有（传递）依赖者、最后禁用目标，
-  回退则恢复原状、不发启停请求；
+  重新启用则重新加载 DLL 并回灌已存配置。禁用**入口**插件时，设置页先弹确认框：确认后
+  宿主先禁用入口、再一并禁用它的阶段子插件（它 `consumes` 且只被它使用的已加载提供者），
+  回退则恢复原状、不发启停请求；**禁用子插件不级联、不被拒绝**（软依赖，入口下次执行报
+  `capture.failed`）；
 - **启用会级联启用依赖**：启用一个插件时，宿主先递归启用它 `requires` 的提供者；提供者
   启用失败则整条启用失败，原因里写明是哪个依赖；
 - 托盘 `plugins/tray` 可以禁用/重新启用：右键菜单内容来自 `tray_command_list`（宿主预置

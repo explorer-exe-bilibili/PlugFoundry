@@ -830,23 +830,29 @@ bool PluginManager::setPluginEnabled(const std::string& id, bool enabled, Reason
 }
 
 bool PluginManager::disableWithDependents(const std::string& id, Reason& reason) {
-    // 先禁依赖者（最深在前）、最后禁目标：顺序反了 disableOne 的兜底检查会把目标
-    // 当成"还被依赖"而拒绝。每个成功禁用都打一条 info，日志能还原用户一次操作
-    // 带倒了哪些插件。
-    const std::vector<std::string> dependents = getLoadedDependents(id);
-    for (const std::string& dependentId : dependents) {
-        if (!disableOne(dependentId, reason)) {
-            spdlog::warn("Plugin cascade disable failed: {} (dependent of {}): {}", dependentId, id,
-                         reason.chinese());
-            return false;
-        }
-        spdlog::info("Plugin disabled by cascade: {} (dependent of {})", dependentId, id);
+    // 方向：入口/父插件先关，它声明消费的阶段插件（子插件）随后一起关。顺序不能
+    // 反——没有入口时子插件加载了也没用，但入口自己都没关掉时不该先动孩子，否则
+    // 用户看到的是"入口还在、流水线已经缺阶段"。子插件失败只 WARN 继续：入口已经
+    // 禁用，按"部分成功"处理，禁用列表由 setPluginEnabled 统一写回。
+    if (!disableOne(id, reason)) {
+        return false;
     }
-    return disableOne(id, reason);
+    const std::vector<std::string> children = getLoadedDependents(id);
+    bool allChildrenDisabled = true;
+    for (const std::string& childId : children) {
+        if (!disableOne(childId, reason)) {
+            spdlog::warn("Plugin cascade disable failed: {} (part of {}): {}", childId, id,
+                         reason.chinese());
+            allChildrenDisabled = false;
+            continue;
+        }
+        spdlog::info("Plugin disabled by cascade: {} (part of {})", childId, id);
+    }
+    return allChildrenDisabled;
 }
 
 bool PluginManager::disableOne(const std::string& id, Reason& reason) {
-    // ---- 禁用：依赖检查 → deinit → 销毁实例 → 包内没实例了才卸载 DLL ----
+    // ---- 禁用：deinit → 销毁实例 → 包内没实例了才卸载 DLL ----
     std::shared_ptr<PluginBase> instance;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
@@ -859,13 +865,6 @@ bool PluginManager::disableOne(const std::string& id, Reason& reason) {
             return true;  // 已经是禁用状态：幂等
         }
         if (record->info.state == SHOT_PLUGIN_STATE_LOADED) {
-            // 安全兜底：正常情况下 disableWithDependents 已先禁用全部依赖者；这里仍
-            // 命中说明级联不完整，宁可拒绝也不要在消费者还加载时卸掉提供者。
-            const std::string dependent = findDependentLocked(*record);
-            if (!dependent.empty()) {
-                reason = Reason("plugin.error.required_by", dependent);
-                return false;
-            }
             instance = findLoadedInstanceLocked(id);
         }
     }
@@ -1098,44 +1097,15 @@ std::shared_ptr<PluginBase> PluginManager::findLoadedInstanceLocked(
     return nullptr;
 }
 
-bool PluginManager::dependsOnLocked(const Record& dependent, const Record& target) const {
-    // 插件同时实现并消费同一接口不构成自依赖：先把自己排除掉。
-    if (dependent.info.id == target.info.id) {
-        return false;
-    }
-    // 目标"提供给进程的名字"= 它自己的 id + metadata provides 里的名字（如 opencv）。
-    std::vector<std::string> provided;
-    provided.push_back(target.info.id);
-    for (const std::string& name : target.meta.provides) {
-        provided.push_back(name);
-    }
-    for (const PluginRequirement& requirement : dependent.meta.requireList) {
-        for (const std::string& name : provided) {
-            if (requirement.getName() == name) {
-                return true;
-            }
-        }
-    }
-    // consumes 是能力依赖：消费者声明要用的接口，其提供者不允许比它先消失——
-    // 消费者还加载着的时候把提供者卸掉，下一次 broker 调用就会拿到已销毁的实例。
-    for (const std::string& consumed : dependent.meta.consumes) {
-        for (const std::string& interfaceId : target.meta.interfaces) {
-            if (consumed == interfaceId) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 std::vector<std::string> PluginManager::getLoadedDependents(const std::string& id) const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    const Record* target = findRecordLocked(id);
-    if (target == nullptr) {
+    const Record* parent = findRecordLocked(id);
+    if (parent == nullptr) {
         return {};
     }
-    // 运行期依赖只可能来自加载中的插件：被禁用/加载失败的记录没有实例，
-    // 不构成"提供者被卸掉后还会调用它"的风险。
+
+    // 只统计活着的实例：被禁用 / 加载失败的记录没有实例，跟着入口一起关没有意义；
+    // 按 m_instances 遍历，结果天然是加载顺序（稳定）。
     std::vector<const Record*> loaded;
     loaded.reserve(m_instances.size());
     for (const auto& instance : m_instances) {
@@ -1148,44 +1118,55 @@ std::vector<std::string> PluginManager::getLoadedDependents(const std::string& i
         }
     }
 
-    std::vector<std::string> result;
-    std::vector<std::string> visited;  // 防 metadata 成环，同时保证结果去重
-    // DFS 后序：先把依赖者的依赖者（更深的一层）收完，再收依赖者自己——这样
-    // "X 依赖 Y" 时 X 一定排在 Y 前面，级联禁用逐个 disableOne 不会触发兜底检查。
-    std::function<void(const Record&)> collect = [&](const Record& node) {
-        if (std::find(visited.begin(), visited.end(), node.info.id) != visited.end()) {
-            return;
-        }
-        visited.push_back(node.info.id);
-        for (const Record* candidate : loaded) {
-            if (dependsOnLocked(*candidate, node)) {
-                collect(*candidate);
+    const auto intersects = [](const std::vector<std::string>& lhs,
+                               const std::vector<std::string>& rhs) {
+        for (const std::string& left : lhs) {
+            for (const std::string& right : rhs) {
+                if (left == right) {
+                    return true;
+                }
             }
         }
-        if (node.info.id != id) {
-            result.push_back(node.info.id);
-        }
+        return false;
     };
-    collect(*target);
-    return result;
-}
 
-std::string PluginManager::findDependentLocked(const Record& target) const {
-    // 兜底检查：只看加载中的实例，判定与 getLoadedDependents 共用 dependsOnLocked，
-    // 两边不会出现"级联认为没有依赖者、兜底却认为有"的不一致。
-    for (const auto& instance : m_instances) {
-        if (instance == nullptr) {
-            continue;
+    // 子插件 = 提供了入口声明要消费的能力（interfaces ∩ parent.consumes）的已加载
+    // 插件。requires 的通用提供者（core / opencv 等）不在此列：禁用入口不该顺手把
+    // 库插件也关掉。
+    std::vector<std::string> children;
+    for (const Record* candidate : loaded) {
+        if (candidate->info.id == id) {
+            continue;  // 入口自己不是自己的子插件
         }
-        const auto it = m_recordIds.find(instance->getId());
-        if (it == m_recordIds.end()) {
-            continue;
-        }
-        if (dependsOnLocked(m_records[it->second], target)) {
-            return instance->getId();
+        if (intersects(candidate->meta.interfaces, parent->meta.consumes)) {
+            children.push_back(candidate->info.id);
         }
     }
-    return {};
+
+    // 互斥过滤：候选如果还被另一个已加载消费者声明消费，说明它不是这个入口专用的，
+    // 跟着关会破坏别人的流水线。入口自己不算"另一个消费者"（它本来就消费这些能力）。
+    std::vector<std::string> result;
+    result.reserve(children.size());
+    for (const std::string& childId : children) {
+        const Record* child = findRecordLocked(childId);
+        if (child == nullptr) {
+            continue;
+        }
+        bool sharedWithOther = false;
+        for (const Record* consumer : loaded) {
+            if (consumer->info.id == id) {
+                continue;
+            }
+            if (intersects(consumer->meta.consumes, child->meta.interfaces)) {
+                sharedWithOther = true;
+                break;
+            }
+        }
+        if (!sharedWithOther) {
+            result.push_back(childId);
+        }
+    }
+    return result;
 }
 
 void PluginManager::eraseInstanceLocked(const std::shared_ptr<PluginBase>& instance) {

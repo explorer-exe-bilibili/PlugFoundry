@@ -493,13 +493,23 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
   {"id":"capture.pipeline","name":"Capture Pipeline","description":"采集 → 处理 → 保存的截图流水线",
    "version":"0.2.0","state":"loaded","enabled":true,"entry":false,"role":"pipeline_host",
    "consumes":["shot.screen_capture","shot.image_processor","shot.image_saver"],
-   "provides":[],"requires":["core>=0.2.0"],"interfaces":[],"dependents":[]},
+   "provides":[],"requires":["core>=0.2.0"],"interfaces":[],
+   "dependents":["example.invert","image_saver.main","screen_capture.main"]},
   {"id":"screen_capture.main","name":"Screen Capture","description":"抓取屏幕，把 BGRA8 像素写进宿主分配的缓冲",
    "version":"0.3.0","state":"loaded","enabled":true,"entry":false,"role":"",
    "consumes":[],"provides":[],"requires":["core>=0.1.0"],
-   "interfaces":["shot.screen_capture","shot.configurable"],"dependents":["capture.pipeline"]}
+   "interfaces":["shot.screen_capture","shot.configurable"],"dependents":[]},
+  {"id":"image_saver.main","name":"Image Saver","description":"把 BGRA8 像素编码落盘",
+   "version":"0.2.0","state":"loaded","enabled":true,"entry":false,"role":"",
+   "consumes":[],"provides":[],"requires":["core>=0.1.0"],
+   "interfaces":["shot.image_saver","shot.configurable"],"dependents":[]}
 ]
 ```
+
+`capture.pipeline` 的 `dependents` 是它**消费的阶段子插件**（`screen_capture.main` /
+图像处理器 / `image_saver.main`）；子插件自己的 `dependents` 为 `[]`——它们没有
+"入口"语义，禁用它们也不会连带禁用谁。示例省略了处理器条目，实际快照里
+`example.invert` 这类实现了 `shot.image_processor` 的已加载插件也会列进去。
 
 | 字段 | 类型 | 必填 | 含义 |
 | --- | --- | --- | --- |
@@ -511,16 +521,16 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 | `enabled` | bool | ✅ | 用户是否启用（与注册表 `is_enabled` 语义一致；`failed` 仍可能是 `true`——用户没关它，只是这次没起来） |
 | `entry` | bool | ✅ | 是否是设置页入口插件（`id == "settings_ui.main"`）。宿主只投影标记，消费方据此把入口行置灰；"入口"不是通用 ABI 概念 |
 | `role` | string | ✅（无则 `""`） | metadata 的 `role`（如 `"pipeline_host"`）；没有 metadata 或没写时为空串。只用于展示/排查，见 [`PIPELINE.md`](PIPELINE.md) §3 |
-| `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"依赖哪些能力"，宿主已按它做过加载顺序/禁用级联（设置页先确认）/卸载顺序 |
+| `consumes` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `consumes` 原文（接口 id 列表）；没有 metadata 时 `[]`。设置页可据此显示"消费哪些能力"，宿主已按它做过加载顺序、**禁用本插件（入口）时的阶段子插件级联**（设置页先确认）与卸载顺序 |
 | `provides` | array&lt;string&gt; | ✅ | metadata 的 `provides` 名字列表；没有 metadata 时 `[]` |
 | `requires` | array&lt;string&gt; | ✅ | metadata 的 `requires` **原文**（含版本运算符，如 `"core>=0.1.0"`）；没有 metadata 时 `[]` |
 | `interfaces` | array&lt;string&gt; | ✅（无则 `[]`） | metadata 的 `interfaces` **原文**（本插件声明的能力接口 id，如 `"shot.screen_capture"`）；没有 metadata 时 `[]`。只读投影，不代表运行期一定实现了它（metadata 与真实回答不一致时宿主只 WARN） |
-| `dependents` | array&lt;string&gt; | ✅（无则 `[]`） | 当前**加载中**且（传递）依赖本插件的插件 id，按宿主级联禁用顺序（依赖链深层在前）排列；没有则 `[]`。判定覆盖 `requires` 的提供者名（插件 id / `provides` 名）与 `consumes` ∩ 本插件 `interfaces`，只统计加载中的实例——被禁用 / 加载失败的依赖者不算 |
+| `dependents` | array&lt;string&gt; | ✅（无则 `[]`） | **本插件消费的、只被它使用的已加载提供者**——即它的**阶段子插件**——的插件 id，按加载顺序稳定排列；没有则 `[]`。判定 = 已加载插件的 `interfaces` ∩ 本插件 `consumes`，再剔除还被其它已加载插件 `consumes` 的提供者（公共能力不算任何一个入口的子插件）；`requires` 的提供者（`core` / `opencv` / 通用 lib_provider）不列入。只统计加载中的实例——被禁用 / 加载失败的提供者不算。字段名沿用 0.2.0 早期设计，**语义是"子插件"**（概念上子插件依赖父入口），不是按 `requires` 算出来的反向依赖集合 |
 
 `interfaces` / `dependents` 是 0.2.0 在条目**末尾追加**的只读投影字段：前者是 metadata
-原文，后者由宿主按当前加载实例现算（`PluginManager::getLoadedDependents(id)`，与
-`shot.host.plugin_registry::set_enabled(false)` 的级联顺序同源）。消费方必须容忍字段缺失
-（老宿主）并安静降级为空数组；追加字段不改 list id / 条目 id，也不进 ABI。
+原文；后者由宿主按当前加载实例现算（`PluginManager::getLoadedDependents(id)`，与
+`shot.host.plugin_registry::set_enabled(false)` 禁用该插件时一并禁用的阶段子插件集合同源）。
+消费方必须容忍字段缺失（老宿主）并安静降级为空数组；追加字段不改 list id / 条目 id，也不进 ABI。
 
 读写与刷新：
 
@@ -530,7 +540,7 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
   每个包 DLL 尾部的 metadata（`description` / `provides` / `requires` / `interfaces` 只在
   metadata 里）。宿主**不调用插件能力**；同一 DLL 声明多个插件时只读一次 metadata。
   `dependents` 是例外：它按**已加载实例**现算（`PluginManager::getLoadedDependents()`），
-  不来自 metadata，所以会随启停变化。
+  即该插件消费且只被它使用的提供者（阶段子插件），不来自 metadata，所以会随启停变化。
 - **顺序**：已安装记录顺序（扫描/加载顺序），插件被禁用后记录仍在，`state` 变
   `disabled`；加载失败记录变 `failed`。条目不会因为禁用而从列表里消失。
 - **刷新时机**：与 `config_list` 共用同一个重建入口——`HostRuntime::init` 插件加载完成、

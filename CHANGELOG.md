@@ -43,11 +43,13 @@
 - **metadata `role` / `consumes` 语义**（`document/METADATA.md` §4.4、
   `document/PIPELINE.md`）：
   - 加载顺序：`consumes` 里的接口提供者先加载；
-  - 禁用级联：已加载 consumer 依赖的 provider 仍可禁用，但设置页先弹出确认框
-    （「一并禁用」/「回退」），确认后由宿主按"依赖者先禁用、最后目标"级联；
-    `plugin.error.required_by` 降级为级联异常时的安全兜底；
+  - 禁用级联（入口 → 阶段子插件）：禁用**入口**插件时设置页先弹确认框（「一并禁用」/
+    「回退」），确认后宿主先禁用入口本身、再一并禁用它的阶段子插件（`consumes` 命中的、
+    只被它使用的已加载提供者）；反向禁用子插件不级联、不被拒绝（软依赖）；
+    `plugin.error.required_by` 不再产生（宿主 i18n 删除该键）；
   - 卸载顺序：`PluginManager::unloadAll()` 改为**逆加载顺序**（消费者先销毁、提供者后销毁）；
-  - `plugin_list` 条目追加 `role` / `consumes` / `interfaces` / `dependents` 字段。
+  - `plugin_list` 条目追加 `role` / `consumes` / `interfaces` / `dependents` 字段
+    （`dependents` = 该插件消费的、只被它使用的已加载提供者 = 它的阶段子插件）。
 - **新列表 `cli_command_list`**（`document/LISTS.md` §5.7）：插件贡献命令行别名
   （`id` / `event` / `data` / `expect` / `fail` / `timeout_ms`），宿主只读快照。
 - **新文档** `document/PIPELINE.md`：broker API、`role`/`consumes`、第三方接口命名空间、
@@ -58,12 +60,16 @@
 
 ### 变更
 
-- **禁用被依赖插件改为设置页确认 + 级联禁用**：取消勾选一个被已加载插件（`requires` /
-  `consumes`）依赖的插件时，设置页弹出确认框（「一并禁用」/「回退」）：确认后宿主按
-  "依赖者先禁用、最后目标"级联禁用所有（传递）依赖者，回退则恢复勾选、不产生任何启停请求。
-  直接调 `shot.host.plugin_registry::set_enabled(id, 0)` 同样走级联；`plugin.error.required_by`
-  只作为级联异常时的安全兜底，不再是常规拒绝路径。`plugin_list` 条目追加只读
-  `interfaces` / `dependents` 字段（设置页据后者判断是否需要弹确认框）。无 ABI 变更。
+- **依赖方向定为"入口流水线 → 阶段子插件"，禁用级联整体反转**：`capture.pipeline` 是入口/
+  父插件，`screen_capture` / 图像处理器 / `image_saver` 是它消费的阶段子插件。禁用**入口**时
+  设置页先弹确认框（「一并禁用」/「回退」）：确认后宿主先禁用入口本身、再一并禁用它的阶段
+  子插件，回退则恢复勾选、不产生任何启停请求；直接调
+  `shot.host.plugin_registry::set_enabled(id, 0)` 同样走级联。**禁用子插件不再级联、不再被
+  拒绝**（软依赖：入口下次执行按既有路径报 `capture.failed`，如 `no_capture_plugin` /
+  `no_saver_plugin`）。`plugin.error.required_by` 不再产生（宿主删除该 i18n 键）。
+  `plugin_list` 条目追加只读 `interfaces` / `dependents` 字段：`dependents` 语义为"该插件
+  消费的、只被它使用的已加载提供者（它的阶段子插件）"，设置页据它判断禁用时是否弹确认框。
+  无 ABI 变更。
 - 宿主 `src/`、`include/`（`plugin_api` 契约头除外）里不再有截图编排代码；`--capture`
   的实现只存在于插件与通用 CLI。
 - `document/CAPTURE.md` 重写为"流水线插件"版；根 README / README.en / AGENTS 同步
@@ -95,13 +101,17 @@
   `{"mode":"region"}` 占位请求不采集（只超时、不落盘）；解压
   `dist/Plugin-shot-0.2.0-win64.zip` 后 `--help` / `--publish capture.request` 均正常。
 - 旧 **ABI 2.0** 插件（其余 13 个插件工程）在 2.1 宿主上加载/运行正常。
-- **依赖级联（禁用被依赖插件）**：宿主探针验证 `plugin_list.screen_capture.main.dependents`
-  含 `capture.pipeline`，调 `set_enabled(screen_capture.main, 0)` 后两插件都 `disabled`，
-  日志为 `Plugin disabled by cascade: capture.pipeline (dependent of screen_capture.main)`，
-  无 `plugin.error.required_by` 拒绝；设置页真机全流程（Windows）跑通：勾掉
-  `screen_capture.main` → 弹窗「禁用被依赖的插件？」（正文列出「截图流水线」）→
-  「回退」恢复勾选且不发请求 → 再勾掉 →「一并禁用」+「应用」→ 宿主级联禁用两个插件，
-  `plugins.disabled` 同时含两 id；测试后 config 已恢复（sha256 与备份一致）。
+- **依赖级联（入口 → 阶段子插件）**：宿主探针验证 `plugin_list` 里 `capture.pipeline` 的
+  `dependents` = 它消费的已加载阶段子插件（`screen_capture.main` / `image_saver.main` /
+  已加载的图像处理器）；调 `set_enabled("capture.pipeline", 0)` 后入口与这些子插件都
+  `disabled`，日志含 `Plugin disabled by cascade: <child> (part of capture.pipeline)`，
+  无 `plugin.error.required_by`。反向探针（新宿主进程）：调
+  `set_enabled("screen_capture.main", 0)` 后 `capture.pipeline` 仍 `loaded`（不级联），
+  再次采集得到 `capture.failed(stage=capture)`。设置页真机全流程（Windows）跑通：勾掉
+  `capture.pipeline` → 弹窗列出它的阶段子插件 →「回退」恢复勾选且不发请求 → 再勾掉 →
+  「一并禁用」+「应用」→ 宿主先禁用入口、再一并禁用子插件，`plugins.disabled` 写入这些
+  id；`screen_capture.main` 这类子插件被单独禁用时不弹框、不影响入口。测试后 config 已恢复
+  （sha256 与备份一致）。
 
 ### 兼容与升级
 
@@ -116,7 +126,7 @@
 - 0.2.0 预编译包仍只提供 Windows x64；Linux SDK / Linux 预编译包未发布（Linux 源码构建已验证）。
 - 录屏、标注、OCR、上传仍未实现；录屏现在应按 `document/PIPELINE.md` §5 作为新插件加，
   不需要改宿主。
-- 级联禁用后，被卸载插件的 `plugin.name` 译文随其语言表一起消失，设置页那一行会暂时
+- 入口一并禁用阶段子插件后，被卸载插件的 `plugin.name` 译文随其语言表一起消失，设置页那一行会暂时
   回退成 metadata 英文名（功能无影响，重新启用/重启即恢复）。
 
 ## 0.1.0 — 2026-11-15（更新：插件开发链路）

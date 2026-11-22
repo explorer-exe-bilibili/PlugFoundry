@@ -528,9 +528,9 @@ nlohmann::json pluginMetaArray(const Plugin::PluginMetaEntry* meta, bool forRequ
 /**
  * @brief 把 metadata 里的 consumes 接口 id 转成 JSON 数组（plugin_list 的投影字段）。
  *
- * consumes 是声明式依赖：消费者用它声明"我会通过能力代理借用这些接口"，宿主用它
- * 排加载顺序与做禁用级联（禁用提供者时先级联禁用消费者）；它是声明不是事实，运行期
- * 是否真有提供者以 broker 为准。
+ * consumes 是声明式依赖：入口插件用它声明"我运行时会通过能力代理借用这些接口"，
+ * 宿主用它排加载顺序、并把对应的已加载提供者当作它的子插件（禁用入口时一并禁用）；
+ * 它是声明不是事实，运行期是否真有提供者以 broker 为准。
  * @param[in] meta metadata 条目；nullptr 表示插件没有 metadata，返回空数组。
  * @return 接口 id 数组；旧 metadata 没有该字段时为空数组。
  */
@@ -567,12 +567,12 @@ nlohmann::json pluginInterfacesArray(const Plugin::PluginMetaEntry* meta) {
 /**
  * @brief 把"当前加载中且（传递）依赖该插件"的 id 转成 JSON 数组。
  *
- * 只读投影：判定与顺序完全由 PluginManager::getLoadedDependents 决定（最深依赖者
- * 在前），列表层不重复实现依赖规则。设置页据此在用户取消勾选时弹"会一并禁用 N 个
- * 插件"的确认框；没有依赖者时为空数组。
+ * 只读投影：判定与顺序完全由 PluginManager::getLoadedDependents 决定（= 该插件作为
+ * 入口消费的已加载提供者，即它的子插件，按加载顺序），列表层不重复实现依赖规则。
+ * 设置页据此在用户取消勾选入口时弹"会一并禁用 N 个插件"的确认框；没有子插件时为空数组。
  * @param[in] manager 插件管理器；nullptr（启动早期未绑定）时返回空数组。
  * @param[in] id      条目对应的插件 id。
- * @return 依赖者 id 数组。
+ * @return 子插件 id 数组。
  */
 nlohmann::json pluginDependentsArray(const Plugin::PluginManager* manager, const std::string& id) {
     nlohmann::json out = nlohmann::json::array();
@@ -1354,10 +1354,10 @@ void HostListCatalog::rebuildPluginListLocked() {
             {"entry", info.id == kEntryPluginId},
             {"provides", pluginMetaArray(meta, /*forRequires=*/false)},
             {"requires", pluginMetaArray(meta, /*forRequires=*/true)},
-            // consumes 是声明式依赖：设置页据此提示"禁用它会破坏谁的流水线"。
+            // consumes 是声明式依赖：设置页据此提示"禁用入口会破坏它自己的流水线"。
             {"consumes", pluginConsumesArray(meta)},
-            // interfaces 是能力提供声明；dependents 是当前加载中的（传递）依赖者，
-            // 只读投影，设置页用它在禁用前提示"会一并禁用谁"。
+            // interfaces 是能力提供声明；dependents 是这个入口消费的已加载提供者
+            // （子插件，加载顺序），只读投影，设置页用它在禁用入口前提示"会一并禁用谁"。
             {"interfaces", pluginInterfacesArray(meta)},
             {"dependents", pluginDependentsArray(manager, info.id)},
         };

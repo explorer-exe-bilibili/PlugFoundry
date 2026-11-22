@@ -332,8 +332,8 @@ Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
 3. **定义子插件接口**（可选）：跨插件能力用非 `shot.*` 前缀的接口 id（如
    `acme.recorder.frame_source`），接口头由流水线插件与子插件**共享**；子插件在
    metadata `interfaces` 声明它，流水线插件在 `consumes` 声明同一个 id —— 宿主会
-   保证子插件先加载，并在禁用提供者时先确认、级联禁用依赖它的已加载插件
-   （`plugin.error.required_by` 只作级联异常兜底）。
+   保证子插件先加载，并在**禁用入口（本插件）**时先确认、一并禁用它的阶段子插件；
+   反向禁用子插件不级联、不被拒绝（软依赖，流水线运行期自己报失败）。
 4. **借能力**：运行期 `count` + `get` 枚举提供者，用 `ShotHostCapabilityV1` 里的
    `table` 转型成接口结构体、`self` 原样作为能力函数第一个参数；**不要缓存**表
    （子插件可能被热禁用/启用）。
