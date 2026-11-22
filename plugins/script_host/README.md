@@ -77,7 +77,9 @@ scripts/<脚本 id>/
 
 - Lua 5.5（vcpkg `lua` port），每个启用的脚本一个 `lua_State`；
 - 打开的安全子集：**base（去掉 `dofile`/`loadfile`）、table、string、math、utf8、coroutine**；
-  `io`/`os`/`package`/`debug` 不打开。`print` 被重定向到宿主日志；
+  `io`/`os`/`package`/`debug` 不打开（时间/日期用 `host.time.*`，文件用 `host.fs.*`，
+  网络用 `host.http.request`——打开 `os` 会顺带把环境变量、进程控制暴露给用户脚本）；
+  `print` 被重定向到宿主日志；
 - 指令预算：单次脚本调用约 4000 万条指令，超了报
   `脚本执行超过指令预算（可能是死循环）` 并禁用该脚本——防用户脚本死循环拖死宿主线程；
 - 所有 Lua 调用由 script_host 用一把互斥量串行化（事件回调、timer、`process(img)`）。
@@ -124,10 +126,42 @@ host.on("capture.done", function(payload) end)  -- 顶层或 on_load 里注册
 | `host.timer.after(ms, fn)` | id | 一次性定时器（脚本线程执行） |
 | `host.timer.every(ms, fn)` | id | 周期定时器（间隔上限 24h） |
 | `host.timer.cancel(id)` | `bool` | 取消定时器 |
+| `host.time.now()` | number | 当前 Unix epoch 秒（double，毫秒精度，如 `1763834400.123`；受系统时钟调整影响） |
+| `host.time.format(fmt[, epoch])` | `string` / `nil,err` | 本地时间格式化；`fmt` 是 strftime 格式（UTF-8，≤256 字节，不含 NUL），`epoch` 省略取当前时间 |
 | `host.paths.data()` | 路径 | 宿主数据目录（`PLUGIN_SHOT_DATA_DIR` 优先） |
 | `host.paths.pictures()` | 路径 | 系统图片目录（Windows 跟随「图片」库重定位） |
 | `host.paths.scripts()` | 路径 | 脚本根目录 |
 | `host.i18n.text(key, fallback)` | `string` | 按当前语言取脚本自己的文本 key（相对脚本 id，如 `"name"`；也接受完整 `<脚本 id>.<key>`） |
+
+### 时间与日期（host.time）
+
+`os` 库不打开，时间/日期统一走 `host.time.*`（只读、不阻塞脚本线程；C++ 侧用
+`localtime_s`/`localtime_r`，线程安全）：
+
+```lua
+-- 时间戳水印 / 按日期归档：
+local stamp = host.time.format("%Y-%m-%d %H:%M:%S")          -- 2026-11-23 01:30:00
+local folder = host.paths.data() .. "/archive/" .. host.time.format("%Y/%m/%d")
+host.fs.mkdir(folder)
+
+-- 格式化一个已知时间戳（Unix 秒；比如自己在 capture.done 里记下的 host.time.now()）：
+local text, err = host.time.format("%Y%m%d_%H%M%S", 1763834400.123)
+if not text then
+    host.log("warn", "时间格式化失败: " .. err)
+end
+```
+
+- 固定用**本地时区**（v1 不做 UTC / 时区参数）；`epoch` 是 Unix 秒（可带小数，不足 1 秒的部分
+  在格式化时截断），范围 `[0, 32503680000)`（1970-01-01 ~ 3000-01-01），超出返回 `nil,err`；
+- 支持 `strftime` 标准转换符：`%Y %y %m %d %e %H %I %M %S %j %C %g %G %u %U %V %w %W %z
+  %D %F %T %R %a %A %b %B %h %c %p %r %x %X %n %t %%`；**不支持** `%Z`（Windows 下 CRT 会按
+  系统 ANSI 代码页输出时区名，不是 UTF-8；为跨平台一致两个平台都拒绝），也不支持
+  `%#`/`%E`/`%O`/宽度等扩展——这些返回 `nil,err` 而不是让宿主崩（MSVC 的 `strftime` 遇到
+  非法转换符会直接终止进程，所以格式串在调用前校验）；
+- 宿主保持 C locale：`%a/%A/%b/%B/%c/%p/%r/%x/%X` 输出英文，要中文请写 UTF-8 字面量
+  （如 `"%Y年%m月%d日"`）或用 `host.i18n.text` 拼接；字面量里的 `%` 要写 `%%`；
+- 失败（格式非法/超长/含 NUL、epoch 越界、平台 `strftime` 返回 0）一律返回 `nil,err`，
+  不抛未捕获异常。
 
 ### fs 白名单
 
@@ -212,7 +246,10 @@ PLUGIN_SHOT_SCRIPTS_DIR=D:/src/repo/plugin-shot/Host/build/verify/script-demo \
 5. 运行期错误（事件/timer）按"禁用该脚本"处理；`process(img)` 失败只 WARN 并继续，
    不影响其它处理器（与宿主处理器语义一致）；
 6. 一个进程只支持一个 script_host 实例；脚本之间不隔离（同一 Lua 分配器/同一把锁），
-   脚本可以互相看环境变量与进程内服务——它们本来就是用户自己写的代码。
+   脚本可以互相看环境变量与进程内服务——它们本来就是用户自己写的代码；
+7. `host.time.*` 只做**本地时间**：没有 UTC/时区参数、没有字符串解析（`parse`）、不支持
+   `%Z` 与 `%#`/`%E`/`%O`/宽度等扩展；格式串只接受跨平台都实现的转换符（完整列表见
+   「时间与日期（host.time）」）。
 
 ## 文档
 

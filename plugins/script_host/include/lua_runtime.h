@@ -4,7 +4,7 @@
 //  每个启用的脚本一个 lua_State；本类负责：
 //    · 打开安全子集（base 去掉 dofile/loadfile、table、string、math、utf8、coroutine；
 //      不打开 io/os/package/debug）；
-//    · 注册全局 host 表（事件/列表/配置/设置/fs/http/timer/paths/i18n/version）；
+//    · 注册全局 host 表（事件/列表/配置/设置/fs/http/timer/time/paths/i18n/version）；
 //    · 加载 main.lua、调用 on_load/on_unload/process(img)；
 //    · 维护脚本注册的事件 handler 与 timer 队列（timer 由管理器的脚本线程驱动）；
 //    · 错误隔离：Lua 错误经 pcall 转成"返回 false + error 文本"，绝不抛给宿主；

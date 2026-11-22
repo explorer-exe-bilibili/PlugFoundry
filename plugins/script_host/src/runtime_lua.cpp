@@ -6,7 +6,8 @@
 //
 // 安全子集：只打开 base / table / string / math / utf8 / coroutine，并删掉 base 的
 // dofile / loadfile；io / os / package / debug 完全不打开。给脚本的"文件与网络"
-// 只能走 host.fs.* / host.http.request，路径受 script_io.h 的白名单约束。
+// 只能走 host.fs.* / host.http.request，路径受 script_io.h 的白名单约束；时间/日期
+// 走 host.time.*（开 os 库会顺带把环境变量、进程控制、os.exit 暴露给用户脚本）。
 //
 // 错误处理：所有脚本调用都经 lua_pcall；Lua 错误转成 "false + error 文本" 返回给
 // 管理器（记日志/标 failed），C++ 异常不跨 DLL 边界。指令预算用 debug hook 实现：
@@ -20,9 +21,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <ctime>
 #include <map>
 #include <string>
 #include <utility>
@@ -60,6 +64,19 @@ constexpr std::int64_t kMaxTimerIntervalMs = 24 * 60 * 60 * 1000;
 /** @brief host.http.request 的默认超时（毫秒）。 */
 constexpr int kDefaultHttpTimeoutMs = 10000;
 
+/** @brief host.time.format 的格式串上限（字节）：用户脚本给的值，限制后不必为它开大缓冲。 */
+constexpr std::size_t kMaxTimeFormatBytes = 256;
+
+/**
+ * @brief host.time.format 的 epoch 上界（不含）：3000-01-01T00:00:00Z。
+ *
+ * MSVC 的 localtime_s 文档只保证 1970-01-01 ~ 3000-12-31（本机实测略超出也成功，
+ * 但不能依赖），Linux 64 位的 time_t 能表示更远的未来。这里取两个平台都安全的上界，
+ * 保证同一个脚本在 Windows / Linux 上对同一个 epoch 得到一致结果。时间戳水印、
+ * 按日期归档这类真实用途只格式化当前时间，碰不到这个上限。
+ */
+constexpr double kMaxTimeEpochSeconds = 32503680000.0;
+
 /** @brief registry 里存 Impl* 的键（用静态地址当 lightuserdata，不会与字符串键冲突）。 */
 char kImplRegistryKey = 0;
 
@@ -85,6 +102,84 @@ std::int64_t steadyNowMs() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+/** @brief 当前 Unix epoch 秒（double，毫秒精度；host.time.now 的返回值）。 */
+double currentEpochSeconds() {
+    const std::int64_t millis = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                    std::chrono::system_clock::now().time_since_epoch())
+                                    .count();
+    return static_cast<double>(millis) / 1000.0;
+}
+
+/**
+ * @brief 把 Unix 秒拆成本地时间。
+ *
+ * std::localtime 返回共享静态缓冲、非线程安全，脚本线程与流水线线程都会走到这里，
+ * 因此 MSVC 用 localtime_s、POSIX 用 localtime_r（与 plugins/image_saver 的取时间
+ * 方式一致）。
+ *
+ * @param[out] out   本地时间结构（成功时写入）。
+ * @param[in]  value Unix 秒；调用方保证已做范围检查。
+ * @return true = 成功；false = 平台不支持这个时间戳（例如 MSVC 的 1970 年以前）。
+ */
+bool localTimeSafe(std::tm& out, std::time_t value) {
+#if defined(_MSC_VER)
+    // MSVC 的 localtime_s 返回 errno_t；POSIX 的 localtime_r 返回指针。
+    return ::localtime_s(&out, &value) == 0;
+#else
+    return ::localtime_r(&value, &out) != nullptr;
+#endif
+}
+
+/**
+ * @brief host.time.format 允许交给 strftime 展开的转换符（其余一律在调用前拒绝）。
+ *
+ * 只放行 Windows（UCRT）与 Linux（glibc）都实现、且输出是 ASCII 的转换符：
+ *
+ * - 数值类：C d D e F g G H I j m M S T R u U V w W y Y z；
+ * - 名称类：a A b B c h p r x X（英文缩写；宿主 CRT 保持 C locale）；
+ * - 空白类：n t（换行/制表符，两个平台都支持）；
+ * - %（输出单个 %）。
+ *
+ * 为什么必须有白名单：MSVC 的 strftime 遇到非法转换符（%Q、%#d、%3d、结尾单个 % 等）
+ * 会走 invalid parameter handler 直接终止进程——脚本里写错一个格式串不能把宿主带崩，
+ * 所以非法格式必须在调用 strftime 之前拒绝，不能指望它返回 0。%Z 也拒绝：Windows 的
+ * CRT 会按系统 ANSI 代码页（中文系统是 GBK）输出时区名，不是 UTF-8，放进 Lua 字符串
+ * 会成坏字节；需要时区偏移用 %z。
+ */
+constexpr char kSupportedTimeConversions[] = "aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYz%";
+
+/**
+ * @brief 转换符字节是否在白名单里。
+ * @param[in] conversion '%' 后面的那一个字节（调用方已排除 NUL）。
+ * @return true = 可以交给 strftime。
+ */
+bool isSupportedTimeConversion(char conversion) {
+    // strchr 对 '\0' 会返回指向结束符的非空指针，必须单独排除；非 ASCII 字节按
+    // unsigned char 传（strchr 的 int 参数要求能表示成 unsigned char）。
+    return conversion != '\0' &&
+           std::strchr(kSupportedTimeConversions, static_cast<unsigned char>(conversion)) !=
+               nullptr;
+}
+
+/**
+ * @brief 把转换符字节渲染成 UTF-8 安全的可读文本（给错误消息用）。
+ *
+ * 格式串是任意字节，不能把非 ASCII 字节原样拼进错误消息（日志是 UTF-8）：
+ * 可打印 ASCII 写成 '%X'，其余写成 "0xNN"。
+ *
+ * @param[in] conversion '%' 后面的那一个字节。
+ * @return 错误消息片段，如 "'%Y'" 或 "'%' + 0xE5"。
+ */
+std::string describeTimeConversion(char conversion) {
+    const auto byte = static_cast<unsigned char>(conversion);
+    if (byte >= 0x21 && byte <= 0x7E) {
+        return std::string("'%") + static_cast<char>(byte) + "'";
+    }
+    char buffer[8];
+    std::snprintf(buffer, sizeof(buffer), "0x%02X", byte);
+    return std::string("'%' + ") + buffer;
 }
 
 /**
@@ -719,6 +814,101 @@ struct LuaRuntime::Impl {
         return 1;
     }
 
+    // ---- host.time（本地时间；不打开 os 库，脚本仍碰不到环境变量/进程控制） ----
+    /** @brief host.time.now() -> Unix epoch 秒（double，毫秒精度）。 */
+    static int hostTimeNow(lua_State* state) {
+        lua_pushnumber(state, currentEpochSeconds());
+        return 1;
+    }
+
+    /** @brief host.time.format(fmt[, epoch]) -> 本地时间字符串 / nil,err。 */
+    static int hostTimeFormat(lua_State* state) {
+        // 参数错误也走 nil,err（不用 luaL_error）：格式串是用户手写的，写错不该让脚本
+        // 直接失败、更不该把错误抛给宿主线程；与 host.fs.* 的返回约定保持一致。
+        const auto fail = [state](const std::string& message) {
+            lua_pushnil(state);
+            lua_pushlstring(state, message.data(), message.size());
+            return 2;
+        };
+        if (lua_type(state, 1) != LUA_TSTRING) {
+            return fail("格式串必须是字符串");
+        }
+        std::size_t formatLength = 0;
+        const char* format = lua_tolstring(state, 1, &formatLength);
+        if (formatLength == 0) {
+            return fail("格式串不能为空");
+        }
+        if (formatLength > kMaxTimeFormatBytes) {
+            return fail("格式串过长（" + std::to_string(formatLength) + " 字节，上限 " +
+                        std::to_string(kMaxTimeFormatBytes) + " 字节）");
+        }
+        if (std::memchr(format, '\0', formatLength) != nullptr) {
+            return fail("格式串不能包含 NUL 字节");
+        }
+        // 第二参数省略/nil = 当前时间；脚本自己算出来的时间戳也支持。
+        double epochSeconds = 0.0;
+        if (lua_isnoneornil(state, 2)) {
+            epochSeconds = currentEpochSeconds();
+        } else if (lua_type(state, 2) == LUA_TNUMBER) {
+            epochSeconds = static_cast<double>(lua_tonumber(state, 2));
+        } else {
+            return fail("epoch 必须是数字（Unix 秒）");
+        }
+        // 先做范围检查再转 time_t：double 超范围转 time_t 是未定义行为。
+        if (!std::isfinite(epochSeconds) || epochSeconds < 0.0 ||
+            epochSeconds >= kMaxTimeEpochSeconds) {
+            return fail("epoch 超出支持范围（1970-01-01 ~ 3000-01-01 的 Unix 秒）");
+        }
+        const std::time_t seconds = static_cast<std::time_t>(epochSeconds);
+        std::tm local{};
+        if (!localTimeSafe(local, seconds)) {
+            return fail("本地时间转换失败（epoch 超出平台本地时间范围）");
+        }
+        // 逐段展开：字面量（含中文等 UTF-8 多字节文本）由我们自己原样拷贝，只有转换符
+        // 交给 strftime。不能把整串格式交给 Windows 的窄字符 strftime——它会把格式串
+        // 按系统 ANSI 代码页重新编码，UTF-8 字面量判非法后直接返回 0（实测 "%Y年"
+        // EILSEQ），中文时间格式就全废了。
+        std::string result;
+        result.reserve(formatLength + 32);
+        for (std::size_t index = 0; index < formatLength;) {
+            const char current = format[index];
+            if (current != '%') {
+                result.push_back(current);
+                ++index;
+                continue;
+            }
+            if (index + 1 >= formatLength) {
+                return fail("格式串不能以单个 % 结尾");
+            }
+            const char conversion = format[index + 1];
+            if (!isSupportedTimeConversion(conversion)) {
+                return fail(
+                    "不支持的转换符 " + describeTimeConversion(conversion) +
+                    "（支持 strftime 标准转换符：Y y m d e H I M S j C g G u V w W z D F T R "
+                    "a A b B h c p r x X n t %；%Z / %# / %E / %O / 宽度等扩展不支持）");
+            }
+            index += 2;
+            if (conversion == '%') {
+                result.push_back('%');
+                continue;
+            }
+            // 只把 "%X" 这两个字节交给 strftime：格式是我们自己构造的合法串，不会再
+            // 触发 invalid parameter handler；单个转换符的输出 128 字节足够（本地化
+            // 的 %c 最长也就几十字节），返回 0 说明输出为空或超缓冲，按失败返回。
+            const char specification[3] = {'%', conversion, '\0'};
+            char buffer[128];
+            const std::size_t written =
+                std::strftime(buffer, sizeof(buffer), specification, &local);
+            if (written == 0) {
+                return fail("展开转换符 " + describeTimeConversion(conversion) +
+                            " 失败（输出为空或超出缓冲）");
+            }
+            result.append(buffer, written);
+        }
+        lua_pushlstring(state, result.data(), result.size());
+        return 1;
+    }
+
     // ---- host.paths ----
     /** @brief host.paths.data()。 */
     static int hostPathsData(lua_State* state) {
@@ -847,6 +1037,11 @@ struct LuaRuntime::Impl {
         setFunction("every", &Impl::hostTimerEvery);
         setFunction("cancel", &Impl::hostTimerCancel);
         finishTable("timer");
+
+        makeTable();
+        setFunction("now", &Impl::hostTimeNow);
+        setFunction("format", &Impl::hostTimeFormat);
+        finishTable("time");
 
         makeTable();
         setFunction("data", &Impl::hostPathsData);

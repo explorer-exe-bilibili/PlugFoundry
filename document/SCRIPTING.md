@@ -69,8 +69,10 @@ scripts/                       ← 脚本根目录（见 §2.2）
 - 脚本集合是**运行期快照**：新增/删除目录后需要一次 `script_host.reload`（§7），
   自动文件监听是 v1 之后的 TODO。
 - 发行时把 `scripts/` 放在宿主 exe 旁边（Windows 便携包布局是 `bin/Plugin-shot.exe` +
-  `bin/scripts/`）；仓库**不预置**示例脚本，开发期示例放在 gitignored 的
-  `build/verify/script-demo/`（§12.3）。
+  `bin/scripts/`）；仓库**不预置**能直接运行的示例脚本，开发期示例放在 gitignored 的
+  `build/verify/script-demo/`（§12.3）。**离线 SDK 自带 5 个开箱示例**：仓库源是
+  `tools/plugin_sdk/scripts/`，导出后在 `<SDK>/scripts/`（纯文本，拷进宿主 `scripts/`
+  即可；见 §12.0）。
 
 ### 2.2 目录解析
 
@@ -212,7 +214,7 @@ function process(img) return true end  -- provides 含 shot.image_processor 时�
 
 - 打开的库：`base`（去掉 `dofile` / `loadfile`）、`table`、`string`、`math`、`utf8`、
   `coroutine`；`io` / `os` / `package` / `debug` **不打开**（文件读写走 `host.fs.*`，
-  网络走 `host.http.request`）；
+  网络走 `host.http.request`，时间/日期走 `host.time.*`）；
 - `print` 被重定向到宿主日志（INFO，多参数用 tab 分隔）；
 - **指令预算**：每次脚本调用（chunk / `on_load` / `on_unload` / 事件回调 / timer /
   `process`）约 **4000 万条 Lua 指令**（40 次 hook × 每次 100 万条），超了报
@@ -321,6 +323,30 @@ timer 回调抛错 = 运行期错误，按"禁用该脚本"处理。脚本停用
 | `host.paths.pictures()` | 路径 | 系统图片目录（Windows 跟随「图片」库重定位） |
 | `host.paths.scripts()` | 路径 | 脚本根目录（`PLUGIN_SHOT_SCRIPTS_DIR` 或宿主 exe 旁） |
 | `host.i18n.text(key, fallback)` | `string` | 按当前语言取**脚本自己的**文本：`key` 可写相对脚本 id 的形式（`"name"`、`"config.block.label"`）或完整 `<脚本 id>.<key>`；查不到返回 `fallback` |
+
+### 5.8 时间（本地时间）
+
+| API | 返回 | 说明 |
+| --- | --- | --- |
+| `host.time.now()` | number | 当前 Unix epoch 秒（double，毫秒精度，如 `1763834400.123`）；受系统时钟调整影响，不能当耗时测量用 |
+| `host.time.format(fmt[, epoch])` | `string` / `nil, err` | 按**本地时区**格式化时间；`fmt` 是 strftime 格式（UTF-8，≤ **256 字节**，不含 NUL），`epoch` 省略时取当前时间；失败返回 `nil, err`，不抛异常 |
+
+- 时区固定是本地时区（v1 没有 UTC / 时区参数）；`epoch` 是 Unix 秒（可带小数，不足 1 秒
+  在格式化时截断），范围 `[0, 32503680000)`（1970-01-01 ~ 3000-01-01），超出返回 `nil, err`；
+- `fmt` 只接受 Windows 与 Linux 都实现的转换符：`%Y %y %m %d %e %H %I %M %S %j %C %g %G %u
+  %U %V %w %W %z %D %F %T %R %a %A %b %B %h %c %p %r %x %X %n %t %%`；**不支持** `%Z`
+  （Windows 下 CRT 会按系统 ANSI 代码页输出时区名，不是 UTF-8；为跨平台一致两个平台都拒绝），
+  也不支持 `%#` / `%E` / `%O` / 宽度等扩展——这些返回 `nil, err`（不会崩宿主：MSVC 的
+  `strftime` 遇到非法转换符会直接终止进程，所以格式串在调用前校验）；
+- UTF-8 字面量原样保留（如 `"%Y年%m月%d日"`）；字面量里的 `%` 要写 `%%`；
+- 名称类转换符输出英文（宿主保持 C locale），要中文写中文字面量或 `host.i18n.text` 拼接；
+- 典型用法（时间戳水印 / 按日期归档）：
+
+```lua
+local stamp = host.time.format("%Y-%m-%d %H:%M:%S")          -- 2026-11-23 01:30:00
+local folder = host.paths.data() .. "/archive/" .. host.time.format("%Y/%m/%d")
+host.fs.mkdir(folder)
+```
 
 ---
 
@@ -550,6 +576,30 @@ reload / 修改后重试：failed ──▶ loading ──▶ enabled / failed
 
 ## 12. 完整示例
 
+### 12.0 SDK 自带的可运行示例（推荐起点）
+
+仓库 `tools/plugin_sdk/scripts/`（导出到 SDK 后是 `<SDK>/scripts/`）自带 **5 个开箱
+脚本示例**，不用改宿主、不用编译，整目录拷进宿主 `<exe>/scripts/` 即可：
+
+| 示例目录（= 脚本 id） | 类型 | 用途 |
+| --- | --- | --- |
+| `example.timestamp_watermark` | processor | 角落半透明背景条 + 当前时间（位置/字号/格式/不透明度可配） |
+| `example.mosaic_sensitive` | processor | 右下角 / 底部条 / 自定义矩形马赛克（块大小可配） |
+| `example.tray_capture_action` | 动作 | 托盘命令 + 全局热键触发 `capture.request` |
+| `example.archive_by_date` | 动作 | 截图后按日期目录复制/移动（`fs.read+write` 复制 / `fs.move` 移动） |
+| `example.event_logger` | 动作 | 订阅 `capture.done/failed/lists.changed` 写日志 + 托盘自测命令 |
+
+取用方式（SDK 内 `docs/PLUGIN_TYPES.md` §4.4 有完整安装/验证步骤）：
+
+```bash
+# 直接拷（最快）；或用 <SDK>/examples/fetch.ps1|fetch.sh -Name example.timestamp_watermark
+cp -R <SDK>/scripts/example.timestamp_watermark <宿主目录>/scripts/
+```
+
+每个示例目录都有 `README.md`：一句话需求、metadata 字段解释、配置项表、安装/验证命令、
+限制与"什么时候改用原生插件"。下面 §12.1 / §12.2 是**最小骨架**（从零理解脚本结构），
+§12.3 是开发期示例/自检，§12.4 是调试。
+
 ### 12.1 最小 processor 脚本（右下角马赛克）
 
 `scripts/mosaic_blur/metadata.json`：
@@ -683,13 +733,17 @@ end)
 - **`capture.done` 的 `path` 不保证在 fs 白名单内**：image_saver 默认存到系统图片目录
   （白名单内），但用户把保存目录配到别处时 `host.fs.read` 会拒绝。需要处理任意路径时，
   读文件/移动文件应交给原生插件；
-- Lua 没有 `os` / `io` 库：日期、目录遍历要用 `host.*` 能力或让原生插件做。开发期可运行
-  的动作脚本参考 `build/verify/script-demo/archive_notify`（不入库）；
+- Lua 没有 `os` / `io` 库：日期用 `host.time.*`、文件/目录用 `host.fs.*`（白名单内），
+  重活或任意路径让原生插件做。**SDK 自带可直接抄的完整示例**：
+  `scripts/example.archive_by_date`（按日期归档，`host.time.format` + fs 复制/移动）、
+  `scripts/example.tray_capture_action`（托盘/热键触发截图）、
+  `scripts/example.event_logger`（事件日志）；开发期草稿见 `build/verify/script-demo/`。
   同一件事用 DLL 怎么写见 `examples/action_archive`（SDK 示例库，原生插件）。
 
 ### 12.3 开发期示例与自检
 
-开发期示例脚本（**不入库**，换机器会丢）放在 `build/verify/script-demo/`：
+> **正式示例看 §12.0**（`tools/plugin_sdk/scripts/` → SDK 的 `scripts/`，入库、随 SDK
+> 发布）。下面是开发期临时草稿（**不入库**，换机器会丢），放在 `build/verify/script-demo/`：
 
 | 示例 | 演示 |
 | --- | --- |
@@ -781,7 +835,9 @@ Plugin-shot.exe --capture
 7. processor 脚本只能改像素，不能改尺寸/stride/格式；v1 只支持 BGRA8；
 8. `provides` 里只有 `shot.image_processor` 真正生效；其它接口只记录；
 9. 脚本不能直接调用其它插件能力（没有 broker 访问权限）；
-10. 脚本不支持加密/打包分发（纯文本目录）。
+10. 脚本不支持加密/打包分发（纯文本目录）；
+11. `host.time.*` 只做本地时间格式化：没有 UTC / 时区参数、没有字符串解析（`parse`）、
+    不支持 `%Z` 与 `%#`/`%E`/`%O`/宽度等扩展；格式串最多 256 字节。
 
 ---
 
