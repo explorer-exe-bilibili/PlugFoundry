@@ -22,7 +22,7 @@
 | 配置文件 | `%LOCALAPPDATA%\plugin-shot\config.json` |
 | 日志 | `%LOCALAPPDATA%\plugin-shot\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
 | CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
-| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGIN_SHOT_SCRIPTS_DIR` 覆盖；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停 |
+| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGIN_SHOT_SCRIPTS_DIR` 覆盖；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
 | 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
 | 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugin-shot-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
 | 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/Plugin-shot-<版本>-win64.zip` |
@@ -75,7 +75,8 @@ document/           设计文档（改代码必须同步，见 §4）；插件�
 cmake/              构建规则（ShotPlugin.cmake / ValidatePluginMeta.cmake / export_sdk.cmake / package_sdk.cmake …）
 tools/verify/       真机验证脚本（带构建锁的 build 包装 + e2e 冒烟，见 tools/verify/README.md）
 tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline/）+ 两个一句话 demo
-                    （watermark/archive）+ examples/ 示例库（6 个按类型示例 + index.json + fetch 脚本）
+                    （watermark/archive）+ examples/ 示例库（6 个原生示例 + index.json + fetch 脚本）
+                    + scripts/ 5 个 Lua 脚本示例（时间水印/马赛克/托盘命令/按日期归档/事件日志）
                     + new_plugin.cmake 脚手架（-DTEMPLATE / -DEXAMPLE）+ 第三方许可证
 tools/package/      宿主便携包打包脚本（dist/）
 tools/opencv-dynamic/  静态混合布局的独立动态 OpenCV vcpkg 清单（triplet x64-windows，只装 opencv4；见 §6.1.1）
@@ -444,7 +445,8 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
   `--test-plugin example_processor` / `opencv_provider`（包目录）/ `script_host`
   （带 `PLUGIN_SHOT_SCRIPTS_DIR` demo 脚本）、`--settings`、便携包解压运行、插件目录热重扫
   （平铺 + 包目录 + 消费者跳过 + opencv_provider 运行期增删）、SDK
-  `export_sdk`/`package_sdk`（docs 含 SCRIPTING.md、examples 6 个示例）。验证脚本在
+  `export_sdk`/`package_sdk`（docs 含 SCRIPTING.md、examples 6 个原生示例 + scripts 5 个
+  Lua 示例）。验证脚本在
   `build/verify/` 下（一次性、不入库）。
 
 
@@ -681,7 +683,8 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
    回归见 CHANGELOG 0.3.0「验证」。
 2.8 **脚本宿主后续**（P1/P2）：①`scripts/` 文件自动监听（改脚本免手动 `script_host.reload`）；
    ②`host.http.request` 的 Linux/macOS 实现（当前仅 Windows）；③设置页加「重新扫描插件」按钮
-   （事件 `plugins.rescan` 已就绪，0.3.0 只做事件与日志）；④脚本 SDK/模板与 skill 的脚本章节。
+   （事件 `plugins.rescan` 已就绪，0.3.0 只做事件与日志）；~~④脚本 SDK/模板与 skill 的脚本章节~~
+   **已完成**（SDK `scripts/` 5 个示例 + skill `references/lua-scripts.md`，技能改为 Lua 优先）。
 3. **跨屏框选**（`region_selector` TODO）：现在只覆盖鼠标所在显示器，跨屏选择被夹在当前屏。
 4. ~~光标合成~~ **已完成**：`plugins/screen_capture` 可选 `include_cursor`（默认开），
    `GetCursorInfo` + `DrawIconEx` 合成；`tools/verify/smoke_cursor_capture.ps1` 用两处光标

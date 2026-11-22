@@ -1,6 +1,8 @@
 # Authoring 速查（完整版见 SDK `docs/AUTHORING.md`）
 
 > 这是工作流里的"边写边查"卡片；教程与完整示例在 SDK `docs/AUTHORING.md`。
+> 只写 Lua 脚本插件时**不用看本文件**：脚本零编译、不需要下面任何 C++/CMake 步骤，
+> 见 [lua-scripts.md](lua-scripts.md)；本文件只在必须写原生 DLL 时使用。
 
 ## 1. 最小骨架
 

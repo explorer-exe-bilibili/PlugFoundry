@@ -15,11 +15,15 @@ echo "$PLUGIN_SHOT_SDK"          # Windows: %PLUGIN_SHOT_SDK%
 
 有效 SDK 根的判据：目录内同时存在 `manifest.json` 与 `cmake/ShotPlugin.cmake`。
 
+> **Lua 脚本插件不需要 SDK**（零编译，脚本是纯文本）：写 `scripts/<id>/{metadata.json,main.lua}`
+> 即可，见 [lua-scripts.md](lua-scripts.md)。需要 SDK 的只有原生 DLL 路线；SDK 里另有
+> `scripts/` 脚本示例库（<SDK>/scripts/<name>/），可直接抄。
+
 ## 2. 下载（GitHub Releases）
 
 | 资产 | 用途 |
 | --- | --- |
-| `plugin-shot-sdk-<ver>-win64.zip` | 核心包：契约头 + helpers + third_party + cmake + docs + templates + skill + tools |
+| `plugin-shot-sdk-<ver>-win64.zip` | 核心包：契约头 + helpers + third_party + cmake + docs + templates + skill + tools + 脚本示例 `scripts/` |
 | `plugin-shot-sdk-<ver>-win64.zip.sha256` | 校验文件（`<hash>  <文件名>` 格式） |
 | `plugin-shot-sdk-<ver>-win64-opencv.zip` | 可选叠加包：`opencv/` 目录（头 + lib{/debug} + bin{/debug}） |
 | `plugin-shot-pipeline-sdk-<ver>-win64.zip` | 可选流水线叠加包（0.2.0+）：`pipeline/`（broker 说明 + `pipeline_host` 模板）；只有写流水线插件才要 |
@@ -110,25 +114,34 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 
 ## 7. 只取示例（不下载整包）
 
-SDK 的 `examples/` 是按类型索引的完整示例库（`index.json` + 6 个工程）。写插件前先按
-"本地 SDK → fetch 脚本 → raw/codeload" 三段取（完整说明见 SDK `docs/PLUGIN_TYPES.md` §4）：
+SDK 的 `examples/index.json` 是机器可读示例索引：**6 个原生 DLL 工程**（`path` 以
+`examples/` 开头）+ **5 个 Lua 脚本示例**（`path` 以 `scripts/` 开头，零编译）。写插件前
+先按"本地 SDK → fetch 脚本 → raw/codeload"三段取（完整说明见 SDK `docs/PLUGIN_TYPES.md` §4）：
 
 ```text
-① <SDK>/examples/<name> 存在？
-     是 -> cmake -DEXAMPLE=<name> -DDEST=<工程目录> -P <SDK>/tools/new_plugin.cmake
+① <SDK>/examples/<name> 或 <SDK>/scripts/<name> 存在？
+     原生 -> cmake -DEXAMPLE=<name> -DDEST=<工程目录> -P <SDK>/tools/new_plugin.cmake
+     脚本 -> 整个目录拷进宿主 scripts/（不编译）
      否 -> ②
 ② <SDK>/examples/fetch.ps1（Windows）或 fetch.sh（Linux/macOS/Git Bash）
      -Name <name|all> -Dest <目录> [-Version <sdk ver>] [-Source release|repo]
      release 默认从 GitHub Release 的 plugin-shot-sdk-<ver>-win64.zip 里取；
-     repo 从 codeload 的 main tar.gz 只抽 tools/plugin_sdk/examples/<name>/。
-     失败信息会写清原因（离线/资产缺 examples/），不会静默。
+     repo 从 codeload 的 main tar.gz 只抽 tools/plugin_sdk/{examples,scripts}/<name>/。
+     两类示例都能按名字取（如 action_archive、example.timestamp_watermark）。
+     失败信息会写清原因（离线/资产缺示例），不会静默。
 ③ 手工：codeload zip/tar.gz 或 raw.githubusercontent.com 取单个文件
 ```
 
-示例清单（`examples/index.json`）：`action_archive`（Generic 事件动作）、
+原生示例清单（`examples/index.json`）：`action_archive`（Generic 事件动作）、
 `action_tray_hotkey`（零能力：托盘/热键/CLI）、`processor_mosaic`（image_processor）、
 `saver_custom`（image_saver）、`capture_gdi`（screen_capture，仅 Windows）、
 `pipeline_lite`（pipeline_host）。示例无占位符、可直接编译，改 id/文案后即可当新插件。
+
+**脚本示例**（`type` 为 `script_processor` / `script_action`）：`example.timestamp_watermark`、
+`example.mosaic_sensitive`、`example.archive_by_date`、`example.event_logger`、
+`example.tray_capture_action`，每个是 `<脚本 id>/{metadata.json,main.lua,README.md}` 目录，
+取回后直接拷到宿主脚本根即可（不编译、不需要 SDK 工程）；清单与用法见
+[lua-scripts.md](lua-scripts.md)。
 
 ## 8. 安全
 

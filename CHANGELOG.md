@@ -52,9 +52,28 @@
   `capture_gdi` / `pipeline_lite`）+ 机器可读 `index.json` + `fetch.ps1` / `fetch.sh` 自取脚本；
   `new_plugin.cmake -DEXAMPLE=<name>` 可直接拷一个示例开工；新增 `document/PLUGIN_TYPES.md`
   （需求→类型→示例索引、示例能力矩阵、DSH 自取三段式）。
+- **Lua 脚本示例库**：`tools/plugin_sdk/scripts/` 5 个开箱示例（时间水印 / 敏感区域马赛克 /
+  托盘+热键动作 / 按日期归档 / 事件日志），`metadata.json + main.lua + README.md`，零编译，
+  拷进宿主 `scripts/` 即用；`examples/index.json` 新增 `script_processor` / `script_action`
+  类型，`fetch.ps1|sh` 支持取脚本示例，`export_sdk` 导出到 `sdk/scripts/`、`package_sdk`
+  增加脚本示例门禁（≥4 个、各含 metadata/main.lua）。
+- **`script_host` 时间 API**：新增 `host.time.now()`（epoch 秒，毫秒精度）与
+  `host.time.format(fmt[, epoch])`（本地时区 strftime，≤256 字节；白名单转换符，拒绝
+  `%Z`/`%E`/`%O`/宽度等扩展；失败返回 `nil, err`）。为规避 MSVC `strftime` 遇非法转换符
+  fail-fast、以及 Windows 窄字符 `strftime` 按系统 ANSI 代码页重编码导致中文格式失败，
+  实现采用"白名单校验 + 逐段展开"（字面量原样保留，只把 `%X` 交给 CRT）。这使"时间水印 /
+  按日期归档"这类简单需求可以用 Lua 完成，不必写原生插件。
+- **DSH 技能（`skills/plugin-shot-dev` + `dsh-plugin-shot-dev` bundle 0.2.0）改为 Lua 优先**：
+  简单像素/截图后动作先写零编译 Lua 脚本；只有换采集/保存、UI、新流水线、第三方库、
+  性能敏感全图处理、OS API、改尺寸/格式才用 C++（或用户指定 Rust）。新增
+  `references/lua-scripts.md`（脚本包/API/配置/事件/安装/验证/限制）与
+  `references/toolchain.md`（编译环境检测与获取：**已有编译器（含 MSVC）直接使用、不下载**；
+  确实没有才由 DSH 在目标机下载便携 w64devkit v1.23.0 zip，免安装/免管理员；给出
+  MinGW Makefiles + 静态运行库构建与产物验收命令），bundle 版本 0.1.1 → 0.2.0。
 - **文档**：新增 `document/SCRIPTING.md`（脚本包格式、metadata、`host.*`/`img` API、状态机、
   列表/事件契约、线程与错误处理、示例与 DSH 写脚本指引）；`LISTS.md` / `EVENT_BUS.md` /
-  `SETTINGS.md` / `METADATA.md` / `PIPELINE.md` 同步登记脚本相关列表/事件/分组规则。
+  `SETTINGS.md` / `METADATA.md` / `PIPELINE.md` 同步登记脚本相关列表/事件/分组规则；
+  `PLUGIN_TYPES.md` / `README_SDK.md` / `SDK_DOCS.md` 覆盖 Lua 示例与"先 Lua 后 C++"。
 
 ### 变更
 
@@ -102,9 +121,14 @@
 - 设置页真机（注入 `glfw3!SwapBuffers + glReadPixels` 截帧 + SendInput，规避 HDR 下
   GDI/DXGI 抓 GL 窗口问题）：插件页树/共享标记、脚本子组、脚本即时启停、失败脚本
   重载、禁用入口确认/回退、窄窗口省略号+tooltip 全部 PASS；依赖确认框不再列 Script Host。
+- Lua 脚本示例（`tools/plugin_sdk/scripts/`）：`PLUGIN_SHOT_SCRIPTS_DIR` + `--test-plugin`
+  PASS（script.host pass=41 fail=0），5 个脚本全部 enabled；真实截图 `processors=1`，
+  日志含时间水印真实时间、马赛克区域/块大小、归档复制与 `capture.done` 事件；像素级验证
+  水印文字像素、马赛克块标准差、归档文件与源图 sha256 一致；解压后的 SDK `<SDK>/scripts/`
+  再跑一次同样 PASS。
 - 便携包解压冒烟：根目录 0 DLL、13 平铺插件 + `opencv_provider/runtime`、`--help` /
-  截图 / 三个 `--test-plugin` 全 PASS；SDK `export_sdk` / `package_sdk` 通过（docs 含
-  `SCRIPTING.md`、examples 6 个）。
+  截图 / 三个 `--test-plugin` 全 PASS；SDK `export_sdk` / `package_sdk` 通过（core zip
+  1,227,999 B，含 `scripts/` 5 示例、`examples/index.json`、docs 含 SCRIPTING/PLUGIN_TYPES）。
 
 ### 已知限制
 

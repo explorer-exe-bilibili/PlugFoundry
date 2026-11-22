@@ -1,14 +1,17 @@
 {
   "name": "dsh-plugin-shot-dev",
-  "version": "0.1.1",
-  "description": "Plugin-shot plugin development skill for DeepSeek Harness: download the offline SDK, then write, build and self-test a Plugin-shot plugin without the host source tree.",
+  "version": "0.2.0",
+  "description": "Plugin-shot add-on development skill for DeepSeek Harness: prefer zero-compile Lua script plugins (no SDK, no compiler); for native C++/Rust plugins download the offline SDK, build with the compiler already on the machine (MinGW gcc or MSVC, portable GCC only when none exists), self-test with --test-plugin and install.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
     "plugin-shot",
     "screenshot",
     "skill",
-    "plugin-development"
+    "plugin-development",
+    "lua",
+    "zero-compile",
+    "script-plugin"
   ],
   "type": "module",
   "main": "lib/skill.js",

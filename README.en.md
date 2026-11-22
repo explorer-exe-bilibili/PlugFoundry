@@ -19,7 +19,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 
 ## At a glance
 
-- **One sentence, one feature**: install the DSH skill `plugin-shot-dev`, say “add a timestamp watermark at the bottom-right”, and it downloads the SDK, scaffolds, writes, builds, self-tests with `--test-plugin`, and installs only after you agree.
+- **One sentence, one feature**: install the DSH skill `plugin-shot-dev`, say “add a timestamp watermark at the bottom-right”, and it first tries a zero-compile Lua script plugin (watermark / mosaic / archive / tray command → `scripts/`, no SDK or compiler); only when native capability is needed does it download the SDK, scaffold, write, build, self-test with `--test-plugin`, and install after you agree.
 - **No host source needed**: the offline SDK core is about 1.1 MB with contract headers, build rules, four templates and two demos; no vcpkg, no OpenCV unless you add the 13 MB overlay.
 - **Real-host self-test**: `--test-plugin` runs the real loading path in an isolated data directory and reports PASS/FAIL/SKIP + JSON; the two demos PASS (watermark 22/0/3, archive 15/0/5).
 - **Windows ready**: portable Windows 10/11 x64 build; unzip and start `Plugin-shot.exe`.
@@ -34,7 +34,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 
 1. Install `dsh-plugin-shot-dev/` in DSH (Settings → Plugins → Add plugin → choose the folder; requires DSH 0.2.x).
 2. Tell DSH what you want, e.g. “archive every screenshot into a YYYY-MM-DD folder”.
-3. DSH picks the capability → downloads the SDK → scaffolds from a template → writes the code, config and translations.
+3. DSH first checks whether a zero-compile Lua script plugin fits (then it builds nothing and downloads no SDK); for native plugins it downloads the SDK, scaffolds from a template, then writes the code, config and translations.
 4. `cmake` build + `Plugin-shot.exe --test-plugin <dll> --json-out report.json` self-test; deliver only after PASS.
 5. With your consent, the DLL goes into `plugins/`; restart or take a shot to verify; uninstall by deleting the DLL.
 

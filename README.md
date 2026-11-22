@@ -18,7 +18,7 @@
 
 ## 30 秒了解
 
-- **一句话加功能**：装 DSH 技能 `plugin-shot-dev`，对 DSH 说“每次截图后在右下角加时间水印”，它下 SDK、生成工程、编译、用 `--test-plugin` 自检，再经你同意装进 `plugins/`。
+- **一句话加功能**：装 DSH 技能 `plugin-shot-dev`，对 DSH 说“每次截图后在右下角加时间水印”，它先判断**零编译 Lua 脚本**能否满足（水印/马赛克/归档/托盘命令等直接写 `scripts/`，不下载 SDK、不编译）；只有需要原生能力时才下 SDK、生成工程、编译、用 `--test-plugin` 自检，再经你同意装进 `plugins/`。
 - **不用宿主源码**：离线 SDK 核心包约 1.1 MB，自带契约头、构建规则、4 个模板、2 个 demo；不装 vcpkg、不装 OpenCV（需要时加 13 MB 叠加包）。
 - **真宿主自检**：`--test-plugin` 走真实加载链路 + 隔离数据目录，PASS/FAIL/SKIP + JSON；两个 demo 自检 PASS（水印 22/0/3，归档 15/0/5）。
 - **Windows 即用**：Windows 10/11 x64 便携版，解压运行 `Plugin-shot.exe`，无需安装。
@@ -33,7 +33,7 @@
 
 1. 在 DSH 里安装 `dsh-plugin-shot-dev/`（设置 → 插件 → 添加插件 → 选择目录；需要 DSH 0.2.x）。
 2. 对 DSH 说清楚想要什么，例如“截图保存后自动按日期归档到「年-月-日」文件夹”。
-3. DSH 判断能力 → 下载 SDK → 脚手架生成工程 → 写代码 / 配置项 / 中英文案。
+3. DSH 先判断能否用零编译 Lua 脚本（能就不下载 SDK、不编译）；需要原生插件才下载 SDK → 脚手架生成工程 → 写代码 / 配置项 / 中英文案。
 4. `cmake` 编译 + `Plugin-shot.exe --test-plugin <dll> --json-out report.json` 自检；PASS 后再交付。
 5. 你确认后 DLL 进 `plugins/`，重启或截一张验收；卸载就是删 DLL。
 
@@ -149,7 +149,7 @@
 | 依赖驱动加载顺序（拓扑排序，不满足只跳过该插件） | ✅ 可用 |
 | 插件工程公共构建规则（`shot_add_plugin()`） | ✅ 可用（宿主与离线 SDK 共用） |
 | 多语言 i18n（`core/language` = `auto` 或语言目录 tag；`i18n_source_list` 插件贡献 + 宿主合并生成只读 `i18n_list`；外部语言包 `files/lang/` 与 `%LOCALAPPDATA%\plugin-shot\langs\`；设置页/托盘按 `display(owner,key) ?? key` 解析，旧插件字面量零破坏） | ✅ 可用（`document/I18N.md`；内置 27 个标签，仓库内置译文仅 zh-CN / en-US；外部语言包协议已就绪、翻译插件 `plugins/translator` 已加入（默认关）；Windows / Linux 真机已验证语言包加载与切换，官方 zh-TW 包界面/托盘跟随；字体动态图集 + Segoe UI/Arial 补字，RTL 与韩/泰/阿拉伯字形未做） |
-| 离线插件 SDK（`export_sdk` / `package_sdk` 目标：核心包 + 可选 OpenCV 叠加包 + 可选 pipeline 叠加包，含 manifest、`contract_sha256`、模板、示例库（`examples/` 6 个按类型示例 + `index.json` + `fetch.*`）、demo、技能） | ✅ 可用（`document/README_SDK.md`、`document/PLUGIN_TYPES.md`；发布资产 `dist/`） |
+| 离线插件 SDK（`export_sdk` / `package_sdk` 目标：核心包 + 可选 OpenCV 叠加包 + 可选 pipeline 叠加包，含 manifest、`contract_sha256`、模板、示例库（`examples/` 6 个原生示例 + `scripts/` 5 个 Lua 脚本示例 + `index.json` + `fetch.*`）、demo、技能） | ✅ 可用（`document/README_SDK.md`、`document/PLUGIN_TYPES.md`；发布资产 `dist/`） |
 | 插件离线自检 `--test-plugin <dll>`（真实宿主加载路径 + 隔离数据目录 + PASS/FAIL/SKIP JSON） | ✅ 可用（`document/PLUGIN_TEST.md`；Windows 真机验证，Linux WSL 验证） |
 | 插件开发文档与"一句话写插件"技能（`document/AUTHORING.md`、`skills/plugin-shot-dev/`、DSH bundle `dsh-plugin-shot-dev/`） | ✅ 可用（两个 demo：截图时间水印 / 按日期归档） |
 
@@ -226,8 +226,8 @@
 ├── tools/
 │   ├── verify/                 # 真机验证：带构建锁的 build 包装 + capture/settings/热键/剪贴板/自检 e2e
 │   ├── plugin_sdk/             # SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline）、
-│   │                           # 两个一句话 demo（watermark/archive）、示例库（examples/：6 个按类型示例 +
-│   │                           # index.json + fetch 脚本）、new_plugin.cmake 脚手架、第三方许可证
+│   │                           # 两个一句话 demo（watermark/archive）、示例库（examples/：6 个原生示例 +
+│   │                           # scripts/：5 个 Lua 脚本示例 + index.json + fetch 脚本）、new_plugin.cmake、许可证
 │   └── package/                # 宿主便携包打包脚本（dist/）
 ├── skills/plugin-shot-dev/     # DSH 技能：下载 SDK → 写插件 → 编译 → 自检 → 安装（SKILL.md + references）
 ├── dsh-plugin-shot-dev/        # 可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
@@ -511,9 +511,10 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
   WARN + 禁用该脚本，不崩宿主）、指令预算防死循环。状态通过只读列表
   `plugin_children_list` 投影到设置页「脚本插件（script.host）」子组，勾选**即时生效**
   （事件 `plugin_children.set_enabled`，不走「应用」事务）；失败行可「重新加载」。
-- **示例**：仓库不预置脚本；开发期示例在 gitignored 的 `build/verify/script-demo/`
-  （马赛克 / 归档通知 / 坏语法 / 事件崩溃 / 坏 metadata）。用
-  `PLUGIN_SHOT_SCRIPTS_DIR=<目录> Plugin-shot.exe --test-plugin plugins/script_host.dll` 自检。
+- **示例**：仓库/SDK 自带 `tools/plugin_sdk/scripts/` 5 个 Lua 示例（时间水印 / 马赛克 /
+  托盘命令 / 按日期归档 / 事件日志），直接拷进宿主 `scripts/` 就能用；开发期还有
+  gitignored 的 `build/verify/script-demo/`（马赛克 / 归档通知 / 坏语法 / 事件崩溃 / 坏 metadata）。
+  用 `PLUGIN_SHOT_SCRIPTS_DIR=<目录> Plugin-shot.exe --test-plugin plugins/script_host.dll` 自检。
   SDK 里的 `examples/` 是**原生 DLL 插件**示例，两者用途不同：要做采集/保存/UI/高性能处理
   仍应写原生插件。
 

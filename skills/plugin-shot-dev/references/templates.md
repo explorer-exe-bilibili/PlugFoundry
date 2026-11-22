@@ -4,6 +4,9 @@
 > `pipeline_host` 模板在**pipeline 叠加包**里（`pipeline/templates/pipeline_host/`，0.2.0+），
 > 解压叠加包后把它的 `templates/` 一起接到脚手架可用的模板目录，或直接 `-DTEMPLATE=<绝对路径>`。
 > 不确定选哪个时先看 [能力决策表](capability-decision.md)。
+>
+> **Lua 脚本插件不用模板**：脚本是 `scripts/<id>/{metadata.json,main.lua}` 纯文本，零编译，
+> 见 [lua-scripts.md](lua-scripts.md)；下面只覆盖需要编译的 DLL 插件。
 
 ## 1. 模板一览
 
@@ -118,8 +121,9 @@ cmake -DTEMPLATE=image_processor \
 
 ## 5. 模板之外：完整示例库（`examples/`）
 
-SDK 随核心包提供按类型索引的完整示例库：清单在 `examples/index.json`，需求→示例的
-对照表与自取流程见 `docs/PLUGIN_TYPES.md`。每个示例都是独立可编译工程，可以直接
+SDK 随核心包提供按类型索引的完整示例库：清单在 `examples/index.json`（6 个原生工程 +
+`scripts/` 下 5 个零编译脚本示例），需求→示例的对照表与自取流程见 `docs/PLUGIN_TYPES.md`。
+每个原生示例都是独立可编译工程，可以直接
 `cmake -DEXAMPLE=<name> -DDEST=<目录> -P <SDK>/tools/new_plugin.cmake` 拷出来。
 
 | 示例 | 类型 | 一句话 |
@@ -135,6 +139,11 @@ SDK 随核心包提供按类型索引的完整示例库：清单在 `examples/in
 （默认 release 源，缺 examples 时用 `-Source repo`）；离线就复制本机 SDK 的
 `examples/<name>`。`demos/watermark` 与 `demos/archive` 是更早的两个"一句话 demo"，
 仍可参考（水印/归档），新写插件优先看 `examples/`。
+
+**先别急着编译**：水印/马赛克/归档/托盘命令这类需求可以先写零编译 Lua 脚本，示例在仓库
+`tools/plugin_sdk/scripts/<name>/`（SDK 内 `scripts/<name>/`，`fetch.ps1|fetch.sh -Name
+example.timestamp_watermark` 也能按名字取），API 与完整示例见 [lua-scripts.md](lua-scripts.md)；
+脚本做不到再回来抄这些原生示例。
 
 示例用于"跑通 + 抄结构"，不是 API 事实源；API 以 `include/` 与 `docs/AUTHORING.md` 为准。
 
