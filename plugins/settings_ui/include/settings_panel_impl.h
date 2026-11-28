@@ -24,9 +24,10 @@
 //    · 写值/提交 = 事件总线上的 lists.update / lists.commit（不再有同步写接口），
 //      结果由 lists.updated / config.applied 回来。
 //
-//  定义按职责拆在六个 .cpp 里：
+//  定义按职责拆在七个 .cpp 里：
 //    settings_model.cpp        —— config_list / plugin_list JSON 解析 / 模型刷新 / 值解析 / 纯值工具
 //    settings_form.cpp         —— 操作条 + 配置节 + 7 种 kind 的控件
+//    settings_config_groups.cpp —— 配置项两列表格外壳 + 脚本运行时的配置按脚本分组渲染
 //    settings_hotkey.cpp       —— STRING + options="hotkey" 的"按组合键录入"控件
 //    settings_color.cpp        —— STRING + options="#..." 的"预设色块 + 自定义取色"控件
 //    settings_plugin_table.cpp —— 插件管理页签（pipeline 分组树 + 描述 + 禁用确认弹窗）
@@ -311,6 +312,20 @@ struct ConfigItem {
     std::string hint;       /**< 控件级临时提示（如文件对话框不可用）；空 = 无。 */
     std::vector<std::string> enumOptions;  /**< ENUM 的候选列表（读取模型时切好）。 */
     std::string colorHex;   /**< COLOR 与 STRING 颜色控件的十六进制编辑缓冲，与 value 同步。 */
+};
+
+/**
+ * @brief 脚本运行时配置节里的一个渲染分组：一个脚本 + 属于它的配置项。
+ *
+ * 脚本运行时（role == "script_host"，当前是 script.host）把每个脚本的配置项平铺在同一个
+ * owner 下，配置键是 `<脚本 id>/<配置键>`；配置模型只按 owner 分节，不知道条目属于哪个
+ * 脚本。渲染时按配置键第一个 '/' 前缀把**连续**的同脚本条目收成一组，这个结构就是那份
+ * 临时视图——**每帧从 ProviderSection 现算、不写回模型**：配置读写、脏值合并、应用流程
+ * 仍只认 ConfigItem（owner + 配置键），不存在第二份归属表。
+ */
+struct ScriptConfigGroup {
+    std::string scriptId;            /**< 脚本 id；空 = 运行时自身的全局配置（键里没有 '/'）。 */
+    std::vector<ConfigItem*> items;  /**< 组内配置项；指向 ProviderSection::items，不持有所有权。 */
 };
 
 /** @brief 一个配置提供者（宿主 core 或某个实现了 shot.configurable 的插件）。 */
@@ -668,6 +683,64 @@ struct SettingsPanel::Impl {
     void renderProviderSection(ProviderSection& section);
     void renderConfigItem(ConfigItem& item, const std::string& owner);
     bool renderItemControl(ConfigItem& item, const std::string& owner);
+    /**
+     * @brief 画一批配置项的两列表格（列头 + 逐项控件 + 「恢复默认」/脏值/错误标记）。
+     *
+     * 普通提供者节与脚本分组共用：列宽、按钮、脏值/错误标记的渲染只有一份，保证「按脚本
+     * 分组」不改变任何配置项的编辑/提交行为（配置项仍按 owner + 配置键走原有读写逻辑）。
+     *
+     * @param[in] owner 提供者 id（config_list 的 owner，用于 label/tooltip 的 i18n 解析）。
+     * @param[in] items 要画的配置项；空列表不画表（调用方已做空节提示）。
+     */
+    void renderConfigItemsTable(const std::string& owner,
+                                const std::vector<ConfigItem*>& items);
+    /**
+     * @brief 判断一个配置节是否由脚本运行时宿主（metadata role == "script_host"）贡献。
+     *
+     * 按 **role** 取运行时宿主的 id、不写死 "script.host"：脚本运行时是通用角色，以后接
+     * python / wasm 运行时宿主时同一套分组逻辑可直接复用。取 id 的优先级：
+     *   1. 「插件」页分组树已认定的 `PluginTree::scriptHost` 本体行；
+     *   2. 插件清单里 `role == "script_host"` 且 id 等于 section.id 的行（本体行可能因
+     *      刷新顺序还没进树）；
+     *   3. 兜底 `section.id == "script.host"`：这是脚本运行时贡献 config_list 的固定
+     *      owner（协议身份，不是某个插件实现的硬编码），`plugin_list` 读不到 / `role`
+     *      字段缺失（老宿主）时靠它仍然能把配置分组。
+     *
+     * @param[in] section 配置提供者节。
+     * @return true = 该节的配置项应按脚本分组渲染。
+     */
+    bool isScriptHostConfigSection(const ProviderSection& section) const;
+    /**
+     * @brief 取配置项所属脚本的显示名：`Impl::scripts` 里的 name → 脚本 id。
+     *
+     * 脚本未加载 / plugin_children_list 暂时读不到（运行时被禁用/卸载、列表还没发回来）
+     * 时安静回退成 id：分组标题必须照常显示，不能因为拿不到名字就丢组或崩溃。
+     *
+     * @param[in] scriptId 配置键第一个 '/' 前的脚本 id（非空）。
+     * @return 显示名；脚本不在当前列表里时返回 scriptId 本身。
+     */
+    std::string scriptDisplayNameForConfig(const std::string& scriptId) const;
+    /**
+     * @brief 把脚本运行时的配置项按 `<脚本 id>/<配置键>` 的脚本 id 前缀分组。
+     *
+     * 保持 config_list 原有顺序：**连续**同 id 的条目归一组（运行时按脚本 id 发布配置项，
+     * 正常每组连续）；键里没有 '/' 的条目（运行时自身的全局配置）统一收进最前面的
+     * scriptId 为空的那一组。分组只产出指针视图，不复制/不改写任何配置值。
+     *
+     * @param[in] section 脚本运行时的配置节（items 非空，由调用方保证）。
+     * @return 分组视图；items 指向 section.items，调用方保证 section 在本帧存活。
+     */
+    static std::vector<ScriptConfigGroup> groupScriptConfigItems(ProviderSection& section);
+    /**
+     * @brief 画脚本运行时的配置节：运行时全局组（如有）+ 每个脚本一组。
+     *
+     * 每组 = 标题行（脚本显示名 + 灰字脚本 id / 运行时兜底标题）+ 分隔线 + 现有两列配置表。
+     * 标题行只做展示，不参与配置读写；组内条目仍走 renderConfigItem → 原有控件、脏值、
+     * 错误标红与「恢复默认」逻辑完全不变。
+     *
+     * @param[in] section 脚本运行时的配置节（items 非空；removed 的置灰由调用方负责）。
+     */
+    void renderScriptHostConfigGroups(ProviderSection& section);
     /**
      * @brief 画「插件」页签：注册表不可用/没有插件时的降级文本 + 插件管理表。
      *

@@ -35,6 +35,7 @@ plugins/settings_ui/
     ├── settings_panel.cpp          # SettingsPanel 公共接口转发 + render() 顶层框架
     ├── settings_model.cpp          # config_list 解析 + 插件清单合并 + 插件页分组树/脚本子组 + plugin_children_list 解析 + 模型刷新
     ├── settings_form.cpp           # 操作条 + 配置节 + 7 种 kind 的控件渲染
+    ├── settings_config_groups.cpp  # 配置项两列表格外壳 + 脚本运行时配置按脚本分组（组标题 = 脚本名/id）
     ├── settings_hotkey.cpp         # STRING + options="hotkey" 的"按组合键录入"控件（模态弹窗 + suspend/resume）
     ├── settings_color.cpp          # STRING + options="#..." 的颜色控件（预设色块 + 自定义取色弹窗 + hex 输入）
     ├── settings_plugin_table.cpp   # 插件管理页签（pipeline 分组树 + 脚本子组/即时启停 + 被依赖插件的禁用确认弹窗）
@@ -43,8 +44,8 @@ plugins/settings_ui/
 
 公共头一个类一个（`SettingsWindow` / `SettingsPanel` 各占一个），`*_impl.h` 与
 `settings_dialog.h` 是**内部头**：只被本插件的 `.cpp` 包含。`.cpp` 按关注点拆分
-（模型 / 表单 / 热键录入 / 插件表 / 提交、生命周期 / 图形 / 几何 / 对话框），每个文件都能一句话
-说清职责（`STYLE.md` §6.8）。
+（模型 / 表单 / 配置分组 / 热键录入 / 插件表 / 提交、生命周期 / 图形 / 几何 / 对话框），
+每个文件都能一句话说清职责（`STYLE.md` §6.8）。
 
 ## 2. 构建
 
@@ -131,6 +132,8 @@ clamp 的坐标语义与边框处理（实测确认）：GLFW 的窗口位置/�
 分「常规 / 插件」两个页签（`document/SETTINGS.md` §6）：
 
 - 「常规」：按提供者分 `CollapsingHeader` 的滚动内容，宿主 `core` 固定在最前；
+  脚本运行时（`role == "script_host"`）的配置节再**按脚本分组**（组标题 = 脚本名 + 灰字 id，
+  见 §4.6），其它提供者仍是一节一张表；
 - 「插件」：按作用域分组的插件树（pipeline → 能力小节 → 提供者 + 最后的「公共插件」），
   组头可展开/折叠（默认展开），名称下方用 `TextWrapped` 显示描述，行高由 ImGui 按
   描述换行后的高度自动撑开；`script.host` 的脚本子项以「脚本插件（script.host）」子组
@@ -351,12 +354,33 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 `metadata.i18n`），设置页直接显示；语言切换后运行时会在下次 `lists.changed(i18n_list)` 时
 重投影列表。
 
+### 4.6 配置页的脚本配置分组（`script.host`）
+
+脚本运行时把**每个脚本**的配置项平铺在同一个 `config_list` owner 下：键是
+`<脚本 id>/<配置键>`（如 `example.timestamp_watermark/enabled`），模型只按 owner 分节。
+不分组时「常规」页的 Script Host 节会连续出现多个「启用 / 日志级别 / 马赛克块大小」，
+看不出属于哪个脚本。所以「常规」页对脚本运行时的配置节做**纯渲染层**分组
+（`src/settings_config_groups.cpp`）：
+
+| 项 | 规则 |
+| --- | --- |
+| 谁是脚本运行时 | 优先 `plugin_list` 里 `role == "script_host"` 的本体行 id（插件页树已算好 `PluginTree::scriptHost`）；`plugin_list` 读不到 / 老宿主没有 `role` 字段时兜底 `owner == "script.host"`（运行时贡献 `config_list` 的协议身份），不写死某个实现 |
+| 分组 | 按 `ConfigItem.desc.key` 第一个 `/` 前的脚本 id 分组：**保持 config_list 原顺序、连续同 id 归一组**；键里没有 `/` 的条目是运行时自身的全局配置，收进「运行时」组并固定放最前（当前为空组，不显示） |
+| 组标题 | `plugin_children_list` 里同 id 的 `name`（运行时已按当前语言解析）+ 灰字脚本 id；脚本未加载 / 列表读不到时标题回退成脚本 id（不丢组、不崩） |
+| 组内容 | 标题 + 分隔线 + 与原来相同的两列表格（200px 配置项列 + 拉伸的值列）；条目仍走原有控件、脏值标记、错误标红与「恢复默认」，配置读写 /「应用」逻辑零改动 |
+| 其它提供者 | 宿主 core / 普通插件不走这个分支：仍是一节一张表，外观与行为不变 |
+
+分组标题与表格用「脚本 id + 组序号」做 ImGui id 前缀；分组视图每帧现算、**不写回模型**
+（不存在第二份归属表，组标题不参与配置读写）。已知边界：同一脚本的配置项理论上被列表拆成
+两段不相邻区间时显示成两组同名标题（顺序优先于合并）；配置项与 `plugin_children_list` 短暂
+不同步时最多是组标题显示 id / 名字换一帧，不影响任何配置项的读写。
+
 ## 5. 为什么这么设计
 
 | 决定 | 理由 |
 | --- | --- |
 | 窗口/线程/GL 上下文全在 `Impl` 里（PIMPL） | 平台/图形库类型不可能顺着契约漏给宿主；公共头连 `<GLFW/glfw3.h>` 都不包含 |
-| 一个类一个头文件，`.cpp` 按关注点拆 | 头文件是类的完整契约（`STYLE.md` §6.7/§6.8）：模型 / 表单 / 插件表 / 提交各自一个文件，改渲染不用碰模型，改窗口不用碰设置页 |
+| 一个类一个头文件，`.cpp` 按关注点拆 | 头文件是类的完整契约（`STYLE.md` §6.7/§6.8）：模型 / 表单 / 配置分组 / 插件表 / 提交各自一个文件，改渲染不用碰模型，改窗口不用碰设置页 |
 | GLFW 而不是各平台自己写窗口层 | 一套窗口/上下文/输入代码跨平台；事件循环用 `glfwWaitEventsTimeout` / `glfwWaitEvents`，宿主事件用 `glfwPostEmptyEvent` 唤醒 |
 | 事件回调只入队 + `glfwPostEmptyEvent` | 总线回调跑在宿主分发线程上，而 GLFW / ImGui 不是线程安全的；唤醒后统一在 UI 线程 drain |
 | 配置数据用 `config_list` JSON + `lists.*` 事件 | 数据形状不进 ABI（`document/LISTS.md`）：宿主只暴露只读 JSON 快照，写值与提交是事件、天然单线程；插件新增配置项设置页代码不动 |
@@ -377,6 +401,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 脚本子组从 `plugin_children_list` 的 `provides` / `scope` 现算 | 与原生插件同一套"展示位置是派生数据"原则：脚本不是注册表插件，运行时列表是唯一事实来源；`provides` 命中能力小节、`scope` 决定纯动作脚本归属，设置页不维护第二份归属表 |
 | 脚本启停走 `plugin_children.set_enabled` / `script_host.reload`，不进「应用」事务 | 脚本是运行时内部子项，宿主的 `plugin_registry` 不认识它们；塞进 `ApplyPhase` 会让"应用"状态机去等一个不属于它的异步结果，即时生效也是设计稿 §3 的明确要求 |
 | 脚本子组是否可展示由「本体行状态 + `plugin_children_list`」共同决定 | 列表服务只给数据、不给"运行时是否可用"；本体行被禁用/卸载时列表会被清空，靠 `role == "script_host"` 的行状态区分"没有脚本"与"运行时没加载"，才能给出准确降级提示 |
+| 脚本运行时的配置按脚本分组只在渲染层做 | `config_list` 是唯一数据源：分组只是按 `<脚本 id>/<配置键>` 前缀切出来的展示视图；模型、脏值合并、「应用」仍只认 owner + 配置键，脚本运行时与宿主零改动，其它提供者的表格行为也完全不变 |
 | 禁用入口插件先弹确认，设置页不自己算子插件集合 | `plugin_list` 的 `dependents` 已是宿主算好的"当前加载中、作为该插件子插件（提供它 `consumes` 的能力）"快照；设置页只决定交互（一并禁用 / 回退），级联顺序与安全兜底归宿主，数据形状不进 ABI |
 
 ## 6. 降级行为
@@ -391,6 +416,8 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | `plugin_list` 条目缺 `role` / `consumes` / `interfaces`（老宿主 / 旧条目） | 分组树不可用：没有 `pipeline_host` 行时插件页回落平铺表；描述与启停不受影响 |
 | `plugin_list` 条目缺 `dependents`（老宿主） | 子插件按空数组处理：禁用时不弹确认，走该宿主原有的行为；描述与启停不受影响 |
 | `plugin_children_list` 读不到 / 不是合法 JSON | 脚本子组不显示真实脚本（有 `script.host` 本体行时公共区只显示「运行时未加载」占位行），记一条 WARN；原生插件与配置管理不受影响 |
+| `plugin_children_list` 读不到 / 脚本未加载（配置页组标题） | 配置页仍按 `<脚本 id>/` 前缀分组，组标题回退成脚本 id（灰字 id 不重复画）；配置读写不受影响 |
+| `plugin_list` 读不到 / 条目缺 `role`（配置页分组判定） | 按固定 owner `"script.host"` 兜底识别脚本运行时，配置分组照常生效；插件页树本身按本节降级规则回落平铺表 |
 | `script.host` 被禁用 / 卸载 | 脚本列表被宿主清空：各 pipeline 的脚本子组消失，公共区脚本子组显示「运行时未加载」占位行，本体行右侧显示同一提示；重新启用后随 `plugin_list` / `plugin_children_list` 刷新自动恢复 |
 | 脚本启停 / 重新加载 5 秒等不到 `lists.changed(plugin_children_list)` | 超时兜底：状态条报超时，脚本控件恢复可点（状态以运行时列表为准，不会假装成功） |
 | 等待期间脚本被删除 / 改名 | 收到列表刷新后找不到目标脚本：状态条提示「脚本已不存在」，等待结束（不会一直置灰） |
@@ -440,6 +467,9 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
   状态（已运行/已禁用/加载中/加载失败）、「原因：%s」、「重新加载」及其提示、
   「N 个脚本（M 个加载失败）」/「运行时未加载」、成功/超时/发不出去等状态条文案；新增时
   两张表一起补，`%d` / `%s` 数量必须与中文 fallback 一致。
+- 配置页脚本分组的文案是 `settings_ui.script_config_*` key：「运行时」组标题与悬停说明、
+  组标题悬停「以下配置项属于脚本：%s」、灰字 id 的「（%s）」；同样两张表一起补，
+  printf 说明符必须与中文 fallback 一致。
 - 刷新：`lists.changed` 接受 `config_list` / `i18n_list` / `plugin_list` /
   `plugin_children_list`——语言快照变化时重读配置区与插件表，`config_list` / `plugin_list`
   变化时重读对应模型；`plugin_children_list` 变化时只重读脚本列表并重建展示树，然后结算
@@ -478,6 +508,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 - [ ] 脚本子组只从 `plugin_children_list` 读数据、只发 `plugin_children.set_enabled` / `script_host.reload`，没有把脚本混进宿主的 `plugin_registry` / 「应用」事务？
 - [ ] 脚本勾选等待 `lists.changed(plugin_children_list)` 期间控件置灰、目标行显示「处理中…」，且 5 秒超时兜底（运行时没加载时不会永久卡住）？
 - [ ] 脚本运行时被禁用/卸载时，公共区脚本子组与本体行都显示「运行时未加载」，重新启用后能随列表刷新恢复？
+- [ ] `script.host` 的配置项在「常规」页按脚本分组显示（组标题 = 脚本名 + id），脚本未加载时标题回退 id，且分组不改变任何配置项的控件/脏值/「恢复默认」行为？
 - [ ] 新增 `consumes` 接口时补了 `settings_ui.iface.<接口 id>` 的两张语言表（或确认可以直接显示 id）？
 - [ ] 事件总线回调里只做入队与唤醒，没有直接碰 GLFW / ImGui？
 - [ ] `deinit` / `host.shutdown` 返回前退订了事件总线、停了 UI 线程、销毁了窗口？

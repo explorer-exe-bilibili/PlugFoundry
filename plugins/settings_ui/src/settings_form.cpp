@@ -168,18 +168,19 @@ void SettingsPanel::Impl::renderProviderSection(ProviderSection& section) {
             ImGui::BeginDisabled();
         }
         if (!section.items.empty()) {
-            const ImGuiTableFlags tableFlags = ImGuiTableFlags_SizingStretchProp |
-                                               ImGuiTableFlags_BordersInnerH |
-                                               ImGuiTableFlags_PadOuterX;
-            if (ImGui::BeginTable("##items", 2, tableFlags)) {
-                ImGui::TableSetupColumn(tr("settings_ui.column_item", "配置项"),
-                                        ImGuiTableColumnFlags_WidthFixed, 200.0f);
-                ImGui::TableSetupColumn(tr("settings_ui.column_value", "值"),
-                                        ImGuiTableColumnFlags_WidthStretch);
+            if (isScriptHostConfigSection(section)) {
+                // 脚本运行时（role == "script_host"）把每个脚本的配置项以
+                // `<脚本 id>/<配置键>` 平铺在同一个 owner 下：按脚本分组渲染，否则连续多个
+                // 「启用 / 日志级别 / 马赛克块大小」看不出属于哪个脚本（settings_config_groups.cpp）。
+                renderScriptHostConfigGroups(section);
+            } else {
+                // 其它提供者（core / 普通插件）保持一节一张表，外观与行为与改造前一致。
+                std::vector<ConfigItem*> items;
+                items.reserve(section.items.size());
                 for (ConfigItem& item : section.items) {
-                    renderConfigItem(item, section.id);
+                    items.push_back(&item);
                 }
-                ImGui::EndTable();
+                renderConfigItemsTable(section.id, items);
             }
         }
         if (section.removed) {
