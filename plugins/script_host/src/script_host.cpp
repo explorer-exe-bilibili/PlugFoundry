@@ -116,7 +116,7 @@ void ScriptHost::start() {
     m_sandbox.pictures = paths::picturesDirectory();
     m_sandbox.scripts = m_scriptsDir;
     if (m_scriptsDir.empty()) {
-        m_log.warn("[script.host] 无法解析脚本目录（环境变量 PLUGIN_SHOT_SCRIPTS_DIR 未设置，"
+        m_log.warn("[script.host] 无法解析脚本目录（环境变量 PLUGFOUNDRY_SCRIPTS_DIR 未设置，"
                    "且拿不到插件 DLL 路径），本次运行没有脚本");
     } else if (!pathExists(m_scriptsDir)) {
         // 目录不存在属于正常情况（用户没放脚本），所以用 INFO 而不是 WARN。

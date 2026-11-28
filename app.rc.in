@@ -21,7 +21,7 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName",        "@PROJECT_COMPANY@"
-            VALUE "FileDescription",    "Plugin-shot"
+            VALUE "FileDescription",    "PlugFoundry"
             VALUE "FileVersion",        "@PROJECT_VERSION_STRING@.@PROJECT_VERSION_BUILD@"
             VALUE "InternalName",       "@PROJECT_NAME@"
             VALUE "LegalCopyright",     "@PROJECT_COPYRIGHT@"
@@ -40,7 +40,7 @@ BEGIN
         BLOCK "080404b0"
         BEGIN
             VALUE "CompanyName",        "@PROJECT_COMPANY@"
-            VALUE "FileDescription",    "Plugin-shot 截图工具"
+            VALUE "FileDescription",    "PlugFoundry 截图工具"
             VALUE "FileVersion",        "@PROJECT_VERSION_STRING@.@PROJECT_VERSION_BUILD@"
             VALUE "InternalName",       "@PROJECT_NAME@"
             VALUE "LegalCopyright",     "@PROJECT_COPYRIGHT@"

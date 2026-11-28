@@ -2,7 +2,7 @@
 #  smoke_cursor_capture.ps1 —— 抓屏合成鼠标光标冒烟（screen_capture + include_cursor）
 #
 #  断言（全部在交互桌面上真机验证）：
-#    · 把光标 SetCursorPos 到主屏内两个已知点，各跑一次 `Plugin-shot.exe --capture`
+#    · 把光标 SetCursorPos 到主屏内两个已知点，各跑一次 `PlugFoundry.exe --capture`
 #      （0.2.0 起这是 capture.pipeline 插件通过 cli_command_list 贡献的别名，
 #       等价于 `--publish capture.request --expect capture.done --fail capture.failed`）；
 #    · 两次都 exit 0、都产生了新的截图文件；

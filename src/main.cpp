@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
     // 命令行解析：宿主只认通用原语（--publish / --quit / --settings / 插件别名），
     // 不硬编码任何业务主题；纯文本解析，不碰宿主。
     // 自检模式必须在 core::getAppPath()/getDataPath() 之前分流：runPluginTest 内部
-    // 先把 PLUGIN_SHOT_DATA_DIR 指向临时目录再解析 dataPath，隔离才生效。
+    // 先把 PLUGFOUNDRY_DATA_DIR 指向临时目录再解析 dataPath，隔离才生效。
     const Host::CliOptions cli = Host::CliCommand::parse(argc, argv);
     if (cli.mode == Host::CliMode::Help) {
         Host::CliCommand::printUsage(std::cout);
@@ -153,6 +153,14 @@ int main(int argc, char** argv) {
     }
     if (ec) {
         spdlog::warn("Cannot create data directory {}: {}", core::dataPath, ec.message());
+    }
+    // 数据目录迁移/回退的提示：getDataPath() 早于日志初始化，只能等 logger 就绪后输出。
+    if (!core::dataPathNotice.empty()) {
+        if (core::dataPathNoticeIsWarning) {
+            spdlog::warn("{}", core::dataPathNotice);
+        } else {
+            spdlog::info("{}", core::dataPathNotice);
+        }
     }
 
     // 配置文件在插件加载之前读：插件加载阶段要读 plugins.disabled，配置目录

@@ -4,9 +4,9 @@
 //  plugins/session_control/include/control_service.h —— D-Bus 会话服务
 //
 //  在会话总线上暴露
-//    bus name   org.pluginshot.Control
-//    object     /org/pluginshot/Control
-//    interface  org.pluginshot.Control
+//    bus name   org.plugfoundry.Control
+//    object     /org/plugfoundry/Control
+//    interface  org.plugfoundry.Control
 //  方法 Capture() / CaptureRegion() / OpenSettings() / CaptureLong() 都返回
 //  (b ok, s message)，实现只是把方法翻译成事件总线主题——不直接调用任何插件。
 //

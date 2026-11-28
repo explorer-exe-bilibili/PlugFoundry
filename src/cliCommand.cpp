@@ -508,7 +508,7 @@ CliOptions CliCommand::parse(int argc, char** argv) {
 }
 
 void CliCommand::printUsage(std::ostream& out) {
-    out << "用法: Plugin-shot [选项]\n"
+    out << "用法: PlugFoundry [选项]\n"
            "选项:\n"
            "  --settings              打开设置页并继续运行（调试入口）\n"
            "  --quit                  发布 app.quit 事件后正常退出\n"

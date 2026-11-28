@@ -1,7 +1,7 @@
 // 托盘图标的来源与刷新：宿主应用图标（默认）/ `icon` 配置的 .ico 文件 / 系统兜底。
 //
-// 为什么默认用宿主图标：托盘是"Plugin-shot 的入口"，应该显示整个应用的图标。
-// 宿主 exe 的 app.rc 里有 `IDI_ICON1 ICON "Plugin-shot.ico"`——这是**命名资源**，
+// 为什么默认用宿主图标：托盘是"PlugFoundry 的入口"，应该显示整个应用的图标。
+// 宿主 exe 的 app.rc 里有 `IDI_ICON1 ICON "PlugFoundry.ico"`——这是**命名资源**，
 // 所以 LoadIconW 要按资源名字符串找；有的工程会写成 `1 ICON ...`（数字 ID 1），
 // 这里两种都试（先名字、再数字 ID 1），避免宿主换 rc 写法后托盘突然掉图标。
 // 在插件 DLL 里 GetModuleHandleW(nullptr) 拿到的是宿主 exe 模块，不是本插件 DLL。
@@ -31,7 +31,7 @@
 namespace tray {
 namespace {
 
-// 宿主 exe 的图标资源名：app.rc.in 里 `IDI_ICON1 ICON "Plugin-shot.ico"` 是命名资源。
+// 宿主 exe 的图标资源名：app.rc.in 里 `IDI_ICON1 ICON "PlugFoundry.ico"` 是命名资源。
 constexpr wchar_t kHostIconResourceName[] = L"IDI_ICON1";
 
 // 兼容宿主把 rc 写成数字 ID 的写法：`1 ICON "..."`。

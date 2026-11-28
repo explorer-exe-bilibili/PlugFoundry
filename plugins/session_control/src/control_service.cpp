@@ -234,7 +234,7 @@ void ControlServiceImpl::onBusAcquired(GDBusConnection* busConnection) {
     // 不能写成 const 指针；GDBus 注册期间会自己 ref 一份，注销对象后才释放。
     GDBusInterfaceInfo* iface = g_dbus_node_info_lookup_interface(parsed, kInterfaceName);
     if (iface == nullptr) {
-        log.warn("[session_control] D-Bus 接口描述里找不到 org.pluginshot.Control");
+        log.warn("[session_control] D-Bus 接口描述里找不到 org.plugfoundry.Control");
         g_dbus_node_info_unref(parsed);
         return;
     }
@@ -251,7 +251,7 @@ void ControlServiceImpl::onBusAcquired(GDBusConnection* busConnection) {
     connection = static_cast<GDBusConnection*>(g_object_ref(busConnection));
     registrationId = registration;
     nodeInfo = parsed;  // 注销对象后再 unref；持有引用比依赖 GDBus 内部复制更稳
-    log.debug("[session_control] D-Bus 对象已注册：/org/pluginshot/Control");
+    log.debug("[session_control] D-Bus 对象已注册：/org/plugfoundry/Control");
 }
 
 void ControlServiceImpl::onNameAcquired(const char* name) {

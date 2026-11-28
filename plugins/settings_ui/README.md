@@ -450,7 +450,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
   `shot::I18n(host, "settings_ui.main")` + `loadTables()`，并把只读解析器经
   `SettingsPanel::setI18n()` 借给面板；`stop()` 在 UI 线程 join 之后先
   `setI18n(nullptr)` 再销毁解析器。
-- 自己文案用 `Impl::tr(key, 中文兜底)`；窗口标题 `Plugin-shot 设置 / Plugin-shot Settings`
+- 自己文案用 `Impl::tr(key, 中文兜底)`；窗口标题 `PlugFoundry 设置 / PlugFoundry Settings`
   也按当前语言生成。
 - 配置区按**谁渲染谁解析**：`config_list` 的 `label`/`tooltip` 与 ENUM 候选值都可能
   是文本 key，渲染时 `Impl::resolve(owner, 值)` → `i18n_list[(owner,值)] ?? 值`。

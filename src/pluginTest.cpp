@@ -41,7 +41,7 @@
 //  pluginTest.cpp —— `--test-plugin` 自检模式的编排
 //
 //  这个文件只负责"把真实宿主装起来"和"把结果说清楚"：
-//    1. 解析参数、建隔离数据目录并设置 PLUGIN_SHOT_DATA_DIR（必须在 getDataPath 之前）；
+//    1. 解析参数、建隔离数据目录并设置 PLUGFOUNDRY_DATA_DIR（必须在 getDataPath 之前）；
 //    2. 把被测 DLL 与能找到的依赖提供者拷进 <dataDir>/plugins（保持平铺/包目录结构）；
 //    3. 初始化真实的日志 / 配置 / HostRuntime（PluginManager 扫描→校验→依赖→加载）；
 //    4. 调 pluginTestChecks.cpp 做逐插件检查；
@@ -72,8 +72,8 @@ using Host::PluginTestReport;
 using Host::PluginTestStatus;
 using Host::pluginTestStatusName;
 
-constexpr char kTestRootDirName[] = "plugin-shot-test"; /**< 系统临时目录下的自检根目录。 */
-constexpr char kDataDirEnvName[] = "PLUGIN_SHOT_DATA_DIR"; /**< 隔离数据目录环境变量。 */
+constexpr char kTestRootDirName[] = "plugfoundry-test"; /**< 系统临时目录下的自检根目录。 */
+constexpr char kDataDirEnvName[] = "PLUGFOUNDRY_DATA_DIR"; /**< 隔离数据目录环境变量。 */
 constexpr int kDefaultTimeoutMs = 30000; /**< 默认整体超时。 */
 constexpr int kMaxTimeoutMs = 600000;    /**< --timeout-ms 上限，防止手滑写个天文数字。 */
 constexpr std::size_t kLogTailLines = 60; /**< 失败时从 host.log 里回显的行数。 */
@@ -132,7 +132,7 @@ void stopWatchdog() {
 
 /** @brief 测试模式用法（错误走 stderr，--help 走 stdout）。 */
 void printTestUsage(std::ostream& out) {
-    out << "用法: Plugin-shot --test-plugin <dll> [选项]\n"
+    out << "用法: PlugFoundry --test-plugin <dll> [选项]\n"
         << "选项:\n"
         << "  --test-plugin <dll>   被测插件 DLL/SO（必需；也可写 --test-plugin=<dll>）\n"
         << "  --json                把结构化 JSON 输出到 stdout（人类摘要改写进日志）\n"
@@ -380,7 +380,7 @@ bool resolveSourceDll(const std::string& argument, fs::path& out, std::string& e
 }
 
 /**
- * @brief 建隔离数据目录：<系统临时目录>/plugin-shot-test/<pid>-<毫秒>。
+ * @brief 建隔离数据目录：<系统临时目录>/plugfoundry-test/<pid>-<毫秒>。
  * @param[out] dataDir 创建成功的目录。
  * @param[out] error   失败原因。
  * @return true = 已创建（含 plugins 子目录）。
@@ -403,7 +403,7 @@ bool createIsolatedDataDir(fs::path& dataDir, std::string& error) {
 }
 
 /**
- * @brief 设置 PLUGIN_SHOT_DATA_DIR，让 core::getDataPath() 指向隔离目录。
+ * @brief 设置 PLUGFOUNDRY_DATA_DIR，让 core::getDataPath() 指向隔离目录。
  *
  * 必须在 getDataPath() 之前调用；Windows 用 _putenv_s、POSIX 用 setenv。
  * @param[in]  dataDir 隔离数据目录。
@@ -825,7 +825,7 @@ json checkToJson(const PluginTestCheck& check) {
 json buildReportJson(const PluginTestReport& report, const PluginTestOptions& options,
                      int exitCode, const PluginTestCheckCounts& totals) {
     json root = json::object();
-    root["tool"] = "plugin-shot-test";
+    root["tool"] = "plugfoundry-test";
     root["version"] = VERSION_STRING;
     root["versionFull"] = VERSION_FULL;
     root["abiComment"] = report.abiComment;
@@ -909,7 +909,7 @@ void appendCheckDetails(std::ostringstream& out, const std::vector<PluginTestChe
 std::string buildHumanSummary(const PluginTestReport& report, const PluginTestOptions& options,
                               int exitCode, const PluginTestCheckCounts& totals) {
     std::ostringstream out;
-    out << "== Plugin-shot 插件自检（" << (report.result == "pass" ? "PASS" : "FAIL") << "）==\n";
+    out << "== PlugFoundry 插件自检（" << (report.result == "pass" ? "PASS" : "FAIL") << "）==\n";
     out << "被测 DLL: " << report.dll << "\n";
     out << "隔离数据目录: " << report.dataDir
         << (options.keepData ? "（保留，--keep-data）" : "（结束后删除）") << "\n";
@@ -991,7 +991,7 @@ int runPluginTest(int argc, char** argv) {
                       << ec.message() << "\n";
             return;
         }
-        // 顺手清掉空的父目录（<临时目录>/plugin-shot-test）；还有别的自检在跑时删不掉，
+        // 顺手清掉空的父目录（<临时目录>/plugfoundry-test）；还有别的自检在跑时删不掉，
         // 属正常（fs::remove 只删空目录，失败忽略）。
         std::error_code parentEc;
         fs::remove(dataDir.parent_path(), parentEc);

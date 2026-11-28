@@ -25,7 +25,7 @@ namespace hotkey {
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"PluginShotHotkeyWnd"; /**< 进程内唯一；类不随 DLL 卸载消失，必须显式注销。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 热键";     /**< 隐藏窗口标题，只排障用、不显示给用户，故不进 i18n。 */
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 热键";     /**< 隐藏窗口标题，只排障用、不显示给用户，故不进 i18n。 */
 
 }  // namespace
 

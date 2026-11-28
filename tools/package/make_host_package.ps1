@@ -5,10 +5,10 @@
 #    powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1
 #    powershell ... -Version 0.3.0 -BinDir build\Windows\bin -OutDir dist
 #
-#  产物：dist\Plugin-shot-<版本>-win64.zip 与同目录 .sha256（sha256sum 格式）。
+#  产物：dist\PlugFoundry-<版本>-win64.zip 与同目录 .sha256（sha256sum 格式）。
 #
 #  只打包宿主运行必需的东西（对齐 0.2.0 发布包；静态混合布局）：
-#    Plugin-shot.exe / Plugin-shot.ico
+#    PlugFoundry.exe / PlugFoundry.ico
 #    files\（内置语言包目录结构，含外部包与 README）
 #    plugins\<name>.dll（平铺插件：自身静态链接依赖）
 #    plugins\<pkg>\（包目录插件：DLL + 私有 runtime\ 动态依赖，例如 opencv_provider）
@@ -24,7 +24,7 @@
 #  UTF-8 BOM + CRLF；路径一律用 Join-Path 拼，避免中文路径下字符串拼接出错。
 # ============================================================================
 param(
-    [string]$Version = '0.2.0',
+    [string]$Version = '0.3.0',
     [string]$BinDir = 'build\Windows\bin',
     [string]$OutDir = 'dist',
     [switch]$KeepStage
@@ -41,12 +41,12 @@ function Resolve-Under([string]$Path) {
 
 $BinFull = Resolve-Under $BinDir
 $OutFull = Resolve-Under $OutDir
-$Exe = Join-Path $BinFull 'Plugin-shot.exe'
+$Exe = Join-Path $BinFull 'PlugFoundry.exe'
 if (-not (Test-Path -LiteralPath $Exe)) {
     throw "找不到宿主产物：$Exe（先做 Release 构建：见 AGENTS.md §6）"
 }
 
-$PackageName = "Plugin-shot-$Version-win64"
+$PackageName = "PlugFoundry-$Version-win64"
 $StageRoot = Join-Path $OutFull 'staging'
 $Stage = Join-Path $StageRoot $PackageName
 $ZipPath = Join-Path $OutFull "$PackageName.zip"
@@ -65,7 +65,7 @@ function Copy-Required([string]$Path, [string]$Destination) {
 
 # --- 1. 宿主 exe / 图标 ------------------------------------------------------
 Copy-Required $Exe $Stage
-$Icon = Join-Path $BinFull 'Plugin-shot.ico'
+$Icon = Join-Path $BinFull 'PlugFoundry.ico'
 if (Test-Path -LiteralPath $Icon) { Copy-Item -LiteralPath $Icon -Destination $Stage -Force }
 
 # 静态混合布局：bin 根目录必须零第三方 DLL（旧动态布局会在这里有一堆 vcpkg DLL）。
@@ -152,9 +152,9 @@ if (Test-Path -LiteralPath $Licenses) {
 
 # 简短的包内说明：用户解压后第一眼知道怎么打开。
 $QuickStart = @"
-Plugin-shot $Version（Windows x64 便携版）
+PlugFoundry $Version（Windows x64 便携版）
 1. 解压到任意目录（不要只把 exe 拖出来，插件与语言包在子目录里）。
-2. 运行 Plugin-shot.exe。默认在托盘里，右键托盘图标截屏/设置。
+2. 运行 PlugFoundry.exe。默认在托盘里，右键托盘图标截屏/设置。
 3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；语言包在 files\lang\。
    插件说明见 README。
 许可证：Apache-2.0（LICENSE）；第三方组件见 NOTICE 与 THIRD_PARTY_LICENSES\。

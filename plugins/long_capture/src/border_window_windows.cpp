@@ -49,7 +49,7 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"PluginShotLongCaptureBorder";
 
 /** @brief 窗口标题（无边框，只在排障/任务管理器里可见）。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 长截图选区边框";
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 长截图选区边框";
 
 /** @brief SetThreadDpiAwarenessContext 的签名；运行期从 user32 解析，避免老系统加载失败。 */
 using SetThreadDpiAwarenessContextFn = DPI_AWARENESS_CONTEXT(WINAPI*)(DPI_AWARENESS_CONTEXT);

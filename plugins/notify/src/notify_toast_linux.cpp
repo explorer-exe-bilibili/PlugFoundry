@@ -12,7 +12,7 @@
 //
 // 应用名编码：通知头部的应用名不是我们拼的文本，而是桌面通知服务按 D-Bus 发送方/
 // `.desktop` 关联推断的；没有关联时它会回退到窗口标题（本地化的中文），并按 Latin-1
-// 渲染成乱码。所以每条通知都显式 `notify_notification_set_app_name("Plugin-shot")` +
+// 渲染成乱码。所以每条通知都显式 `notify_notification_set_app_name("PlugFoundry")` +
 // `desktop-entry` hint（见 README §4.3），标题/正文仍然是正常 UTF-8。
 //
 // 失败降级：没有 D-Bus 会话、没有通知守护进程、用户关了通知，show 返回 FALSE
@@ -105,16 +105,16 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
 
     // libnotify 的全局初始化必须在创建通知之前；失败通常意味着没有 D-Bus 会话
     // （例如从 cron/ssh 启动），此时保留插件但提示不可用，不升级成加载失败。
-    if (!notify_init("Plugin-shot")) {
+    if (!notify_init("PlugFoundry")) {
         shot::Logger(host).warn("[notify] notify_init 失败（没有 D-Bus 会话？），桌面通知不可用");
         return false;
     }
     m_impl->initialized = true;
     // 通知头部的应用名：libnotify 在缺少 .desktop 关联时会回退到进程/窗口标题，而我们的
-    // 窗口标题是本地化的中文（如「Plugin-shot 设置」），桌面通知服务按 Latin-1 渲染就会
-    // 变成乱码（实测 Ubuntu 24 GNOME：`Plugin-shot è®¾ç½®`）。这里先设一个 GLib 全局
+    // 窗口标题是本地化的中文（如「PlugFoundry 设置」），桌面通知服务按 Latin-1 渲染就会
+    // 变成乱码（实测 Ubuntu 24 GNOME：`PlugFoundry è®¾ç½®`）。这里先设一个 GLib 全局
     // ASCII 应用名兜底，showNotification 里还会给每条通知显式设 app_name + desktop-entry。
-    g_set_application_name("Plugin-shot");
+    g_set_application_name("PlugFoundry");
 
     // 两个主题都要订阅：成功和失败是两条独立事件，不能因为第一条订上就短路掉第二条。
     // 任意一条失败都退回半订阅状态，避免用户只看到成功、看不到失败原因。
@@ -267,10 +267,10 @@ void NotifyToast::Impl::showNotification(const std::string& title, const std::st
         return;
     }
     // 通知头部（应用名）必须是 ASCII 且稳定：显式设置 app_name，避免 libnotify 回退到
-    // 本地化窗口标题；再附 desktop-entry hint，桌面上有 plugin-shot.desktop 时 GNOME/KDE
+    // 本地化窗口标题；再附 desktop-entry hint，桌面上有 plugfoundry.desktop 时 GNOME/KDE
     // 会用它取图标与显示名（没有这个文件也只是被忽略，不影响通知本身）。
-    notify_notification_set_app_name(notification, "Plugin-shot");
-    (void)notify_notification_set_hint_string(notification, "desktop-entry", "plugin-shot");
+    notify_notification_set_app_name(notification, "PlugFoundry");
+    (void)notify_notification_set_hint_string(notification, "desktop-entry", "plugfoundry");
     notify_notification_set_timeout(notification, kNotificationTimeoutMs);
     notify_notification_set_urgency(notification,
                                     failure ? NOTIFY_URGENCY_CRITICAL : NOTIFY_URGENCY_NORMAL);

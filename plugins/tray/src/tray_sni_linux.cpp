@@ -195,7 +195,7 @@ GVariant* TrayIcon::Impl::onSniGetProperty(GDBusConnection* /*connection*/, cons
         }
         if (name == "Title") {
             // 悬停提示：与 Windows 的 NIF_TIP 用同一套文案 key；i18n 不可用时退回中文。
-            const char* fallback = "Plugin-shot 托盘";
+            const char* fallback = "PlugFoundry 托盘";
             const char* text =
                 (impl->i18n != nullptr) ? impl->i18n->tr("tray.tooltip", fallback) : fallback;
             return g_variant_new_string((text != nullptr) ? text : fallback);

@@ -1,4 +1,4 @@
-// D-Bus 接口描述与方法的翻译表：org.pluginshot.Control → 事件总线主题。
+// D-Bus 接口描述与方法的翻译表：org.plugfoundry.Control → 事件总线主题。
 //
 //   Capture()        → capture.request（空负载 = 整屏）
 //   CaptureRegion()  → capture.request {"mode":"region"}（请开始框选；流水线忽略，
@@ -47,7 +47,7 @@ const MethodBinding kMethodBindings[] = {
 };
 
 const char kIntrospectionXml[] = R"xml(<node>
-  <interface name="org.pluginshot.Control">
+  <interface name="org.plugfoundry.Control">
     <method name="Capture">
       <arg type="b" name="ok" direction="out"/>
       <arg type="s" name="message" direction="out"/>

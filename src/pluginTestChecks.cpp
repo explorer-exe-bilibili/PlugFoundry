@@ -977,7 +977,7 @@ void checkEventDispatch(const fs::path& dataDir, std::vector<PluginTestCheck>& c
     };
     const json failedPayload = json{
         {"stage", "capture"},
-        {"reason", "plugin-shot-test dry run"},
+        {"reason", "plugfoundry-test dry run"},
     };
     const bool donePublished = publishJsonEvent(kCaptureDoneTopic, donePayload);
     const bool failedPublished = publishJsonEvent(kCaptureFailedTopic, failedPayload);

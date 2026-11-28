@@ -35,14 +35,14 @@ const char* const kLangTables[] = {
     R"json("plugin.description":"Linux/Wayland 的截屏触发入口：把会话总线上的 D-Bus 方法翻译成事件总线主题（替代全局热键）",)json"
     R"json("config.enabled.label":"启用 D-Bus 控制",)json"
     R"json("config.enabled.tooltip":)json"
-    R"json("在会话总线注册 org.pluginshot.Control；Wayland 下用桌面「自定义快捷键」)json"
+    R"json("在会话总线注册 org.plugfoundry.Control；Wayland 下用桌面「自定义快捷键」)json"
     R"json(执行 gdbus call 触发截图，关掉即注销名称"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Session Control",)json"
     R"json("plugin.description":"Capture trigger for Linux/Wayland: turns D-Bus methods on the session bus into event-bus topics",)json"
     R"json("config.enabled.label":"Enable D-Bus control",)json"
     R"json("config.enabled.tooltip":)json"
-    R"json("Exposes org.pluginshot.Control on the session bus so a desktop custom shortcut can )json"
+    R"json("Exposes org.plugfoundry.Control on the session bus so a desktop custom shortcut can )json"
     R"json(trigger capture via gdbus; turning it off withdraws the name"})json",
 };
 
@@ -129,14 +129,14 @@ void SessionControlPlugin::applyEnabled(bool enabled) {
             return;  // ControlService 已经记录具体原因
         }
         shot::Logger(m_host).info(
-            "[session_control] D-Bus 服务已启动，正在申请名称 org.pluginshot.Control");
+            "[session_control] D-Bus 服务已启动，正在申请名称 org.plugfoundry.Control");
     } else {
         if (!m_service.running()) {
             return;  // 已经关着：不重复报"已关闭"
         }
         m_service.stop();
         shot::Logger(m_host).info(
-            "[session_control] D-Bus 入口已关闭：org.pluginshot.Control 已注销");
+            "[session_control] D-Bus 入口已关闭：org.plugfoundry.Control 已注销");
     }
 }
 

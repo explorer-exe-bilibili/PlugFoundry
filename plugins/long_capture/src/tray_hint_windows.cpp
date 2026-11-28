@@ -39,7 +39,7 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"PluginShotLongCaptureHint";
 
 /** @brief 隐藏窗口标题：只排障用，不显示给用户，故不进 i18n。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 长截图提示";
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 长截图提示";
 
 /** @brief 占位图标 id（同一窗口内唯一）。 */
 constexpr UINT kIconId = 1;
@@ -171,7 +171,7 @@ bool TrayHint::Impl::addIcon(HWND wnd) {
     data.uID = kIconId;
     data.uFlags = NIF_ICON | NIF_TIP | NIF_STATE;
     data.hIcon = icon;
-    wcsncpy_s(data.szTip, L"Plugin-shot 长截图", _TRUNCATE);
+    wcsncpy_s(data.szTip, L"PlugFoundry 长截图", _TRUNCATE);
     data.dwState = NIS_HIDDEN;
     data.dwStateMask = NIS_HIDDEN;
     if (!Shell_NotifyIconW(NIM_ADD, &data)) {

@@ -97,7 +97,7 @@ struct QueuedEvent {
 inline constexpr UINT kTrayIconId = 1;
 
 /** @brief 托盘图标鼠标悬停提示的默认值（i18n 不可用时的中文兜底）。 */
-inline constexpr char kTooltipFallback[] = "Plugin-shot 托盘";
+inline constexpr char kTooltipFallback[] = "PlugFoundry 托盘";
 
 /**
  * @brief TrayIcon 的实现：窗口句柄、线程握手、事件队列、托盘图标状态都在这里。

@@ -24,9 +24,9 @@ namespace detail {
 
 // D-Bus 坐标：bus name 与 object path 用同一个字符串，interface 名也相同。
 // GDBus 的方法回调里会核对 interface；这里集中成常量，避免两处拼写漂移。
-inline constexpr char kBusName[] = "org.pluginshot.Control";
-inline constexpr char kObjectPath[] = "/org/pluginshot/Control";
-inline constexpr char kInterfaceName[] = "org.pluginshot.Control";
+inline constexpr char kBusName[] = "org.plugfoundry.Control";
+inline constexpr char kObjectPath[] = "/org/plugfoundry/Control";
+inline constexpr char kInterfaceName[] = "org.plugfoundry.Control";
 
 /**
  * @brief ControlService 的实现状态：一条专用线程 + 私有 GMainContext + D-Bus 注册句柄。

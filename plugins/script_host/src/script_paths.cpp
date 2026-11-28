@@ -78,6 +78,49 @@ std::string normalizePath(const std::string& path, const std::string& base) {
     return stripTrailingSeparators(fromPath(canonical));
 }
 
+/**
+ * @brief 读环境变量。
+ * @param[in] name 变量名。
+ * @return 变量值；未设置或为空串时返回 nullptr（空串视为未设置）。
+ */
+const char* readEnv(const char* name) {
+    const char* value = std::getenv(name);
+    return (value != nullptr && value[0] != '\0') ? value : nullptr;
+}
+
+/** @brief 判断路径是否为已存在的目录（不抛异常）。 */
+bool directoryExists(const std::string& path) {
+    std::error_code ec;
+    return std::filesystem::is_directory(toPath(path), ec) && !ec;
+}
+
+/**
+ * @brief 用户目录的父路径：Windows 为 %LOCALAPPDATA%，POSIX 为 $HOME。
+ * @return 路径（末尾无分隔符）；取不到时返回空串。
+ */
+std::string userBaseDirectory() {
+#ifdef _WIN32
+    PWSTR raw = nullptr;
+    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw))) {
+        const std::string localAppData = narrow(raw != nullptr ? raw : L"");
+        ::CoTaskMemFree(raw);
+        if (!localAppData.empty()) {
+            return stripTrailingSeparators(localAppData);
+        }
+    }
+    // KnownFolder 拿不到（极老系统/服务账号）：退回 %USERPROFILE%\AppData\Local。
+    if (const char* profile = readEnv("USERPROFILE")) {
+        return stripTrailingSeparators(std::string(profile) + "\\AppData\\Local");
+    }
+    return {};
+#else
+    if (const char* home = readEnv("HOME")) {
+        return stripTrailingSeparators(home);
+    }
+    return {};
+#endif
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -172,8 +215,12 @@ std::string moduleDirectory() {
 }
 
 std::string scriptsDirectory() {
-    const char* overridePath = std::getenv("PLUGIN_SHOT_SCRIPTS_DIR");
-    if (overridePath != nullptr && overridePath[0] != '\0') {
+    // 0.3.0 起变量改名为 PLUGFOUNDRY_SCRIPTS_DIR；旧 PLUGIN_SHOT_SCRIPTS_DIR 只作兼容回退。
+    const char* overridePath = readEnv("PLUGFOUNDRY_SCRIPTS_DIR");
+    if (overridePath == nullptr) {
+        overridePath = readEnv("PLUGIN_SHOT_SCRIPTS_DIR");
+    }
+    if (overridePath != nullptr) {
         return normalizePath(overridePath, std::filesystem::current_path().string());
     }
     const std::string directory = moduleDirectory();
@@ -190,38 +237,34 @@ std::string scriptsDirectory() {
 }
 
 std::string dataDirectory() {
-    const char* overridePath = std::getenv("PLUGIN_SHOT_DATA_DIR");
-    if (overridePath != nullptr && overridePath[0] != '\0') {
+    // 与宿主 src/base.cpp 同一套优先级：新变量优先，旧变量兼容回退（新变量已设置时不读旧变量）。
+    const char* overridePath = readEnv("PLUGFOUNDRY_DATA_DIR");
+    if (overridePath == nullptr) {
+        overridePath = readEnv("PLUGIN_SHOT_DATA_DIR");
+    }
+    if (overridePath != nullptr) {
         return stripTrailingSeparators(overridePath);
     }
+    const std::string base = userBaseDirectory();
+    if (base.empty()) {
+        // 极端环境（无 HOME/USERPROFILE）：退回当前目录，至少不是空串。
+        std::error_code ec;
+        const std::string current = std::filesystem::current_path(ec).string();
+        return stripTrailingSeparators((ec ? std::string(".") : current) + "/PlugFoundry");
+    }
 #ifdef _WIN32
-    PWSTR raw = nullptr;
-    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw))) {
-        const std::string localAppData = narrow(raw != nullptr ? raw : L"");
-        ::CoTaskMemFree(raw);
-        if (!localAppData.empty()) {
-            return stripTrailingSeparators(localAppData + "\\plugin-shot");
-        }
-    }
-    // KnownFolder 拿不到（极老系统/服务账号）：退回 %USERPROFILE%\AppData\Local。
-    const char* profile = std::getenv("USERPROFILE");
-    if (profile != nullptr && profile[0] != '\0') {
-        return stripTrailingSeparators(std::string(profile) +
-                                       "\\AppData\\Local\\plugin-shot");
-    }
+    const std::string target = stripTrailingSeparators(base + "\\PlugFoundry");
+    const std::string legacy = stripTrailingSeparators(base + "\\plugin-shot");
 #else
-    const char* home = std::getenv("HOME");
-    if (home != nullptr && home[0] != '\0') {
-        return stripTrailingSeparators(std::string(home) + "/.plugin-shot");
-    }
+    const std::string target = stripTrailingSeparators(base + "/.PlugFoundry");
+    const std::string legacy = stripTrailingSeparators(base + "/.plugin-shot");
 #endif
-    // 极端环境（无 HOME/USERPROFILE）：退回当前目录下的 plugin-shot，至少不是空串。
-    std::error_code ec;
-    const std::string current = std::filesystem::current_path(ec).string();
-    if (!ec) {
-        return stripTrailingSeparators(current + "/plugin-shot");
+    // 镜像宿主的数据目录结果：宿主启动时已把旧目录一次性迁移到新目录；迁移失败时
+    // 宿主回退读旧目录（此时新目录不存在），这里跟它选同一个，脚本 fs 白名单才不会误判。
+    if (!directoryExists(target) && directoryExists(legacy)) {
+        return legacy;
     }
-    return "plugin-shot";
+    return target;
 }
 
 std::string picturesDirectory() {

@@ -2,7 +2,7 @@
 setlocal EnableExtensions
 
 set "NAME=%~1"
-if "%NAME%"=="" set "NAME=Plugin-shot"
+if "%NAME%"=="" set "NAME=PlugFoundry"
 set "EXE_NAME=%NAME%.exe"
 
 rem 先看进程在不在，不在就直接成功退出（避免 tasklist/taskkill 报错）

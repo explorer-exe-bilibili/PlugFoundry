@@ -211,8 +211,8 @@ bool ClipboardX11::Impl::setup() {
     multipleAtom = XInternAtom(display, "MULTIPLE", False);
     pngAtom = XInternAtom(display, "image/png", False);
     uriListAtom = XInternAtom(display, "text/uri-list", False);
-    timeAtom = XInternAtom(display, "_PLUGIN_SHOT_TIME", False);
-    selfCheckAtom = XInternAtom(display, "_PLUGIN_SHOT_SELF_CHECK", False);
+    timeAtom = XInternAtom(display, "_PLUGFOUNDRY_TIME", False);
+    selfCheckAtom = XInternAtom(display, "_PLUGFOUNDRY_SELF_CHECK", False);
     if (clipboardAtom == None || targetsAtom == None || timestampAtom == None ||
         multipleAtom == None || pngAtom == None || uriListAtom == None || timeAtom == None ||
         selfCheckAtom == None) {

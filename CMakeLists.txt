@@ -22,15 +22,15 @@ cmake_minimum_required(VERSION 3.20)
 # ============================================================================
 
 # --- 项目标识 ------------------------------------------------
-set(PROJECT_NAME                  "Plugin-shot")            # 项目名称 = 可执行文件名
+set(PROJECT_NAME                  "PlugFoundry")            # 项目名称 = 可执行文件名（中文品牌「插件工坊」）
 set(PROJECT_DESCRIPTION           "A plugin-based screenshot tool where the host only loads, validates and dispatches; every capability is a plugin")
-set(PROJECT_HOMEPAGE_URL          "https://github.com/explorer-exe-bilibili/Plugin-shot")
-set(PROJECT_COMPANY               "Plugin-shot contributors")           # 出现在 exe 属性的 CompanyName
-set(PROJECT_COPYRIGHT             "Copyright (C) 2026 Plugin-shot contributors")   # 出现在 LegalCopyright
+set(PROJECT_HOMEPAGE_URL          "https://github.com/explorer-exe-bilibili/PlugFoundry")
+set(PROJECT_COMPANY               "PlugFoundry contributors")           # 出现在 exe 属性的 CompanyName
+set(PROJECT_COPYRIGHT             "Copyright (C) 2026 PlugFoundry contributors")   # 出现在 LegalCopyright
 
 # --- 版本号 --------------------------------------------------
 set(PROJECT_VERSION_MAJOR         0)
-set(PROJECT_VERSION_MINOR         2)
+set(PROJECT_VERSION_MINOR         3)
 set(PROJECT_VERSION_PATCH         0)
 set(PROJECT_VERSION_BUILD         0)      # 构建号，会被 build_number.txt 覆盖
 
@@ -892,7 +892,7 @@ if(WIN32)
             "-DPLUGIN_TEMPLATES_DIR=${PLUGIN_SDK_TOOLS_DIR}/templates"
             "-DPLUGIN_DEMOS_DIR=${PLUGIN_SDK_TOOLS_DIR}/demos"
             "-DPIPELINE_SDK_DIR=${PLUGIN_SDK_TOOLS_DIR}/pipeline"
-            "-DSKILL_DIR=${CMAKE_CURRENT_SOURCE_DIR}/skills/plugin-shot-dev"
+            "-DSKILL_DIR=${CMAKE_CURRENT_SOURCE_DIR}/skills/plugfoundry-dev"
             "-DLICENSES_DIR=${PLUGIN_SDK_TOOLS_DIR}/licenses"
             "-DNEW_PLUGIN_SCRIPT=${PLUGIN_SDK_TOOLS_DIR}/new_plugin.cmake"
             -P "${EXPORT_SDK_SCRIPT}"

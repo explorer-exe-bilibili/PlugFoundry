@@ -101,7 +101,7 @@ void NotifyToast::Impl::run() {
     if (ok) {
         // 不带 WS_VISIBLE：这是"只收消息"的隐藏窗口，用户看不到它，也不进 Alt+Tab。
         // 标题只用于排障，但同样走语言表，避免 DLL 里再留一份硬编码中文。
-        const std::wstring title = toWide(localized("toast.window_title", "Plugin-shot 消息提示"));
+        const std::wstring title = toWide(localized("toast.window_title", "PlugFoundry 消息提示"));
         wnd = CreateWindowExW(0, kWindowClass, title.c_str(), WS_POPUP, 0, 0, 0, 0, nullptr,
                               nullptr, instance, this);
         if (wnd == nullptr) {
@@ -332,7 +332,7 @@ bool NotifyToast::Impl::addIcon(HWND wnd) {
     data.uCallbackMessage = kMsgNotifyIconEvent;
     data.hIcon = icon;
     const std::wstring tooltip =
-        toWide(localized("toast.icon_tooltip", "Plugin-shot 消息提示（隐藏占位）"));
+        toWide(localized("toast.icon_tooltip", "PlugFoundry 消息提示（隐藏占位）"));
     wcsncpy_s(data.szTip, tooltip.c_str(), _TRUNCATE);
     data.dwState = NIS_HIDDEN;
     data.dwStateMask = NIS_HIDDEN;

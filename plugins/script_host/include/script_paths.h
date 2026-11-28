@@ -3,12 +3,14 @@
 //
 //  插件侧拿不到宿主的 core::getDataPath()（那是宿主内部实现），所以这里自己按
 //  与宿主 src/base.cpp 相同的规则推导：
-//    · 数据目录：PLUGIN_SHOT_DATA_DIR 优先，否则 Windows = %LOCALAPPDATA%/plugin-shot、
-//      POSIX = $HOME/.plugin-shot（与宿主落盘位置一致，脚本的 fs 白名单才认得对）；
+//    · 数据目录：PLUGFOUNDRY_DATA_DIR 优先（旧 PLUGIN_SHOT_DATA_DIR 兼容回退），
+//      否则 Windows = %LOCALAPPDATA%/PlugFoundry、POSIX = $HOME/.PlugFoundry
+//      （与宿主落盘位置一致，脚本的 fs 白名单才认得对）；
 //    · 图片目录：Windows 用 KnownFolder(FOLDERID_Pictures)（跟随「图片」库重定位），
 //      POSIX 走 $XDG_PICTURES_DIR → $HOME/Pictures；
-//    · 脚本目录：PLUGIN_SHOT_SCRIPTS_DIR 优先，否则 "<宿主 exe 目录>/scripts"
-//      ——插件 DLL 位于 <exe 目录>/plugins 下，所以从 DLL 目录向上找一层。
+//    · 脚本目录：PLUGFOUNDRY_SCRIPTS_DIR 优先（旧 PLUGIN_SHOT_SCRIPTS_DIR 兼容回退），
+//      否则 "<宿主 exe 目录>/scripts" ——插件 DLL 位于 <exe 目录>/plugins 下，所以从 DLL
+//      目录向上找一层。
 //
 //  这里只负责"路径字符串"；文件读写/HTTP 在 script_io.h，避免一个头文件管两件事。
 // ============================================================================
@@ -58,7 +60,8 @@ std::string fromPath(const std::filesystem::path& path);
 std::string moduleDirectory();
 
 /**
- * @brief 脚本根目录：PLUGIN_SHOT_SCRIPTS_DIR 优先，否则 <exe 目录>/scripts。
+ * @brief 脚本根目录：PLUGFOUNDRY_SCRIPTS_DIR 优先（旧 PLUGIN_SHOT_SCRIPTS_DIR 兼容回退），
+ *        否则 <exe 目录>/scripts。
  *
  * 插件 DLL 在 <exe 目录>/plugins 下时自动上跳一层；其它布局（DLL 与 exe 同目录）
  * 直接用 DLL 所在目录。返回值不保证目录存在（调用方需要区分"空"与"不存在"）。

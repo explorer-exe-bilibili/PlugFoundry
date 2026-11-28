@@ -5,7 +5,7 @@
             "name": "Debug (Windows, MSVC)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Windows/bin/Plugin-shot.exe",
+            "program": "${workspaceFolder}/build/Windows/bin/PlugFoundry.exe",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/build/Windows/bin",
@@ -17,7 +17,7 @@
             "name": "Debug (Linux, gdb)",
             "type": "lldb",
             "request": "launch",
-            "program": "${workspaceFolder}/build/Linux/bin/Plugin-shot",
+            "program": "${workspaceFolder}/build/Linux/bin/PlugFoundry",
             "args": [],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/build/Linux/bin",
@@ -25,7 +25,11 @@
             "MIMode": "gdb",
             "miDebuggerPath": "/usr/bin/gdb",
             "setupCommands": [
-                { "description": "Enable pretty-printing for gdb", "text": "-enable-pretty-printing", "ignoreFailures": true }
+                {
+                    "description": "Enable pretty-printing for gdb",
+                    "text": "-enable-pretty-printing",
+                    "ignoreFailures": true
+                }
             ],
             "preLaunchTask": "CMake: build (debug)"
         }

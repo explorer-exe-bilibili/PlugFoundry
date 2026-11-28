@@ -2,8 +2,8 @@
 //
 // 为什么不问宿主数据目录：ABI 里没有"宿主目录"能力（数据格式不进 ABI 的原则），
 // 所以 exe 目录只能自己取；用户目录按宿主同一套约定推导：
-//   Windows：%LOCALAPPDATA%\plugin-shot\langs
-//   POSIX  ：$HOME/.plugin-shot/langs
+//   Windows：%LOCALAPPDATA%\PlugFoundry\langs
+//   POSIX  ：$HOME/.PlugFoundry/langs
 // 两者都在本文件收敛，其余 TU 只用 std::filesystem，Linux/macOS 也能编译。
 
 #include "pack_dirs.h"
@@ -101,13 +101,24 @@ std::vector<PackLocation> PackDirs::resolve(const std::string& configured) {
     if (!exeDir.empty()) {
         locations.push_back(PackLocation{exeDir / "files" / "lang", kOfficialPriority, "官方"});
     }
-    const std::filesystem::path userDir = defaultUserDirectory();
+    std::filesystem::path userDir = defaultUserDirectory();
     if (!userDir.empty()) {
+        // 旧版本的用户语言包目录（%LOCALAPPDATA%\\plugin-shot\\langs）：宿主启动时会把
+        // 整个旧数据目录一次性迁移到 PlugFoundry；迁移失败或用户手工保留旧目录时这里
+        // 仍要能扫到，否则升级后用户自装的语言包会"消失"。新目录存在时只扫新目录，
+        // 避免同一个包被扫两遍（同 priority 后到者胜，重复只会让来源说明变糊）。
+        std::error_code targetError;
+        if (!std::filesystem::is_directory(userDir, targetError)) {
+            const std::filesystem::path legacyDir = legacyUserDirectory();
+            std::error_code legacyError;
+            if (!legacyDir.empty() && std::filesystem::is_directory(legacyDir, legacyError)) {
+                userDir = legacyDir;
+            }
+        }
         locations.push_back(PackLocation{userDir, kUserPriority, "用户"});
     }
     return locations;
 }
-
 std::filesystem::path PackDirs::executableDirectory() {
     const std::filesystem::path path = executablePath();
     if (path.empty()) {
@@ -169,9 +180,31 @@ std::filesystem::path PackDirs::defaultUserDirectory() {
     if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw))) {
         const std::filesystem::path base(raw);
         ::CoTaskMemFree(raw);
-        return base / "plugin-shot" / "langs";
+        return base / "PlugFoundry" / "langs";
     }
     // 精简容器/服务账号里 KnownFolder 可能失败：退回环境变量，至少不丢用户包。
+    const char* localAppData = std::getenv("LOCALAPPDATA");
+    if (localAppData != nullptr && localAppData[0] != '\0') {
+        return fromUtf8(localAppData) / "PlugFoundry" / "langs";
+    }
+    return {};
+#else
+    const char* home = std::getenv("HOME");
+    if (home != nullptr && home[0] != '\0') {
+        return std::filesystem::path(home) / ".PlugFoundry" / "langs";
+    }
+    return {};
+#endif
+}
+
+std::filesystem::path PackDirs::legacyUserDirectory() {
+#if defined(_WIN32)
+    PWSTR raw = nullptr;
+    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw))) {
+        const std::filesystem::path base(raw);
+        ::CoTaskMemFree(raw);
+        return base / "plugin-shot" / "langs";
+    }
     const char* localAppData = std::getenv("LOCALAPPDATA");
     if (localAppData != nullptr && localAppData[0] != '\0') {
         return fromUtf8(localAppData) / "plugin-shot" / "langs";

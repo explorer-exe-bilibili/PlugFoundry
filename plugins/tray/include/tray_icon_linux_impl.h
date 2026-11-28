@@ -82,7 +82,7 @@ inline constexpr char kMenuObjectPath[] = "/StatusNotifierItem/Menu";
 /** @brief 菜单接口名（Canonical dbusmenu）。 */
 inline constexpr char kMenuInterface[] = "com.canonical.dbusmenu";
 /** @brief SNI Id 属性：应用标识（不是总线名，规范要求稳定、不含空格）。 */
-inline constexpr char kAppId[] = "plugin-shot";
+inline constexpr char kAppId[] = "plugfoundry";
 /**
  * @brief SNI IconName：主题图标名。
  *

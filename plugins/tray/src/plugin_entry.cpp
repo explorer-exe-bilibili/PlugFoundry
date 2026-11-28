@@ -149,14 +149,14 @@ const char* const kLangTables[] = {
     R"json("config.icon.label":"托盘图标",)json"
     R"json("config.icon.tooltip":"选择 .ico 文件自定义托盘图标；留空使用宿主应用图标",)json"
     R"json("tray.fallback.quit":"退出",)json"
-    R"json("tray.tooltip":"Plugin-shot 托盘"})json",
+    R"json("tray.tooltip":"PlugFoundry 托盘"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Tray",)json"
     R"json("plugin.description":"Tray icon and menu: the menu is driven by plugin-contributed data and clicks only publish the declared events",)json"
     R"json("config.icon.label":"Tray icon",)json"
     R"json("config.icon.tooltip":"Pick an .ico file to customize the tray icon; leave empty to use the host icon",)json"
     R"json("tray.fallback.quit":"Quit",)json"
-    R"json("tray.tooltip":"Plugin-shot tray"})json",
+    R"json("tray.tooltip":"PlugFoundry tray"})json",
 };
 
 /** @brief 插件状态：一个托盘图标 + 一个配置项（生命周期覆盖整个插件实例）。 */

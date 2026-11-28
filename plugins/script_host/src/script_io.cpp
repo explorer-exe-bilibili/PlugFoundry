@@ -292,7 +292,7 @@ bool httpRequest(const HttpRequest& request, HttpResponse& response, std::string
     }
     timeoutMs = std::min(timeoutMs, kMaxHttpTimeoutMs);
 
-    WinHttpHandle session(::WinHttpOpen(L"plugin-shot-script-host/1.0",
+    WinHttpHandle session(::WinHttpOpen(L"PlugFoundry-script-host/1.0",
                                         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                                         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) {

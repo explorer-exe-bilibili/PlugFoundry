@@ -118,7 +118,7 @@ capture.failed {stage:"capture"|"save", reason:<当前界面语言>}
 bash tools/verify/build.sh --target capture_pipeline
 
 # 离线插件自检（隔离数据目录，不碰用户配置）
-build/Windows/bin/Plugin-shot.exe --test-plugin build/Windows/bin/plugins/capture_pipeline.dll \
+build/Windows/bin/PlugFoundry.exe --test-plugin build/Windows/bin/plugins/capture_pipeline.dll \
     --json-out report.json
 ```
 

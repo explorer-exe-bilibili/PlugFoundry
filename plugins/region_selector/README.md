@@ -214,7 +214,7 @@ settings_ui 的 deinit**（实测：本插件 deinit 14ms 返回，宿主 30s+ �
 | `region.hint`（Windows / X11） | 单击截取窗口 · 拖拽选择区域 · Esc / 右键取消 | Click a window to capture · Drag to select · Esc / right-click to cancel |
 | `region.hint.wayland`（Linux） | 拖拽选择区域 · Esc / 右键取消 | Drag to select · Esc / right-click to cancel |
 | `overlay.size.unit` | 像素 | px |
-| `overlay.window_title` | Plugin-shot 区域选择 | Plugin-shot Region Select |
+| `overlay.window_title` | PlugFoundry 区域选择 | PlugFoundry Region Select |
 
 Wayland 下单击不拖 = 取消（没有窗口可截），所以用单独的 `region.hint.wayland` 文案，
 避免提示里出现"单击截取窗口"这种做不到的说明。
@@ -589,8 +589,8 @@ Linux 的入口来自：托盘菜单（`tray` 的 SNI/dbusmenu）、短按 `hotk
 > 改成**事件泵等待**、把回收编码线程改成**带超时**。这套改动已在 Ubuntu 26（Wayland）
 > 真机验证：确认后覆盖层立即消失，未再出现卡屏；下面这份日志仍按顺序对照使用。
 
-一次正常的 Wayland 框选，`host.log`（Linux 是 `~/.plugin-shot/logs/host.log`，Windows 是
-`%LOCALAPPDATA%\plugin-shot\logs\host.log`）里 region_selector 的行应该依次出现：
+一次正常的 Wayland 框选，`host.log`（Linux 是 `~/.PlugFoundry/logs/host.log`，Windows 是
+`%LOCALAPPDATA%\PlugFoundry\logs\host.log`）里 region_selector 的行应该依次出现：
 
 ```text
 region_selector：Linux 会话 = Wayland（门户定格图 + 拖选）          # 插件 init

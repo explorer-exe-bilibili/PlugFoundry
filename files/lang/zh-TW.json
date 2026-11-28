@@ -157,8 +157,8 @@
       "toast.no_path": "已儲存（儲存外掛未回報路徑）",
       "toast.reason_unknown": "原因不明",
       "toast.path_unavailable": "（無法顯示路徑）",
-      "toast.window_title": "Plugin-shot 訊息提示",
-      "toast.icon_tooltip": "Plugin-shot 訊息提示（隱藏預留）"
+      "toast.window_title": "PlugFoundry 訊息提示",
+      "toast.icon_tooltip": "PlugFoundry 訊息提示（隱藏預留）"
     },
     "opencv.provider": {
       "plugin.name": "OpenCV 提供者",
@@ -169,7 +169,7 @@
       "plugin.description": "區域框選覆蓋層：懸停時貼齊視窗、按一下擷取視窗或拖曳選取範圍，Esc / 滑鼠右鍵取消",
       "region.hint": "按一下擷取視窗 · 拖曳選取範圍 · Esc / 滑鼠右鍵取消",
       "region.hint.wayland": "拖曳選取範圍 · Esc / 滑鼠右鍵取消",
-      "overlay.window_title": "Plugin-shot 區域選取",
+      "overlay.window_title": "PlugFoundry 區域選取",
       "overlay.size.unit": "像素"
     },
     "screen_capture.main": {
@@ -338,7 +338,7 @@
       "plugin.description": "系統匣圖示與選單：選單由外掛貢獻的資料驅動，點擊只發佈項目宣告的事件",
       "config.icon.label": "系統匣圖示",
       "config.icon.tooltip": "選擇 .ico 檔案自訂系統匣圖示；留空則使用宿主應用程式圖示",
-      "tray.tooltip": "Plugin-shot 系統匣",
+      "tray.tooltip": "PlugFoundry 系統匣",
       "tray.fallback.quit": "結束"
     },
     "example.invert": {

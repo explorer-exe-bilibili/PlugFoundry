@@ -450,7 +450,7 @@ bool SettingsWindow::Impl::createWindow() {
 #endif
     // 标题是窗口管理器/任务栏可见文案：按当前语言生成；GLFW 会拷贝字符串。
     const std::string title =
-        std::string("Plugin-shot ") + tr("settings_ui.window_title", "设置");
+        std::string("PlugFoundry ") + tr("settings_ui.window_title", "设置");
     window = glfwCreateWindow(kDefaultWindowWidth, kDefaultWindowHeight, title.c_str(), nullptr,
                               nullptr);
     if (window == nullptr) {
@@ -591,7 +591,7 @@ void SettingsWindow::Impl::updateWindowTitle() {
         return;
     }
     const std::string title =
-        std::string("Plugin-shot ") + tr("settings_ui.window_title", "设置");
+        std::string("PlugFoundry ") + tr("settings_ui.window_title", "设置");
     glfwSetWindowTitle(window, title.c_str());
 }
 

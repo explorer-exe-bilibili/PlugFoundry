@@ -3,7 +3,7 @@
 // ============================================================================
 //  plugins/session_control/include/session_control_config.h —— 一个配置项
 //
-//  · enabled  BOOL  是否在会话总线上注册 org.pluginshot.Control（默认 "1" = 开）。
+//  · enabled  BOOL  是否在会话总线上注册 org.plugfoundry.Control（默认 "1" = 开）。
 //              关掉时插件照常加载、只是不占用 D-Bus 名称；改回开时重新注册。
 //
 //  label / tooltip 写的是语言表 key（config.<key>.label / config.<key>.tooltip），

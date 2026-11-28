@@ -8,8 +8,8 @@
 #   [x] Linux   ubuntu-latest  / GCC        / x64-linux   / Ninja / Release
 #       在 WSL Ubuntu 24.04 + GCC 13.3（与 ubuntu-latest 等价工具链）实测通过：
 #         configure ✅  build ✅（宿主 + settings_ui/image_saver/example_processor/
-#         opencv_provider 全部产出 .so）  `Plugin-shot --help` ✅（exit 0）
-#         无头 `Plugin-shot --publish capture.request --expect capture.done`（0.2.0 起宿主
+#         opencv_provider 全部产出 .so）  `PlugFoundry --help` ✅（exit 0）
+#         无头 `PlugFoundry --publish capture.request --expect capture.done`（0.2.0 起宿主
 #         通用 CLI；旧的内置 --capture 已改为插件别名）✅ 验证到 dlopen 加载插件、
 #         贴尾 metadata 解析、事件总线/退出路径。
 #       注意：根 vcpkg.json 已不含 opencv4，OpenCV 只在 Windows 用独立动态树提供；
@@ -42,19 +42,19 @@
 #
 #  ── 构建约定 ────────────────────────────────────────────────────────────
 #   · 配置：`cmake --preset release`，产物目录 build/<hostSystemName>（Linux /
-#     Darwin / Windows），即 build/<platform>/bin/Plugin-shot[.exe]。
+#     Darwin / Windows），即 build/<platform>/bin/PlugFoundry[.exe]。
 #   · Windows 主依赖树：x64-windows-static-md（静态库、/MD），装到
 #     build/Windows/vcpkg_installed；OpenCV 单独装到 build/Windows/vcpkg-opencv
 #     （x64-windows，tools/opencv-dynamic/vcpkg.json）。两棵树都进 actions/cache。
 #   · vcpkg：清单模式，baseline 见 vcpkg-configuration.json。CI 里 clone 一份
 #     vcpkg 到 $VCPKG_ROOT 并 bootstrap，preset 用 $env{VCPKG_ROOT} 找工具链；
 #     依赖产物与源码下载目录用 actions/cache 缓存（命中后 configure 几乎瞬时）。
-#   · 冒烟：无头执行 `Plugin-shot --help`（在打开日志/插件/GUI 之前就返回，
+#   · 冒烟：无头执行 `PlugFoundry --help`（在打开日志/插件/GUI 之前就返回，
 #     所以 Linux/macOS runner 不需要 X server / 显示器）。
 #   · 产物上传：三平台构建成功后把 build/<platform>/bin/ 打成 zip 上传
-#     （artifact：plugin-shot-<platform>-release，保留 7 天）；Windows 另跑
+#     （artifact：plugfoundry-<platform>-release，保留 7 天）；Windows 另跑
 #     宿主便携包脚本 + package_sdk，把 dist/ 里的 zip 与 .sha256 一起上传
-#     （artifact：plugin-shot-windows-dist-<版本>）。
+#     （artifact：plugfoundry-windows-dist-<版本>）。
 #   · Linux 系统依赖：X11/OpenGL（glfw3 端口编译需要）+ autotools 工具链
 #     （vcpkg 用 autotools 构建 dbus/libxcrypt 等）。nativefiledialog-extended 的
 #     vcpkg 端口在 Linux 用 NFD_PORTAL=ON（dbus 由 vcpkg 源码构建），所以
@@ -273,7 +273,7 @@ jobs:
       # ---------------------------------------------------------------------
       #  5. 冒烟测试：--help 在 GUI/插件/日志初始化之前返回，可无头执行。
       # ---------------------------------------------------------------------
-      - name: Smoke test (Plugin-shot --help)
+      - name: Smoke test (PlugFoundry --help)
         shell: bash
         run: |
           set -eux
@@ -281,9 +281,9 @@ jobs:
           ls -la "$BIN"
           if [ -d "$BIN/plugins" ]; then ls -la "$BIN/plugins"; fi
           if [ "$RUNNER_OS" = "Windows" ]; then
-            "$BIN/Plugin-shot.exe" --help
+            "$BIN/PlugFoundry.exe" --help
           else
-            "./$BIN/Plugin-shot" --help
+            "./$BIN/PlugFoundry" --help
           fi
 
       # ---------------------------------------------------------------------
@@ -319,7 +319,7 @@ jobs:
 
       # ---------------------------------------------------------------------
       #  7. 打包编译产物：build/<platform>/bin/ → dist/*.zip
-      #     · zip 内保留 bin/ 目录结构（bin/Plugin-shot[.exe]、bin/plugins/、
+      #     · zip 内保留 bin/ 目录结构（bin/PlugFoundry[.exe]、bin/plugins/、
       #       bin/files/），解压即可看到三个平台一致的布局。
       #     · Linux/macOS 用 runner 自带的 zip；Windows 用 pwsh 自带
       #       Compress-Archive（不引入第三方 action）。
@@ -331,7 +331,7 @@ jobs:
           set -euo pipefail
           PLATFORM='${{ matrix.platform }}'
           BIN="build/${PLATFORM}/bin"
-          ZIP="dist/plugin-shot-${PLATFORM}-release.zip"
+          ZIP="dist/plugfoundry-${PLATFORM}-release.zip"
           if [ ! -d "$BIN" ]; then
             echo "::error title=package::找不到产物目录 $BIN"
             exit 1
@@ -354,7 +354,7 @@ jobs:
           $bin = "build/$platform/bin"
           if (-not (Test-Path -LiteralPath $bin)) { throw "找不到产物目录 $bin" }
           New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-          $zip = "dist/plugin-shot-$platform-release.zip"
+          $zip = "dist/plugfoundry-$platform-release.zip"
           if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
           # -Path 指向目录本身（不是 bin\*）：压缩包顶层保留 bin\。
           Compress-Archive -Path $bin -DestinationPath $zip -CompressionLevel Optimal
@@ -433,8 +433,8 @@ jobs:
       - name: Upload bin artifact
         uses: actions/upload-artifact@v4
         with:
-          name: plugin-shot-${{ matrix.platform }}-release
-          path: dist/plugin-shot-${{ matrix.platform }}-release.zip
+          name: plugfoundry-${{ matrix.platform }}-release
+          path: dist/plugfoundry-${{ matrix.platform }}-release.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -445,7 +445,7 @@ jobs:
           # 说明：dist/ 里也包含上一步生成的 bin zip，因此这个 artifact 是
           # "Windows 全部发布物料"的超集（bin zip 会多存一份）；bin zip 仍
           # 单独保留一个 artifact，是为了三平台的命名/内容保持一致。
-          name: plugin-shot-windows-dist-${{ steps.version.outputs.value }}
+          name: plugfoundry-windows-dist-${{ steps.version.outputs.value }}
           path: |
             dist/*.zip
             dist/*.sha256

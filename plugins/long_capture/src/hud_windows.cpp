@@ -50,7 +50,7 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"PluginShotLongCaptureHud";
 
 /** @brief 隐藏窗口标题（无边框，只在排障/任务管理器里可见）。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 长截图 HUD";
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 长截图 HUD";
 
 /** @brief HUD 与内容区之间的最小间距（物理像素，需求约定 12px）。 */
 constexpr int kContentMargin = 12;

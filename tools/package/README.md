@@ -4,7 +4,7 @@
 
 | 脚本 | 产物 |
 | --- | --- |
-| `make_host_package.ps1` | `dist/Plugin-shot-<版本>-win64.zip` + `.sha256`（宿主便携包） |
+| `make_host_package.ps1` | `dist/PlugFoundry-<版本>-win64.zip` + `.sha256`（宿主便携包） |
 
 SDK 的两个 zip（核心包 / OpenCV 叠加包）由 CMake 目标 `package_sdk` 生成，见
 `cmake/package_sdk.cmake` 与 `document/README_SDK.md`。
@@ -26,7 +26,7 @@ cmake --build build\Windows --target package_sdk
 发布前检查：
 
 - `dist/` 下三个 zip 都有对应 `.sha256`；
-- 便携包解压到**干净目录**后能 `Plugin-shot.exe --publish capture.request --expect capture.done
+- 便携包解压到**干净目录**后能 `PlugFoundry.exe --publish capture.request --expect capture.done
   --fail capture.failed` 落盘（或插件齐全时用 `--capture` 别名；不依赖构建目录）；
 - SDK 核心包在没有 vcpkg 的机器上能 `cmake` 构建 `templates/generic`；
 - `document/PLUGIN_TEST.md` 里的自检命令在新包上跑通。

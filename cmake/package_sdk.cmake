@@ -21,18 +21,18 @@
 #    CMAKE_COMMAND    缺省用当前 cmake（脚本模式下 ${CMAKE_COMMAND} 已可用）
 #
 #  产物（OUTPUT_DIR 下）：
-#    sdk/plugin-shot-sdk-<ver>-<platform>/            核心包 staging 目录
-#    sdk/plugin-shot-sdk-<ver>-<platform>-opencv/     OpenCV 叠加包 staging 目录
-#    sdk/plugin-shot-sdk-<ver>-<platform>-pipeline/   Pipeline 叠加包 staging 目录
-#    plugin-shot-sdk-<ver>-<platform>.zip             核心包（单根目录）
-#    plugin-shot-sdk-<ver>-<platform>.zip.sha256      sha256sum 格式（<hash>  <文件名>）
-#    plugin-shot-sdk-<ver>-<platform>-opencv.zip      OpenCV 叠加包（单根目录里是 opencv/）
-#    plugin-shot-sdk-<ver>-<platform>-opencv.zip.sha256
-#    plugin-shot-pipeline-sdk-<ver>-<platform>.zip    Pipeline 叠加包（单根目录里是 pipeline/）
-#    plugin-shot-pipeline-sdk-<ver>-<platform>.zip.sha256
+#    sdk/plugfoundry-sdk-<ver>-<platform>/            核心包 staging 目录
+#    sdk/plugfoundry-sdk-<ver>-<platform>-opencv/     OpenCV 叠加包 staging 目录
+#    sdk/plugfoundry-sdk-<ver>-<platform>-pipeline/   Pipeline 叠加包 staging 目录
+#    plugfoundry-sdk-<ver>-<platform>.zip             核心包（单根目录）
+#    plugfoundry-sdk-<ver>-<platform>.zip.sha256      sha256sum 格式（<hash>  <文件名>）
+#    plugfoundry-sdk-<ver>-<platform>-opencv.zip      OpenCV 叠加包（单根目录里是 opencv/）
+#    plugfoundry-sdk-<ver>-<platform>-opencv.zip.sha256
+#    plugfoundry-pipeline-sdk-<ver>-<platform>.zip    Pipeline 叠加包（单根目录里是 pipeline/）
+#    plugfoundry-pipeline-sdk-<ver>-<platform>.zip.sha256
 #
 #  叠加包用法（文档里也要写）：zip 解压后的单根目录是
-#  plugin-shot-sdk-<ver>-<platform>-opencv/，里面只有一个 opencv/ 目录；
+#  plugfoundry-sdk-<ver>-<platform>-opencv/，里面只有一个 opencv/ 目录；
 #  把那个 opencv/ 整个放进核心 SDK 根即可（<SDK>/opencv/manifest.json 存在时
 #  cmake/ShotPlugin.cmake 的 SDK 模式才会补 OpenCV 头/库目录）。Pipeline 叠加包
 #  同一套规则：把 pipeline/ 整个放进核心 SDK 根，模板在 <SDK>/pipeline/templates/。
@@ -293,7 +293,7 @@ if(EXISTS "${_stage_root}")
 endif()
 file(MAKE_DIRECTORY "${_stage_root}")
 
-set(_core_name "plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
+set(_core_name "plugfoundry-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
 set(_core_stage "${_stage_root}/${_core_name}")
 file(MAKE_DIRECTORY "${_core_stage}")
 
@@ -337,7 +337,7 @@ if(WITH_OPENCV)
         message(FATAL_ERROR "package_sdk: 拷贝 OpenCV 叠加包失败（exit ${_cv_copy_rc}）")
     endif()
     file(WRITE "${_cv_stage}/README-OPENCV.txt"
-        "Plugin-shot 离线插件 SDK —— 可选 OpenCV 叠加包\n"
+        "PlugFoundry 离线插件 SDK —— 可选 OpenCV 叠加包\n"
         "\n"
         "用法：把本文件旁边的 opencv/ 整个目录放进核心 SDK 根目录，最终布局为\n"
         "  <核心 SDK 根>/opencv/manifest.json\n"
@@ -347,7 +347,7 @@ if(WITH_OPENCV)
         "\n"
         "之后用 cmake/ShotPlugin.cmake 的 shot_add_plugin() 构建插件时，SDK 模式会\n"
         "自动补 OpenCV 头目录，并按 $<CONFIG:Debug> 选择 lib/debug 或 lib。\n"
-        "核心包（plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip）与本包的 sha256\n"
+        "核心包（plugfoundry-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip）与本包的 sha256\n"
         "见同目录 .zip.sha256 文件；详细说明见核心包 README.md。\n")
     file(GLOB_RECURSE _cv_stage_files LIST_DIRECTORIES false "${_cv_stage}/*")
     list(LENGTH _cv_stage_files _cv_stage_count)
@@ -356,7 +356,7 @@ endif()
 
 # Pipeline 叠加包 staging：与 OpenCV 叠加包同风格 —— 单根目录里只放 pipeline/，
 # 外加一份安装说明；用户解压后把 pipeline/ 放进核心 SDK 根即可。
-set(_pipeline_name "plugin-shot-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
+set(_pipeline_name "plugfoundry-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}")
 set(_pipeline_stage "${_stage_root}/${_pipeline_name}")
 if(WITH_PIPELINE)
     execute_process(
@@ -367,7 +367,7 @@ if(WITH_PIPELINE)
         message(FATAL_ERROR "package_sdk: 拷贝 Pipeline 叠加包失败（exit ${_pipeline_copy_rc}）")
     endif()
     file(WRITE "${_pipeline_stage}/README-PIPELINE.txt"
-        "Plugin-shot 离线插件 SDK —— Pipeline SDK 叠加包\n"
+        "PlugFoundry 离线插件 SDK —— Pipeline SDK 叠加包\n"
         "\n"
         "用法：把本文件旁边的 pipeline/ 整个目录放进核心 SDK 根目录，最终布局为\n"
         "  <核心 SDK 根>/pipeline/README.md\n"
@@ -383,7 +383,7 @@ if(WITH_PIPELINE)
         "\n"
         "流水线模板依赖核心 SDK 的契约头（ABI 2.1+）与内置 nlohmann-json，不需要\n"
         "OpenCV。详细说明见 pipeline/README.md 与核心 SDK docs/PIPELINE.md。\n"
-        "核心包（plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip）与本包的 sha256\n"
+        "核心包（plugfoundry-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip）与本包的 sha256\n"
         "见同目录 .zip.sha256 文件。\n")
     file(GLOB_RECURSE _pipeline_stage_files LIST_DIRECTORIES false "${_pipeline_stage}/*")
     list(LENGTH _pipeline_stage_files _pipeline_stage_count)
@@ -490,12 +490,12 @@ if(WITH_PIPELINE)
 endif()
 message(STATUS "package_sdk: ============================================")
 message(STATUS "package_sdk: 发布资产根 -> ${_output_dir}")
-message(STATUS "package_sdk: 核心包 plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip（必有）")
+message(STATUS "package_sdk: 核心包 plugfoundry-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip（必有）")
 if(WITH_OPENCV)
-    message(STATUS "package_sdk: OpenCV 叠加包 plugin-shot-sdk-${SDK_VERSION}-${HOST_PLATFORM}-opencv.zip")
+    message(STATUS "package_sdk: OpenCV 叠加包 plugfoundry-sdk-${SDK_VERSION}-${HOST_PLATFORM}-opencv.zip")
 endif()
 if(WITH_PIPELINE)
-    message(STATUS "package_sdk: Pipeline 叠加包 plugin-shot-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip")
+    message(STATUS "package_sdk: Pipeline 叠加包 plugfoundry-pipeline-sdk-${SDK_VERSION}-${HOST_PLATFORM}.zip")
 endif()
 message(STATUS "package_sdk: 共 ${_asset_count} 个文件（该出的 zip 都带 .zip.sha256）；"
                "需要 OpenCV 加 -DWITH_OPENCV=ON")

@@ -40,7 +40,7 @@ namespace {
 constexpr wchar_t kWindowClass[] = L"PluginShotLongCaptureKeys";
 
 /** @brief 隐藏窗口标题：只排障用，不显示给用户，故不进 i18n。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 长截图按键";
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 长截图按键";
 
 /** @brief 线程消息：开始会话（注册 Enter / Esc，失败装低级钩子）。 */
 constexpr UINT kMsgBeginSession = WM_APP + 1;

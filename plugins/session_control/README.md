@@ -2,9 +2,13 @@
 
 Wayland 下第三方应用**没有可移植的全局热键 API**（GNOME 46 还没有
 `org.freedesktop.portal.GlobalShortcuts`），所以本插件不在进程里抢按键，而是把触发入口
-交给桌面环境：在**用户会话总线**上暴露 `org.pluginshot.Control`，用户在 GNOME / KDE 的
+交给桌面环境：在**用户会话总线**上暴露 `org.plugfoundry.Control`，用户在 GNOME / KDE 的
 「自定义快捷键」里绑定一条 `gdbus call ...` 命令，桌面负责按键、本插件负责把 D-Bus 方法
 翻译成既有的事件总线主题。
+
+> **命名说明（0.3.0）**：产品已更名 **PlugFoundry**，总线名也从 `org.pluginshot.Control`
+> 改为 `org.plugfoundry.Control`；升级前配置过桌面快捷键的用户需要把 `gdbus call`
+> 里的名字同步改一次（旧名不再注册）。
 
 **这是 `plugins/hotkey` 在 Wayland 下的替代方案**：hotkey 插件在 Windows 用
 `RegisterHotKey`、在 Linux X11 用 `XGrabKey`，纯 Wayland 下没有可用的全局热键 API；
@@ -14,7 +18,7 @@ Wayland 下第三方应用**没有可移植的全局热键 API**（GNOME 46 还�
 
 | 做 | 不做 |
 | --- | --- |
-| 在会话总线注册 `org.pluginshot.Control` | 不注册、不拦截任何键盘快捷键 |
+| 在会话总线注册 `org.plugfoundry.Control` | 不注册、不拦截任何键盘快捷键 |
 | 把 `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` 翻译成事件 | 不直接调用任何插件，也不解析截图结果 |
 | 名称被占用时 WARN 并让插件继续加载 | 不弹 UI、不开窗口、不写配置文件 |
 | `enabled` 关掉时注销 D-Bus 名称 | 不在 Wayland 上尝试任何全局热键变通（如 libinput 抓键） |
@@ -29,9 +33,9 @@ Ubuntu 26（Wayland）真机跑通：`Capture()` 发布事件后能落盘，`Cap
 | 项 | 值 |
 | --- | --- |
 | 总线 | 会话总线（`--session`，不是系统总线） |
-| bus name | `org.pluginshot.Control` |
-| object path | `/org/pluginshot/Control` |
-| interface | `org.pluginshot.Control` |
+| bus name | `org.plugfoundry.Control` |
+| object path | `/org/plugfoundry/Control` |
+| interface | `org.plugfoundry.Control` |
 
 方法（全部无入参，统一返回 `(b ok, s message)`）：
 
@@ -51,27 +55,27 @@ Ubuntu 26（Wayland）真机跑通：`Capture()` 发布事件后能落盘，`Cap
 示例（终端调试）：
 
 ```bash
-gdbus call --session --dest org.pluginshot.Control \
-  --object-path /org/pluginshot/Control \
-  --method org.pluginshot.Control.Capture
+gdbus call --session --dest org.plugfoundry.Control \
+  --object-path /org/plugfoundry/Control \
+  --method org.plugfoundry.Control.Capture
 # (true, '已发布 capture.request（整屏截图）')
 
-gdbus introspect --session --dest org.pluginshot.Control \
-  --object-path /org/pluginshot/Control
-busctl --user introspect org.pluginshot.Control /org/pluginshot/Control
+gdbus introspect --session --dest org.plugfoundry.Control \
+  --object-path /org/plugfoundry/Control
+busctl --user introspect org.plugfoundry.Control /org/plugfoundry/Control
 ```
 
 ## 3. GNOME 绑定步骤（Ubuntu 24.04 / GNOME 46）
 
 1. 先启动宿主并确认插件已加载（设置页「插件」里能看到 **Session Control**，或日志里有
-   `已获取 D-Bus 名称 org.pluginshot.Control`）。
+   `已获取 D-Bus 名称 org.plugfoundry.Control`）。
 2. 打开 **设置 → 键盘 → 查看及自定义快捷键 → 自定义快捷键**（Settings → Keyboard →
    Keyboard Shortcuts → View and Customize Shortcuts → Custom Shortcuts）。
 3. 点 **+**（添加），名称随意，例如 `截图`。
 4. 命令填下面这一行（复制时保持单行）：
 
    ```bash
-   gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot/Control --method org.pluginshot.Control.Capture
+   gdbus call --session --dest org.plugfoundry.Control --object-path /org/plugfoundry/Control --method org.plugfoundry.Control.Capture
    ```
 
 5. 点「设置快捷键」，按一个组合键（例如 `Ctrl+Alt+S`），保存。
@@ -79,9 +83,9 @@ busctl --user introspect org.pluginshot.Control /org/pluginshot/Control
 区域截屏 / 打开设置 / 长截图同理，只改最后的方法名：
 
 ```bash
-gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot/Control --method org.pluginshot.Control.CaptureRegion
-gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot/Control --method org.pluginshot.Control.OpenSettings
-gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot/Control --method org.pluginshot.Control.CaptureLong
+gdbus call --session --dest org.plugfoundry.Control --object-path /org/plugfoundry/Control --method org.plugfoundry.Control.CaptureRegion
+gdbus call --session --dest org.plugfoundry.Control --object-path /org/plugfoundry/Control --method org.plugfoundry.Control.OpenSettings
+gdbus call --session --dest org.plugfoundry.Control --object-path /org/plugfoundry/Control --method org.plugfoundry.Control.CaptureLong
 ```
 
 > GNOME 的自定义快捷键会直接执行命令、不等待退出码；`gdbus call` 的输出（成功/失败）不会
@@ -97,7 +101,7 @@ gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot
 | KDE Plasma 6 | 系统设置 → 键盘 → 快捷键 → 添加 → 命令或脚本，命令同上 |
 | XFCE | 设置 → 键盘 → 应用程序快捷键 → 添加，命令同上 |
 | Cinnamon | 菜单 → 键盘 → 快捷键 → 自定义快捷键 → 添加，命令同上 |
-| Sway / i3 / Hyprland | 在窗口管理器配置里绑定 `exec gdbus call --session ... --method org.pluginshot.Control.Capture` |
+| Sway / i3 / Hyprland | 在窗口管理器配置里绑定 `exec gdbus call --session ... --method org.plugfoundry.Control.Capture` |
 | 其它 X11 桌面 | 任何“执行命令”的快捷键入口都可以用；本插件与桌面环境无关，只要求同一用户会话总线可用 |
 
 ## 5. 配置项
@@ -106,7 +110,7 @@ gdbus call --session --dest org.pluginshot.Control --object-path /org/pluginshot
 
 | 键 | 类型 | 默认 | 含义 |
 | --- | --- | --- | --- |
-| `enabled` | BOOL | `"1"` | 是否在会话总线注册 `org.pluginshot.Control`。关掉后名称立即注销（桌面快捷键再调用会得到 `ServiceUnknown`），插件本身继续加载、不影响其它插件；改回开时重新注册。 |
+| `enabled` | BOOL | `"1"` | 是否在会话总线注册 `org.plugfoundry.Control`。关掉后名称立即注销（桌面快捷键再调用会得到 `ServiceUnknown`），插件本身继续加载、不影响其它插件；改回开时重新注册。 |
 
 配置的启动回灌与运行期写值都走宿主既有的 `shot.configurable` 链路（`config_list` →
 `lists.update` → `set_config`），不需要重启宿主。存盘键带插件 id 前缀：
@@ -120,9 +124,9 @@ SessionControlPlugin::start(host)
   └─ ControlService::start(host)
        ├─ 首次调用时创建私有 GMainContext，随后创建 GMainLoop
        └─ 新建专用线程：push 私有 GMainContext
-            → g_bus_own_name(G_BUS_TYPE_SESSION, "org.pluginshot.Control", ...)   // 异步
+            → g_bus_own_name(G_BUS_TYPE_SESSION, "org.plugfoundry.Control", ...)   // 异步
             → g_main_loop_run()
-                 ├─ bus_acquired  → register_object(/org/pluginshot/Control, 方法表)
+                 ├─ bus_acquired  → register_object(/org/plugfoundry/Control, 方法表)
                  ├─ name_acquired → INFO 日志
                  ├─ name_lost     → WARN 日志（名称被另一个宿主占用 / 会话总线断开）
                  └─ 方法调用      → EventBus::publish(...) → 回复 (b ok, s message)

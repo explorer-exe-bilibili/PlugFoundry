@@ -3,7 +3,7 @@
 #
 #  Wayland 下第三方应用没有可移植的全局热键 API（GNOME 46 还没有
 #  GlobalShortcuts portal），所以本插件不在进程里抢按键，而是把入口交给桌面：
-#  在会话总线上暴露 org.pluginshot.Control，用户在 GNOME「自定义快捷键」/ KDE
+#  在会话总线上暴露 org.plugfoundry.Control，用户在 GNOME「自定义快捷键」/ KDE
 #  「自定义快捷键」里绑定一条 gdbus call ... 命令，桌面负责按键、本插件负责把
 #  D-Bus 方法翻译成事件总线主题（capture.request / settings.open /
 #  long_capture.start）。这样 Wayland 下也有与 hotkey 插件等价的触发入口。

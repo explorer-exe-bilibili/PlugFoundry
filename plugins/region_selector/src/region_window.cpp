@@ -84,7 +84,7 @@ namespace {
 
 // 窗口标题的中文兜底：正常情况下用语言表里的 overlay.window_title（窗口无边框，
 // 标题只在任务栏 / Alt-Tab 里可见，但仍然跟随界面语言）。
-constexpr char kWindowTitle[] = "Plugin-shot 区域选择";
+constexpr char kWindowTitle[] = "PlugFoundry 区域选择";
 
 // 初始窗口尺寸：只在 start() 里建隐藏窗口时用；真正显示覆盖层前会被搬到目标
 // 显示器并铺满整块屏（glfwSetWindowMonitor）。

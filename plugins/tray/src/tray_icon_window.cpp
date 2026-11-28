@@ -23,7 +23,7 @@ namespace tray {
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"PluginShotTrayWnd";  /**< 进程内唯一；类不随 DLL 卸载消失，必须显式注销。 */
-constexpr wchar_t kWindowTitle[] = L"Plugin-shot 托盘";     /**< 隐藏窗口的标题，只用于排障。 */
+constexpr wchar_t kWindowTitle[] = L"PlugFoundry 托盘";     /**< 隐藏窗口的标题，只用于排障。 */
 
 }  // namespace
 

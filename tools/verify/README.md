@@ -1,7 +1,7 @@
 # tools/verify —— 真机端到端验证脚本
 
 这些脚本是**给人在 Windows 桌面上跑**的验收工具，不是 CI 单元测试：它们会启动
-`Plugin-shot.exe`、注入键鼠、读写剪贴板、接管前台窗口。
+`PlugFoundry.exe`、注入键鼠、读写剪贴板、接管前台窗口。
 
 > **0.2.0 CLI**：宿主只保留通用 `--publish/--expect/--fail/--timeout-ms` 与 `--quit`；
 > `--capture` 等命令是插件（`capture.pipeline` / `long_capture`）通过 `cli_command_list`
@@ -24,7 +24,7 @@
 > 包目录插件同样适用。
 >
 > Debug/Release 共用 `build/Windows`：先 `cmake --preset debug|release` 切换配置，
-> 再 `tools/verify/build.sh`；Debug 下 `Plugin-shot.exe --test-plugin` 只能用 Debug 插件
+> 再 `tools/verify/build.sh`；Debug 下 `PlugFoundry.exe --test-plugin` 只能用 Debug 插件
 > （同一构建目录里的产物配置一致）。
 
 
@@ -48,8 +48,8 @@
 
 统一约定：
 
-- 所有脚本都会 **先 `Stop-Host`**（杀掉已有的 `Plugin-shot.exe`）并**备份/恢复**
-  `%LOCALAPPDATA%\plugin-shot\config.json`；异常中断时手动跑一次 `Restore-Config`
+- 所有脚本都会 **先 `Stop-Host`**（杀掉已有的 `PlugFoundry.exe`）并**备份/恢复**
+  `%LOCALAPPDATA%\PlugFoundry\config.json`；异常中断时手动跑一次 `Restore-Config`
   或把 `build\verify\config.backup.json` 拷回去。备份时原本没有 `config.json` 会写
   `config.backup.absent` 标记，恢复时**删掉本次运行生成的那份**——否则默认值会被下一次
   脚本当成"已存在"，旧的测试值又被恢复回来。

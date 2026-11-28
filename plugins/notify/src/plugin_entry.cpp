@@ -67,8 +67,8 @@ const char* const kLangTables[] = {
     R"json("toast.no_path":"已保存（保存插件未回报路径）",)json"
     R"json("toast.path_unavailable":"（路径无法显示）",)json"
     R"json("toast.reason_unknown":"原因未知",)json"
-    R"json("toast.window_title":"Plugin-shot 消息提示",)json"
-    R"json("toast.icon_tooltip":"Plugin-shot 消息提示（隐藏占位）"})json",
+    R"json("toast.window_title":"PlugFoundry 消息提示",)json"
+    R"json("toast.icon_tooltip":"PlugFoundry 消息提示（隐藏占位）"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Notify",)json"
     R"json("plugin.description":"Capture notifications: subscribes to capture.done / capture.failed and shows the saved path or the failure reason",)json"
@@ -99,8 +99,8 @@ const char* const kLangTables[] = {
     R"json("toast.no_path":"Saved (the saver did not report a path)",)json"
     R"json("toast.path_unavailable":"(path unavailable)",)json"
     R"json("toast.reason_unknown":"Unknown reason",)json"
-    R"json("toast.window_title":"Plugin-shot notifications",)json"
-    R"json("toast.icon_tooltip":"Plugin-shot notifications (hidden placeholder)"})json",
+    R"json("toast.window_title":"PlugFoundry notifications",)json"
+    R"json("toast.icon_tooltip":"PlugFoundry notifications (hidden placeholder)"})json",
 };
 
 /** @brief 插件状态：一个语言表 + 一个消息提示器 + 六个配置项（覆盖整个实例生命周期）。 */

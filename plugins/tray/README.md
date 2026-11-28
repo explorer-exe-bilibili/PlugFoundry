@@ -128,7 +128,7 @@ D-Bus 协议，与显示服务器无关。
 | 点击菜单项 | 宿主调 `dbusmenu.Event(id, "clicked")` → 插件发布该条目声明的 `event`（负载 = `data`） |
 | `ContextMenu` | 规范要求的方法；菜单由宿主通过 dbusmenu 打开，插件只需回空回复（无操作） |
 
-SNI 属性：`Category="ApplicationStatus"`、`Id="plugin-shot"`、`Title`（i18n）、
+SNI 属性：`Category="ApplicationStatus"`、`Id="plugfoundry"`、`Title`（i18n）、
 `Status="Active"`、`IconName="camera-photo-symbolic"`、`Menu="/StatusNotifierItem/Menu"`、
 `ItemIsMenu=true`。方法：`Activate` / `SecondaryActivate` / `ContextMenu`。
 `ItemIsMenu=true` 表示"图标只负责菜单"——GNOME/KDE 的 SNI 宿主点击图标时直接展开菜单，
@@ -206,7 +206,7 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugin-shot"`、`Title`（i18
 
 ### 5.1 Windows
 
-托盘默认显示**宿主应用图标**：宿主 exe 的资源里是 `IDI_ICON1 ICON "Plugin-shot.ico"`
+托盘默认显示**宿主应用图标**：宿主 exe 的资源里是 `IDI_ICON1 ICON "PlugFoundry.ico"`
 （`app.rc.in` 里它是**命名资源**），插件在宿主进程里用
 `LoadIconW(GetModuleHandleW(nullptr), L"IDI_ICON1")` 取到——`GetModuleHandleW(nullptr)`
 返回的是宿主 exe 模块，不是本插件 DLL，所以拿到的正是"整个应用"的图标。
@@ -329,7 +329,7 @@ Linux 的线程也只有两个来源：宿主线程与插件服务线程。事�
 - **Windows**：Win32 托盘，宿主仓库的主验证平台，已有真机运行验证。
 - **Linux**：StatusNotifierItem + dbusmenu 后端已随 Linux 全量构建通过（WSL Ubuntu 24.04，
   gio 2.80），并已在 **Ubuntu 24.04（X11）与 Ubuntu 26（Wayland）真机验证**：顶栏出现
-  `camera-photo-symbolic` 图标（或在扩展面板里看到 `plugin-shot` / `Plugin-shot 托盘`），
+  `camera-photo-symbolic` 图标（或在扩展面板里看到 `plugfoundry` / `PlugFoundry 托盘`），
   点图标弹出菜单，四项命令（截屏 / 区域截屏 / 打开设置 / 退出；前两项由 `capture.pipeline`
   贡献）顺序正确、可点击。
   图标依赖 `org.kde.StatusNotifierWatcher`（Ubuntu 默认的 Ubuntu AppIndicators 扩展；

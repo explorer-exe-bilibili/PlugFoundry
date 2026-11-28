@@ -5,7 +5,7 @@
 #  这些脚本是**真机（交互桌面）验证**，不是 CI 单元测试：它们会启动宿主、模拟键鼠、
 #  读剪贴板、接管前台窗口。运行纪律：
 #    · 同一时间只跑一个脚本（多开宿主会互相抢 config.json 与前台焦点）；
-#    · 脚本会备份/恢复 %LOCALAPPDATA%\plugin-shot\config.json，异常中断时手动跑
+#    · 脚本会备份/恢复 %LOCALAPPDATA%\PlugFoundry\config.json，异常中断时手动跑
 #      Restore-Config 或从 build\verify\config.backup.json 拷回；
 #    · 截图/日志等产物统一落 build\verify\（gitignored），不入库。
 #
@@ -16,10 +16,10 @@
 $ErrorActionPreference = "Stop"
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
-$script:HostExe = Join-Path $script:RepoRoot "build\Windows\bin\Plugin-shot.exe"
+$script:HostExe = Join-Path $script:RepoRoot "build\Windows\bin\PlugFoundry.exe"
 $script:PluginDir = Join-Path $script:RepoRoot "build\Windows\bin\plugins"
 $script:OutDir = Join-Path $script:RepoRoot "build\verify"
-$script:DataDir = Join-Path $env:LOCALAPPDATA "plugin-shot"
+$script:DataDir = Join-Path $env:LOCALAPPDATA "PlugFoundry"
 $script:ConfigPath = Join-Path $script:DataDir "config.json"
 $script:LogPath = Join-Path $script:DataDir "logs\host.log"
 $script:ConfigBackup = Join-Path $script:OutDir "config.backup.json"
@@ -115,7 +115,7 @@ function Complete-Verification {
 
 #region 宿主进程与窗口
 function Stop-Host {
-    Get-Process Plugin-shot -ErrorAction SilentlyContinue | Stop-Process -Force
+    Get-Process PlugFoundry -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Milliseconds 700
 }
 
@@ -226,10 +226,10 @@ function Find-Window([string]$ClassName, [string]$TitleLike, [int]$TimeoutSecond
     return [IntPtr]::Zero
 }
 
-# 设置窗口标题随界面语言变化（"Plugin-shot 设置" / "Plugin-shot Settings"），
+# 设置窗口标题随界面语言变化（"PlugFoundry 设置" / "PlugFoundry Settings"），
 # 所以默认不按标题找：按宿主进程 id + GLFW 窗口类 + 可见 + 合理尺寸定位。
 # 需要断言标题的脚本再传 -TitlePatterns（任一通配符命中即可）。
-# -HostProcessId 缺省时自动找当前运行的 Plugin-shot 进程；找不到时不按进程过滤
+# -HostProcessId 缺省时自动找当前运行的 PlugFoundry 进程；找不到时不按进程过滤
 # （退化为类 + 可见 + 尺寸，兼容 Start-Host 刚返回、进程枚举还没到的时刻）。
 function Find-SettingsWindow {
     param(
@@ -245,7 +245,7 @@ function Find-SettingsWindow {
         if ($HostProcessId -gt 0) {
             $processIds = @($HostProcessId)
         } else {
-            $processIds = @(Get-Process Plugin-shot -ErrorAction SilentlyContinue |
+            $processIds = @(Get-Process PlugFoundry -ErrorAction SilentlyContinue |
                 ForEach-Object { $_.Id })
         }
         $script:foundWindow = [IntPtr]::Zero

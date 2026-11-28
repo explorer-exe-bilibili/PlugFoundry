@@ -12,11 +12,11 @@
 //
 //  用法（详细说明见 document/PLUGIN_TEST.md）：
 //
-//    Plugin-shot --test-plugin <dll> [--json] [--json-out <file>]
+//    PlugFoundry --test-plugin <dll> [--json] [--json-out <file>]
 //                [--keep-data] [--timeout-ms <n>] [--language <tag>] [--verbose]
 //
 //  它不是"假宿主"：先把被测 DLL（以及它在同目录里能找到的依赖提供者）拷进一个
-//  隔离插件目录，再把 PLUGIN_SHOT_DATA_DIR 指到临时数据目录，然后走真实的
+//  隔离插件目录，再把 PLUGFOUNDRY_DATA_DIR 指到临时数据目录，然后走真实的
 //  HostRuntime::init（PluginManager 扫描/校验/依赖/加载 + 真实服务表），检查完
 //  再把 HostRuntime 析构掉（真实卸载）。因此它验证的是"宿主真的会怎么加载它"。
 //
@@ -139,7 +139,7 @@ inline void addPluginTestCheck(std::vector<PluginTestCheck>& checks, std::string
 /**
  * @brief `--test-plugin` 自检模式入口。
  *
- * 负责：解析全部参数 → 建隔离数据目录并设 PLUGIN_SHOT_DATA_DIR → 初始化日志/配置
+ * 负责：解析全部参数 → 建隔离数据目录并设 PLUGFOUNDRY_DATA_DIR → 初始化日志/配置
  * → 拷贝被测 DLL（及能解析到的依赖提供者）→ HostRuntime 真实加载 → 逐插件检查
  * → 输出人类摘要 / JSON → 卸载并清理（--keep-data 时保留）。
  *

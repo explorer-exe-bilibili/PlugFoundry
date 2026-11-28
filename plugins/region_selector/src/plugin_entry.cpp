@@ -154,14 +154,14 @@ const char* const kLangTables[] = {
     R"json("region.hint":"单击截取窗口 · 拖拽选择区域 · Esc / 右键取消",)json"
     R"json("region.hint.wayland":"拖拽选择区域 · Esc / 右键取消",)json"
     R"json("overlay.size.unit":"像素",)json"
-    R"json("overlay.window_title":"Plugin-shot 区域选择"})json",
+    R"json("overlay.window_title":"PlugFoundry 区域选择"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Region Selector",)json"
     R"json("plugin.description":"Region selection overlay: hover to snap to a window and click to capture it, or drag to select a region",)json"
     R"json("region.hint":"Click a window to capture · Drag to select · Esc / right-click to cancel",)json"
     R"json("region.hint.wayland":"Drag to select · Esc / right-click to cancel",)json"
     R"json("overlay.size.unit":"px",)json"
-    R"json("overlay.window_title":"Plugin-shot Region Select"})json",
+    R"json("overlay.window_title":"PlugFoundry Region Select"})json",
 };
 
 /** @brief 插件状态：一个覆盖层窗口 + 它用的多语言表。 */

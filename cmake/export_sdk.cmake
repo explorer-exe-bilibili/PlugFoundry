@@ -38,7 +38,7 @@
 #    sdk/demos/                        完整示例工程 watermark / archive（缺失只 WARN）
 #    sdk/examples/                     按类型索引的完整示例工程（index.json + 6 个按类型示例）
 #    sdk/scripts/                      Lua 脚本插件示例（零编译：<name>/{metadata.json,main.lua,README.md}）
-#    sdk/skill/plugin-shot-dev/        DSH skill（缺失只 WARN）
+#    sdk/skill/plugfoundry-dev/        DSH skill（缺失只 WARN）
 #    sdk/tools/new_plugin.cmake        脚手架脚本
 #  可选叠加包（-DWITH_OPENCV=ON 时才导出）：
 #    sdk/opencv/manifest.json          {kind:"opencv", version, abi}
@@ -332,7 +332,7 @@ if(NOT DEFINED PIPELINE_SDK_DIR OR "${PIPELINE_SDK_DIR}" STREQUAL "")
     set(PIPELINE_SDK_DIR "${_repo_root}/tools/plugin_sdk/pipeline")
 endif()
 if(NOT DEFINED SKILL_DIR OR "${SKILL_DIR}" STREQUAL "")
-    set(SKILL_DIR "${_repo_root}/skills/plugin-shot-dev")
+    set(SKILL_DIR "${_repo_root}/skills/plugfoundry-dev")
 endif()
 if(NOT DEFINED LICENSES_DIR OR "${LICENSES_DIR}" STREQUAL "")
     set(LICENSES_DIR "${_repo_root}/tools/plugin_sdk/licenses")
@@ -539,9 +539,9 @@ else()
 endif()
 
 if(IS_DIRECTORY "${SKILL_DIR}")
-    _copy_tree_dir("${SKILL_DIR}" "${SDK_OUTPUT_DIR}/skill/plugin-shot-dev")
-    _tree_stats("${SDK_OUTPUT_DIR}/skill/plugin-shot-dev" _skill_count _skill_bytes)
-    message(STATUS "export_sdk: ${_skill_count} 个 skill 文件 -> sdk/skill/plugin-shot-dev")
+    _copy_tree_dir("${SKILL_DIR}" "${SDK_OUTPUT_DIR}/skill/plugfoundry-dev")
+    _tree_stats("${SDK_OUTPUT_DIR}/skill/plugfoundry-dev" _skill_count _skill_bytes)
+    message(STATUS "export_sdk: ${_skill_count} 个 skill 文件 -> sdk/skill/plugfoundry-dev")
 else()
     message(WARNING "export_sdk: skill 目录不存在 ${SKILL_DIR}，SDK 不附 skill/")
 endif()
@@ -634,7 +634,7 @@ endif()
 #
 #  pipeline SDK 是核心 SDK 的"叠加包"，与 OpenCV 叠加包同一套玩法：它导出到
 #  sdk/pipeline/，但**不进核心 zip**（package_sdk 会把核心 staging 里的 pipeline/
-#  排除，再单独打 plugin-shot-pipeline-sdk-<ver>-<platform>.zip）。用户解压核心包后
+#  排除，再单独打 plugfoundry-pipeline-sdk-<ver>-<platform>.zip）。用户解压核心包后
 #  把 pipeline/ 放进 SDK 根即可。
 #
 #  内容由 SDK 线维护；缺失只 WARN（与 templates/demos 一致，不能因为叠加包没产出

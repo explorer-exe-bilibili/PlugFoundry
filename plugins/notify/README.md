@@ -209,8 +209,8 @@ get/set，落盘与回灌归宿主（`document/SETTINGS.md` §2）。只把 `"0"
 | `toast.no_path` | 已保存（保存插件未回报路径） | Saved (the saver did not report a path) |
 | `toast.path_unavailable` | （路径无法显示） | (path unavailable) |
 | `toast.reason_unknown` | 原因未知 | Unknown reason |
-| `toast.window_title` | Plugin-shot 消息提示 | Plugin-shot notifications |
-| `toast.icon_tooltip` | Plugin-shot 消息提示（隐藏占位） | Plugin-shot notifications (hidden placeholder) |
+| `toast.window_title` | PlugFoundry 消息提示 | PlugFoundry notifications |
+| `toast.icon_tooltip` | PlugFoundry 消息提示（隐藏占位） | PlugFoundry notifications (hidden placeholder) |
 
 `toast.window_title` / `toast.icon_tooltip` 只用于 Windows 隐藏消息窗口和隐藏占位
 图标的排障，用户正常情况下看不到；Linux 不使用这两个 key，但仍保留在语言表里，
@@ -230,17 +230,17 @@ libnotify **没有播放声音的接口**，本插件也**不 spawn** `paplay` /
 
 ### 4.3 Linux 通知头部的应用名（乱码修复）
 
-用户报过 Ubuntu 24 的通知**头部应用名**显示 `Plugin-shot è®¾ç½®`（标题与正文都正常）：
+用户报过 Ubuntu 24 的通知**头部应用名**显示 `PlugFoundry è®¾ç½®`（标题与正文都正常）：
 `è®¾ç½®` 是 UTF-8 的「设置」被按 Latin-1 渲染的结果，来源不是本插件拼的字符串，而是
 桌面通知服务在缺少 `.desktop` 关联时把**应用名回退成窗口标题**——我们的设置窗口标题
-是本地化的「Plugin-shot 设置」。修法（`notify_toast_linux.cpp`）：
+是本地化的「PlugFoundry 设置」。修法（`notify_toast_linux.cpp`）：
 
-1. 每条通知 `notify_notification_set_app_name(notification, "Plugin-shot")`：显式给
+1. 每条通知 `notify_notification_set_app_name(notification, "PlugFoundry")`：显式给
    ASCII 应用名，不再依赖回退；
-2. `desktop-entry = plugin-shot` hint：桌面上有 `plugin-shot.desktop` 时 GNOME/KDE
+2. `desktop-entry = plugfoundry` hint：桌面上有 `plugfoundry.desktop` 时 GNOME/KDE
    用它取图标与显示名，没有也不影响通知；
-3. `g_set_application_name("Plugin-shot")`：GLib 全局兜底，给只认 GLib 应用名的守护
-   进程一个 ASCII 名字（`notify_init("Plugin-shot")` 的 app name 仍然保留）。
+3. `g_set_application_name("PlugFoundry")`：GLib 全局兜底，给只认 GLib 应用名的守护
+   进程一个 ASCII 名字（`notify_init("PlugFoundry")` 的 app name 仍然保留）。
 
 标题/正文走 `toast.*` / 配置模板的正常 UTF-8 路径，不受影响。
 
