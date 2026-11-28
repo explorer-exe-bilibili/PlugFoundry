@@ -256,12 +256,12 @@ Z 序找光标下的顶层窗口（排除覆盖层自身、不可见、最小化
 ### 7.1 宿主原生命令
 
 ```
-Plugin-shot --settings                                          打开设置页后常驻
-Plugin-shot --quit                                              发布 app.quit 后退出
-Plugin-shot --publish <topic> [--data <json>] [--expect <topic[,topic]>]
+PlugFoundry --settings                                          打开设置页后常驻
+PlugFoundry --quit                                              发布 app.quit 后退出
+PlugFoundry --publish <topic> [--data <json>] [--expect <topic[,topic]>]
            [--fail <topic[,topic]>] [--timeout-ms N]            发布并等待
-Plugin-shot --test-plugin <dll> ...                             插件自检（见 PLUGIN_TEST.md）
-Plugin-shot --help / -h
+PlugFoundry --test-plugin <dll> ...                             插件自检（见 PLUGIN_TEST.md）
+PlugFoundry --help / -h
 ```
 
 `--publish` 语义：初始化宿主（含加载插件）→ 订阅 `--expect` / `--fail` 主题 → 发布
@@ -297,7 +297,7 @@ notify 这类订阅者在同一个分发轮次里照常收到 `capture.done`，�
 `capture.done` / `capture.failed`，超时 300000ms）。
 
 **重要差异**：`--capture` 等别名只在该插件**已加载且启用**时存在。禁用 `capture.pipeline`
-或删掉插件后，`Plugin-shot --capture` 就是"未知参数"（退出码 `2`），不会像 0.1.0 那样
+或删掉插件后，`PlugFoundry --capture` 就是"未知参数"（退出码 `2`），不会像 0.1.0 那样
 返回采集失败的 `1`；脚本/用户此时应改用 `--publish`（超时 `1`）或先检查插件状态。
 
 ### 7.3 常用写法
@@ -306,25 +306,25 @@ notify 这类订阅者在同一个分发轮次里照常收到 `capture.done`，�
 cd build/Windows/bin
 
 # 整屏截一张：打印 capture.done 的 JSON（{"path":...,"width":...,"height":...,"processors":...}）后退出
-./Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+./PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 
 # 区域截图（region 由 region_selector 提供时用不带 region 的三态请求）
-./Plugin-shot.exe --publish capture.request --data '{"mode":"region"}' --expect capture.done --fail capture.failed
+./PlugFoundry.exe --publish capture.request --data '{"mode":"region"}' --expect capture.done --fail capture.failed
 
 # 按指定物理像素区域截（跳过框选；x/y/width/height 是虚拟桌面坐标）
-./Plugin-shot.exe --publish capture.request --data '{"mode":"region","region":{"x":0,"y":0,"width":800,"height":600}}' \
+./PlugFoundry.exe --publish capture.request --data '{"mode":"region","region":{"x":0,"y":0,"width":800,"height":600}}' \
   --expect capture.done --fail capture.failed --timeout-ms 30000
 
 # 别名（需要 capture.pipeline 已加载）
-./Plugin-shot.exe --capture          # 整屏
-./Plugin-shot.exe --capture-region   # 框选
-./Plugin-shot.exe --window           # 悬停选窗
-./Plugin-shot.exe --long-capture     # 长截图（Windows，需 long_capture 启用）
-./Plugin-shot.exe --quit             # 让正在常驻的宿主退出
+./PlugFoundry.exe --capture          # 整屏
+./PlugFoundry.exe --capture-region   # 框选
+./PlugFoundry.exe --window           # 悬停选窗
+./PlugFoundry.exe --long-capture     # 长截图（Windows，需 long_capture 启用）
+./PlugFoundry.exe --quit             # 让正在常驻的宿主退出
 ```
 
 解析 `--publish` 的 stdout 时**只取最后一行非空输出**（日志走 stderr / host.log，不进 stdout
-的 payload 行）。失败排查看 `%LOCALAPPDATA%\plugin-shot\logs\host.log` 里 `[capture.pipeline]`
+的 payload 行）。失败排查看 `%LOCALAPPDATA%\PlugFoundry\logs\host.log` 里 `[capture.pipeline]`
 前缀的行。
 
 ## 8. 线程模型

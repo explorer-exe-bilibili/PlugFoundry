@@ -1,6 +1,6 @@
 # SDK 文档映射与防漂移
 
-**目的**：离线 SDK（`plugin-shot-sdk-<ver>-win64.zip`）内的文档、模板、skill 必须与宿主仓库
+**目的**：离线 SDK（`plugfoundry-sdk-<ver>-win64.zip`）内的文档、模板、skill 必须与宿主仓库
 源码同步。本文登记"仓库源文件 → SDK 内路径 → 处理方式"，以及发布前必须满足的防漂移条件。
 
 单一事实源：`document/`（规范）+ `skills/`（技能）+ `tools/plugin_sdk/`（模板/脚手架）。
@@ -35,9 +35,9 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `tools/plugin_sdk/demos/` | `demos/` | 整树拷贝 | `watermark` / `archive` 完整示例工程 |
 | `tools/plugin_sdk/examples/` | `examples/` | 整树拷贝（进核心包） | `index.json` + 6 个 C++ 按类型示例 + 5 个 Lua `script_*` 示例条目 + `fetch.ps1` / `fetch.sh` 自取脚本 |
 | `tools/plugin_sdk/scripts/` | `scripts/` | 整树拷贝（进核心包） | 5 个 Lua 脚本插件示例（`example.*`，`metadata.json` + `main.lua` + `README.md`；零编译，由 `script_host` 加载）；`package_sdk` 门禁要求 ≥4 个且各有 metadata/main |
-| `tools/plugin_sdk/pipeline/` | `pipeline/`（Pipeline SDK 叠加包） | 整树拷贝（单独打 zip） | `pipeline_host` 模板 + 叠加包 README；**不进核心包**，见 `plugin-shot-pipeline-sdk-<ver>-<平台>.zip` |
+| `tools/plugin_sdk/pipeline/` | `pipeline/`（Pipeline SDK 叠加包） | 整树拷贝（单独打 zip） | `pipeline_host` 模板 + 叠加包 README；**不进核心包**，见 `plugfoundry-pipeline-sdk-<ver>-<平台>.zip` |
 | `tools/plugin_sdk/new_plugin.cmake` | `tools/new_plugin.cmake` | 原文拷贝 | 纯 `cmake -P` 脚手架 |
-| `skills/plugin-shot-dev/` | `skill/plugin-shot-dev/` | 整树拷贝 | `SKILL.md` + `references/`（6 份） |
+| `skills/plugfoundry-dev/` | `skill/plugfoundry-dev/` | 整树拷贝 | `SKILL.md` + `references/`（6 份） |
 | vcpkg OpenCV 头 | `opencv/include/opencv4/` | 抽取拷贝（可选叠加包） | 只有 `-DWITH_OPENCV=ON` 时导出 |
 | vcpkg OpenCV 白名单 lib/dll | `opencv/lib{/debug}/`、`opencv/bin{/debug}/` | 白名单拷贝（可选叠加包） | release/debug 同名文件分目录 |
 | — | `manifest.json` / `opencv/manifest.json` | 导出时生成 | 版本、ABI、`contract_sha256`、`files[]` 哈希；`pipeline_sdk` 字段标记是否带 Pipeline 叠加包 |
@@ -87,7 +87,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | 列表/事件/i18n/设置 | `document/LISTS.md` 等 | 导出拷贝 |
 | 插件开发教程 | `document/AUTHORING.md` | 导出拷贝 |
 | 脚本插件 API/语义 | `document/SCRIPTING.md` | 导出拷贝（已接入，见 §1） |
-| DSH 工作流 | `skills/plugin-shot-dev/SKILL.md` | 导出拷贝 |
+| DSH 工作流 | `skills/plugfoundry-dev/SKILL.md` | 导出拷贝 |
 | 模板工程 | `tools/plugin_sdk/templates/` | 整树拷贝 |
 | 示例库 / 索引 / 自取脚本 | `tools/plugin_sdk/examples/` | 整树拷贝（核心包） |
 | 流水线模板 | `tools/plugin_sdk/pipeline/` | 整树拷贝进 Pipeline 叠加包（单独 zip） |
@@ -103,8 +103,8 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 - SDK 内文档之间的链接用**同目录相对路径**（`METADATA.md`、`LISTS.md` …），因为
   `document/*.md` 与 `docs/*.md` 的相邻关系一致。
 - `README_SDK.md` 里指向插件作者文档的链接用 `docs/xxx.md`（导出后 `README.md` 在 SDK 根）。
-- `SKILL.md` 的 `references/*.md` 链接相对 `skills/plugin-shot-dev/`；SDK 内位置
-  `skill/plugin-shot-dev/` 结构相同，链接仍然有效。
+- `SKILL.md` 的 `references/*.md` 链接相对 `skills/plugfoundry-dev/`；SDK 内位置
+  `skill/plugfoundry-dev/` 结构相同，链接仍然有效。
 - 文档中的命令/路径必须与实际产物一致：`cmake -DSHOT_SDK_ROOT`、`build/bin/plugins/`、
   `tools/new_plugin.cmake` 参数、`--test-plugin` 选项与退出码。
 
@@ -119,7 +119,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `examples/index.json` 存在、≥6 个示例目录且每个非空（含 `metadata.json`） | `package_sdk.cmake` 已实现 | 缺失/空目录即打包失败 |
 | `pipeline/templates/pipeline_host` 与 `pipeline/README.md` 存在 | `package_sdk.cmake` 已实现（仅 `WITH_PIPELINE=ON` 时） | 缺失即打包失败 |
 | `manifest.pipeline_sdk` 由导出结果决定是否打第三个 zip | `package_sdk.cmake` 已实现 | 标记 false 时静默不打（老 SDK 树仍可打包） |
-| `skill/plugin-shot-dev/SKILL.md` 存在且 frontmatter 合法 | **无自动门禁**（脚本只拷贝） | 发布检查清单人工核对 |
+| `skill/plugfoundry-dev/SKILL.md` 存在且 frontmatter 合法 | **无自动门禁**（脚本只拷贝） | 发布检查清单人工核对 |
 | 第三方 DLL 依赖闭包（`dumpbin /dependents` 白名单） | 打包门禁 | 防白名单漂移 |
 | `include/plugin_api*` 与 `third_party/include` 非空 | 打包门禁 | 防"能 configure 编不过" |
 
@@ -130,7 +130,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 - [ ] `document/README_SDK.md` 无"宿主仓库的 `document/`"式引用；插件作者文档链接指向 `docs/`
 - [ ] `document/AUTHORING.md` 存在，且与 `include/` 契约、`cmake/ShotPlugin.cmake`、
       `tools/plugin_sdk/new_plugin.cmake` 的接口一致
-- [ ] `skills/plugin-shot-dev/SKILL.md` frontmatter `name: plugin-shot-dev`、≤250 行、
+- [ ] `skills/plugfoundry-dev/SKILL.md` frontmatter `name: plugfoundry-dev`、≤250 行、
       `references/` 6 份存在且无死链
 - [ ] `templates/` 四个模板全部存在，`new_plugin.cmake` 能生成并编译
 - [ ] `demos/` 两个示例（`watermark` / `archive`）已进 SDK 且能编译（缺失时导出日志有 WARN）
@@ -149,7 +149,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 - [ ] `docs/SCRIPTING.md` 已导出（脚本插件指南；导出接入后核对与 `document/SCRIPTING.md` 一致）
 - [ ] `manifest.json` 的 `sdk_version`、`host_min_version`、`abi`、`contract_sha256` 正确
 - [ ] `manifest.pipeline_sdk == true` 且 `dist/` 里有第三个 zip
-      `plugin-shot-pipeline-sdk-<ver>-<win64>.zip` + `.sha256`
+      `plugfoundry-pipeline-sdk-<ver>-<win64>.zip` + `.sha256`
 - [ ] Pipeline 叠加包解压后 `pipeline/templates/pipeline_host/` 存在，且用叠加后的核心 SDK
       能离线编译该模板（见 `document/README_SDK.md` §6.5）
 - [ ] `THIRD_PARTY_LICENSES/`、`LICENSE`、`NOTICE` 存在
@@ -164,7 +164,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
       `static_assert`，升 `SHOT_ABI_MINOR`/`MAJOR`
 - [ ] 改了 metadata/列表/事件/i18n/设置语义 → 同步对应 `document/*.md`（即 SDK `docs/`）
 - [ ] 改了插件开发流程/命令/模板参数 → 同步 `document/AUTHORING.md` 与
-      `skills/plugin-shot-dev/`
+      `skills/plugfoundry-dev/`
 - [ ] 改了 SDK 布局/导出规则 → 同步本文件 §1 与 `document/README_SDK.md`
 - [ ] 重新导出 SDK 并复核 `contract_sha256` 变化（版本号必须跟着升）
 

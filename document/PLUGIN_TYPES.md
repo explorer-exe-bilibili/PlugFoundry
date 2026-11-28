@@ -8,7 +8,7 @@
 同一份索引与同一个 fetch 入口）；类型与能力语义以 `docs/AUTHORING.md`、
 `docs/CAPTURE.md`、`docs/PIPELINE.md` 为准；脚本包格式/API 以 `docs/SCRIPTING.md` 为准；
 SDK 版本/ABI 以 `manifest.json` 为准。本文里的 `<SDK>` 指解压后的
-`plugin-shot-sdk-<ver>-win64` 根目录。
+`plugfoundry-sdk-<ver>-win64` 根目录。
 
 ---
 
@@ -16,7 +16,7 @@ SDK 版本/ABI 以 `manifest.json` 为准。本文里的 `<SDK>` 指解压后的
 
 **默认先写 Lua 脚本插件**：`scripts/<id>/` 是纯文本插件，由宿主原生插件 `script_host`
 （`script.host`）加载，**零编译、不需要 SDK/编译器**；整个目录拷进宿主 `<exe>/scripts/`
-（或 `PLUGIN_SHOT_SCRIPTS_DIR` 指向的目录）后重启宿主 / 发一次 `script_host.reload` 即生效。
+（或 `PLUGFOUNDRY_SCRIPTS_DIR` 指向的目录）后重启宿主 / 发一次 `script_host.reload` 即生效。
 脚本能做：截图后改像素（水印 / 马赛克 / 边框 / 简单调色 / 文字）与截图后做动作（归档 /
 日志 / 通知 / 托盘 / 热键 / CLI / 发事件），并提供设置项与多语言文案（`host.*` / `img.*`
 API 见 `document/SCRIPTING.md`，SDK 内为 `docs/SCRIPTING.md`）。
@@ -84,7 +84,7 @@ API 见 `document/SCRIPTING.md`，SDK 内为 `docs/SCRIPTING.md`）。
 | `example.event_logger` | `script_action` | ✅ done/failed/lists.changed + ping/pong | ✅ 4 项（级别/前缀/记录列表变化） | — | — | ✅ 托盘自测命令 | — |
 
 共同点：每个目录是 `<name>/{metadata.json,main.lua,README.md}`，**不需要编译**；拷进
-宿主 `<exe>/scripts/`（或 `PLUGIN_SHOT_SCRIPTS_DIR`）后重启 / `script_host.reload`
+宿主 `<exe>/scripts/`（或 `PLUGFOUNDRY_SCRIPTS_DIR`）后重启 / `script_host.reload`
 即生效，由 `script_host` 统一加载、坏脚本只影响自己。安装与验证见 §4.4，完整 API 见
 `docs/SCRIPTING.md`。
 
@@ -125,7 +125,7 @@ API 见 `document/SCRIPTING.md`，SDK 内为 `docs/SCRIPTING.md`）。
 ```
 
 Lua 脚本示例条目（`type` 是 `script_processor` / `script_action`，`path` 指向
-`scripts/`，`test` 用真实宿主 + `PLUGIN_SHOT_SCRIPTS_DIR`）：
+`scripts/`，`test` 用真实宿主 + `PLUGFOUNDRY_SCRIPTS_DIR`）：
 
 ```json
 {
@@ -137,7 +137,7 @@ Lua 脚本示例条目（`type` 是 `script_processor` / `script_action`，`path
   "platform": "all",
   "path": "scripts/example.timestamp_watermark",
   "doc": "scripts/example.timestamp_watermark/README.md",
-  "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+  "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
 }
 ```
 
@@ -150,7 +150,7 @@ Lua 脚本示例条目（`type` 是 `script_processor` / `script_action`，`path
 | `requires` | 示例**依赖**的能力 id / 宿主服务 / 其它插件 / 事件主题（脚本示例写 `script.host` / `host.fs` / `host.time` 等） |
 | `platform` | `all` 或 `windows`（`windows` 的示例在非 Windows 上构建会被 CMake 跳过） |
 | `path` / `doc` | 相对 SDK 根的目录与 README；C++ 在 `examples/<name>/`，Lua 在 `scripts/<name>/` |
-| `test` | 自检命令模板：C++ 用 `--test-plugin <dll>`；脚本用 `PLUGIN_SHOT_SCRIPTS_DIR=<脚本根> Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll` |
+| `test` | 自检命令模板：C++ 用 `--test-plugin <dll>`；脚本用 `PLUGFOUNDRY_SCRIPTS_DIR=<脚本根> PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll` |
 
 `script_*` 条目与 C++ 条目共用同一份索引和同一套 `fetch.ps1` / `fetch.sh`（`-Name`
 直接写脚本目录名，如 `example.timestamp_watermark`）；区别是脚本示例没有 CMake 工程，
@@ -165,11 +165,11 @@ Lua 脚本示例条目（`type` 是 `script_processor` / `script_action`，`path
 DSH 在写插件前先按顺序找一个可用的 SDK：
 
 ```bash
-# 1) 用户/环境变量显式指定
-echo "$PLUGIN_SHOT_SDK"            # Windows: %PLUGIN_SHOT_SDK%
+# 1) 用户/环境变量显式指定（0.3.0 改名：旧文档里的 PLUGIN_SHOT_SDK 即这个环境变量）
+echo "$PLUGFOUNDRY_SDK_ROOT"            # Windows: %PLUGFOUNDRY_SDK_ROOT%
 # 2) 本机缓存
-#    Windows %USERPROFILE%\.plugin-shot-sdk\<ver>\{examples,scripts}
-#    Linux/macOS ~/.plugin-shot-sdk/<ver>/{examples,scripts}
+#    Windows %USERPROFILE%\.plugfoundry-sdk\<ver>\{examples,scripts}
+#    Linux/macOS ~/.plugfoundry-sdk/<ver>/{examples,scripts}
 # 3) 从宿主源码仓库导出的 SDK（只有维护者/源码环境有）
 <repo>/sdk/examples  <repo>/sdk/scripts
 ```
@@ -215,8 +215,8 @@ bash <SDK>/examples/fetch.sh -Name example.timestamp_watermark -Dest ./scripts
 | `-Version` | SDK 版本；缺省从 SDK `manifest.json` / 仓库 `CMakeLists.txt` 推断 |
 | `-Source` | `release`（默认，从 GitHub Release 的 SDK zip 里取）或 `repo`（从 codeload 的 main tar.gz 只抽 `tools/plugin_sdk/examples/<name>/` 与 `tools/plugin_sdk/scripts/<name>/`） |
 | `-Force` | 目标已存在且非空时覆盖 |
-| `-Repo` / `-Ref` | 默认 `explorer-exe-bilibili/Plugin-shot` / `main` |
-| 环境变量 | `PLUGIN_SHOT_FETCH_RELEASE_BASE` / `PLUGIN_SHOT_FETCH_CODELOAD_BASE` 可指向镜像（默认官方 GitHub） |
+| `-Repo` / `-Ref` | 默认 `explorer-exe-bilibili/PlugFoundry` / `main` |
+| 环境变量 | `PLUGFOUNDRY_FETCH_RELEASE_BASE` / `PLUGFOUNDRY_FETCH_CODELOAD_BASE` 可指向镜像（默认官方 GitHub） |
 
 脚本行为：下载 → 校验 `sha256`（release 源）→ 只抽出目标示例 → 打印最终路径
 （Lua 脚本会额外提示"拷进宿主 scripts/，不用编译"）。
@@ -231,29 +231,29 @@ bash <SDK>/examples/fetch.sh -Name example.timestamp_watermark -Dest ./scripts
 
 ```powershell
 # PowerShell：下载 main 分支 zip，取出一个示例
-$zip = Join-Path $env:TEMP "plugin-shot-main.zip"
-Invoke-WebRequest "https://codeload.github.com/explorer-exe-bilibili/Plugin-shot/zip/refs/heads/main" -OutFile $zip
-Expand-Archive $zip (Join-Path $env:TEMP "plugin-shot-main") -Force
+$zip = Join-Path $env:TEMP "plugfoundry-main.zip"
+Invoke-WebRequest "https://codeload.github.com/explorer-exe-bilibili/PlugFoundry/zip/refs/heads/main" -OutFile $zip
+Expand-Archive $zip (Join-Path $env:TEMP "plugfoundry-main") -Force
 # C++ 示例
-Copy-Item (Join-Path $env:TEMP "plugin-shot-main\Plugin-shot-main\tools\plugin_sdk\examples\<name>") `
+Copy-Item (Join-Path $env:TEMP "plugfoundry-main\PlugFoundry-main\tools\plugin_sdk\examples\<name>") `
           -Destination "D:\work\<name>" -Recurse
 # Lua 脚本示例：把 examples 换成 scripts 即可
-Copy-Item (Join-Path $env:TEMP "plugin-shot-main\Plugin-shot-main\tools\plugin_sdk\scripts\<name>") `
+Copy-Item (Join-Path $env:TEMP "plugfoundry-main\PlugFoundry-main\tools\plugin_sdk\scripts\<name>") `
           -Destination "D:\work\scripts\<name>" -Recurse
 ```
 
 ```bat
 :: cmd + 系统自带 tar.exe：只抽一个示例目录（脚本示例把 examples 换成 scripts）
-curl -L "https://codeload.github.com/explorer-exe-bilibili/Plugin-shot/tar.gz/refs/heads/main" -o %TEMP%\ps-main.tgz
-tar -xzf %TEMP%\ps-main.tgz -C %TEMP% "*/tools/plugin_sdk/examples/<name>/*"
-tar -xzf %TEMP%\ps-main.tgz -C %TEMP% "*/tools/plugin_sdk/scripts/<name>/*"
+curl -L "https://codeload.github.com/explorer-exe-bilibili/PlugFoundry/tar.gz/refs/heads/main" -o %TEMP%\plugfoundry-main.tgz
+tar -xzf %TEMP%\plugfoundry-main.tgz -C %TEMP% "*/tools/plugin_sdk/examples/<name>/*"
+tar -xzf %TEMP%\plugfoundry-main.tgz -C %TEMP% "*/tools/plugin_sdk/scripts/<name>/*"
 ```
 
 ```bash
 # 单文件 raw（例如只想要索引或某个 README）
-curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/Plugin-shot/main/tools/plugin_sdk/examples/index.json"
-curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/Plugin-shot/main/tools/plugin_sdk/examples/<name>/README.md"
-curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/Plugin-shot/main/tools/plugin_sdk/scripts/<name>/README.md"
+curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/PlugFoundry/main/tools/plugin_sdk/examples/index.json"
+curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/PlugFoundry/main/tools/plugin_sdk/examples/<name>/README.md"
+curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/PlugFoundry/main/tools/plugin_sdk/scripts/<name>/README.md"
 ```
 
 > `tools/plugin_sdk/{examples,scripts}/` 是**仓库内路径**；SDK 解压后同一份内容在
@@ -271,29 +271,29 @@ curl -fsSL "https://raw.githubusercontent.com/explorer-exe-bilibili/Plugin-shot/
 <宿主 exe 目录>/scripts/example.timestamp_watermark/
         │  重启宿主，或对运行中的宿主发重载
         ▼
-Plugin-shot.exe --publish script_host.reload
+PlugFoundry.exe --publish script_host.reload
         │  （v1 没有文件监听：改 main.lua / metadata.json 后必须 reload 或重启）
         ▼
 设置页「插件」页签 →「脚本插件（script.host）」子组勾选启用；配置项在「常规」页签
 ```
 
-脚本根解析顺序：环境变量 `PLUGIN_SHOT_SCRIPTS_DIR`（非空即用）→ `<exe 目录>/scripts`。
+脚本根解析顺序：环境变量 `PLUGFOUNDRY_SCRIPTS_DIR`（非空即用）→ `<exe 目录>/scripts`。
 
 验证（真实宿主 + 隔离数据目录，同 `docs/SCRIPTING.md` §12.3）：
 
 ```bat
 :: A) 加载/配置自检：五个脚本应全部 enabled，result=pass / exit 0
-set PLUGIN_SHOT_SCRIPTS_DIR=<SDK 根>\scripts
-Plugin-shot.exe --test-plugin <宿主目录>\plugins\script_host.dll ^
+set PLUGFOUNDRY_SCRIPTS_DIR=<SDK 根>\scripts
+PlugFoundry.exe --test-plugin <宿主目录>\plugins\script_host.dll ^
                 --json-out report.json --keep-data
 
 :: B) 真实截图：日志里出现 "timestamp_watermark: process #1 ..." 即脚本被执行
-set PLUGIN_SHOT_DATA_DIR=<隔离数据目录>
-Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed --timeout-ms 60000
+set PLUGFOUNDRY_DATA_DIR=<隔离数据目录>
+PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed --timeout-ms 60000
 
 :: C) 动作脚本：直接触发它贡献的事件主题（等价于托盘点击/热键按下）
-Plugin-shot.exe --publish example.tray_capture_action.capture --expect capture.done --timeout-ms 60000
-Plugin-shot.exe --publish example.event_logger.ping --expect example.event_logger.pong --timeout-ms 15000
+PlugFoundry.exe --publish example.tray_capture_action.capture --expect capture.done --timeout-ms 60000
+PlugFoundry.exe --publish example.event_logger.ping --expect example.event_logger.pong --timeout-ms 15000
 ```
 
 每个脚本示例 README 里都有可配置项表、日志锚点与更细的验证命令；完整脚本 API、线程
@@ -306,7 +306,7 @@ Plugin-shot.exe --publish example.event_logger.ping --expect example.event_logge
 1. **读 README**：一句话需求、类型、依赖、配置项、构建/自检命令、可改点、限制；
 2. **Lua 脚本示例**（`scripts/<name>/`，`index.json` 里 `type` 是 `script_processor` /
    `script_action`）：**跳过编译**。把整个目录拷进宿主 `<exe 目录>/scripts/`（或
-   `PLUGIN_SHOT_SCRIPTS_DIR` 指向的脚本根），重启宿主或 `--publish script_host.reload`；
+   `PLUGFOUNDRY_SCRIPTS_DIR` 指向的脚本根），重启宿主或 `--publish script_host.reload`；
    验证命令见 §4.4。改逻辑直接改 `main.lua`、改配置/文案改 `metadata.json`，不用重新构建。
 3. **C++ 示例**（`examples/<name>/`）**编译 + 自检**（示例是 Release 就配 Release 宿主自检）：
    ```bat
@@ -315,7 +315,7 @@ Plugin-shot.exe --publish example.event_logger.ping --expect example.event_logge
    ```
    产物：`<name>\build\bin\plugins\<name>.dll`，然后：
    ```bat
-   Plugin-shot.exe --test-plugin <name>\build\bin\plugins\<name>.dll --json-out report.json
+   PlugFoundry.exe --test-plugin <name>\build\bin\plugins\<name>.dll --json-out report.json
    ```
    `结果: PASS（exit 0）` 且 `summary.fail == 0`；
 4. **改成自己的**：按 README 的「可改点」改 `metadata.json` 的 id、语言表、配置项与业务
@@ -359,7 +359,7 @@ scripts/<name>/
 - **目录名 = 脚本 id**（建议 `example.` 前缀避免与用户脚本冲突；只允许字母/数字/`_`/`.`/`-`）；
 - `metadata.json` 合法 JSON，`config.default` 一律字符串，`provides` 只有
   `shot.image_processor` 真正生效（动作脚本留空）；
-- **必须真机验证**：`PLUGIN_SHOT_SCRIPTS_DIR=<scripts 根>` +
+- **必须真机验证**：`PLUGFOUNDRY_SCRIPTS_DIR=<scripts 根>` +
   `--test-plugin <宿主>/plugins/script_host.dll` PASS，且真实 `/capture` 或 `--publish`
   能证明脚本执行（日志锚点写进 README）；
 - README 写清平台/前置与限制（`host.http.request` 仅 Windows；无文件监听，改脚本要
@@ -388,13 +388,13 @@ scripts/<name>/
 
 - [ ] 每个示例 `metadata.json` 的 `id/interfaces/requires` 与代码、`kEntries[]` 一致
 - [ ] 示例能在**解压出的 SDK zip** 上独立 configure + build（不能只在仓库 `sdk/` 上过）
-- [ ] `Plugin-shot.exe --test-plugin <dll>` 与宿主**同配置**（Release 对 Release）且 PASS
+- [ ] `PlugFoundry.exe --test-plugin <dll>` 与宿主**同配置**（Release 对 Release）且 PASS
 - [ ] `examples/index.json` 是合法 JSON、字段齐全、`path/doc` 实际存在
 - [ ] Lua 脚本示例：`scripts/<name>/` 有 `metadata.json` + `main.lua` + `README.md`，
-      目录名 = 脚本 id；用 `PLUGIN_SHOT_SCRIPTS_DIR=<scripts 根>` + 真实宿主
+      目录名 = 脚本 id；用 `PLUGFOUNDRY_SCRIPTS_DIR=<scripts 根>` + 真实宿主
       `--test-plugin`（全部 enabled）与一次真实 `--publish`/截图验证过（README 写日志锚点）
 - [ ] 脚本示例在解压 SDK 的 `<SDK>/scripts/` 里存在，`index.json` 的
       `script_processor` / `script_action` 条目齐全，`fetch.ps1|fetch.sh -Name` 能取到
 - [ ] 本文 §1/§2（含 §2.1 脚本清单）与索引同步
-- [ ] SDK `README.md`、`docs/PLUGIN_TYPES.md` 与 `skill/plugin-shot-dev/` 的示例清单同步
+- [ ] SDK `README.md`、`docs/PLUGIN_TYPES.md` 与 `skill/plugfoundry-dev/` 的示例清单同步
 - [ ] `bash tools/verify/build.sh --target export_sdk` 与 `--target package_sdk` exit 0

@@ -1,7 +1,11 @@
-# Plugin-shot 插件开发 SDK
+# PlugFoundry 插件开发 SDK
 
-离线插件 SDK：**不装 vcpkg、不装 OpenCV、没有宿主源码**也能编译 Plugin-shot 插件。
+离线插件 SDK：**不装 vcpkg、不装 OpenCV、没有宿主源码**也能编译 PlugFoundry 插件。
 当前只覆盖 **Windows / x64**（MSVC + Ninja；宿主本身支持 Linux，但 SDK 导出目前只有 Windows）。
+
+> **改名提示（0.3.0）**：本 SDK 属于 **PlugFoundry**（旧名 **Plugin-shot**，中文「插件工坊」）。
+> 包名、宿主 exe、配置目录都换新名；契约头、CMake 变量（`SHOT_SDK_ROOT` 等）与 `shot.*`
+> interface id 仍是 **legacy 前缀**，插件作者照常使用即可。
 
 > 这份文档是 SDK 说明的**唯一源文件**（仓库内 `document/README_SDK.md`）。`export_sdk`
 > 导出时把它复制为 `<SDK>/README.md`，同时在 `<SDK>/docs/README_SDK.md` 留一份。
@@ -12,18 +16,18 @@
 ## 0. 30 秒上手
 
 ```bat
-:: 1) 解压核心包（例：C:\sdk\plugin-shot-sdk-0.2.0-win64\）
+:: 1) 解压核心包（例：C:\sdk\plugfoundry-sdk-0.3.0-win64\）
 :: 2) 需要 OpenCV 的插件才叠加：把 opencv 包里的 opencv\ 整个放进核心 SDK 根
 ::    写"流水线插件"再叠加 Pipeline SDK：把 pipeline 包里的 pipeline\ 放进核心 SDK 根
 :: 3) 从模板生成一个插件工程
 "D:\src\cmake\bin\cmake.exe" -DTEMPLATE=generic ^
     -DDEST=%USERPROFILE%\src\acme_foo ^
     -DPLUGIN_ID=acme.foo -DPLUGIN_NAME="ACME Foo" ^
-    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
+    -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 4) 构建（Release；Debug 换 -DCMAKE_BUILD_TYPE=Debug）
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
 
 :: 5) 产物：acme_foo\build\bin\plugins\acme_foo.dll
@@ -32,7 +36,7 @@
 :: 或者直接拷一个能跑的示例工程（不需要宿主源码，见 §6.4.1）
 "D:\\src\\cmake\\bin\\cmake.exe" -DEXAMPLE=action_archive ^
     -DDEST=%USERPROFILE%\\src\\acme_archive ^
-    -P C:\\sdk\\plugin-shot-sdk-0.2.0-win64\\tools\\new_plugin.cmake
+    -P C:\\sdk\\plugfoundry-sdk-0.3.0-win64\\tools\\new_plugin.cmake
 
 不需要 vcpkg、不需要网络、不需要 Python / PowerShell 脚本——只有 CMake + Ninja + MSVC。
 
@@ -50,16 +54,16 @@ SDK 拆成三个可独立下载的 zip（同一版本、同一次发布）：
 
 | 包 | 文件 | 内容 | 什么时候需要 |
 | --- | --- | --- | --- |
-| **核心包** | `plugin-shot-sdk-<版本>-<平台>.zip`（约 1.2 MB，含示例库） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、**示例库（`examples/` + Lua 脚本示例 `scripts/`）**、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
-| **OpenCV 叠加包** | `plugin-shot-sdk-<版本>-<平台>-opencv.zip`（约 13 MB） | `opencv/` 目录：OpenCV 4.12 头 + 白名单导入库（Release/Debug）+ 运行时 DLL（Release/Debug） | 插件源码里 `#include <opencv2/...>` 或链接 `opencv_*` 时 |
-| **Pipeline SDK 叠加包** | `plugin-shot-pipeline-sdk-<版本>-<平台>.zip`（约 30 KB） | `pipeline/` 目录：pipeline_host 模板 + 流水线 SDK 说明 | 要写**流水线插件**（`role: "pipeline_host"`，通过 broker 编排其它插件）时 |
+| **核心包** | `plugfoundry-sdk-<版本>-<平台>.zip`（约 1.2 MB，含示例库） | 契约头、插件侧工具头、第三方头（nlohmann-json / stb）、CMake 构建模块、文档、模板、**示例库（`examples/` + Lua 脚本示例 `scripts/`）**、脚手架、许可证 | **所有插件**（Generic / 配置 / 订阅者 / 图像处理/保存不含 OpenCV 时） |
+| **OpenCV 叠加包** | `plugfoundry-sdk-<版本>-<平台>-opencv.zip`（约 13 MB） | `opencv/` 目录：OpenCV 4.12 头 + 白名单导入库（Release/Debug）+ 运行时 DLL（Release/Debug） | 插件源码里 `#include <opencv2/...>` 或链接 `opencv_*` 时 |
+| **Pipeline SDK 叠加包** | `plugfoundry-pipeline-sdk-<版本>-<平台>.zip`（约 30 KB） | `pipeline/` 目录：pipeline_host 模板 + 流水线 SDK 说明 | 要写**流水线插件**（`role: "pipeline_host"`，通过 broker 编排其它插件）时 |
 
 拆包的原因：大多数插件根本不需要 OpenCV，也不写流水线，不应该被迫下载全部 56 MB 的
 OpenCV 头/库/DLL、或带着自己用不到的模板。核心包只保证"契约 + 构建 + 模板"可用；
 OpenCV 与 Pipeline SDK 都是**可选叠加**，不叠加时 `ShotPlugin.cmake` 连 `opencv/`、
 `pipeline/` 都不会看。
 
-本 SDK 版本：**sdk_version = 0.2.0**，契约 **ABI 2.1**（`major=2` / `minor=1`，
+本 SDK 版本：**sdk_version = 0.3.0**，契约 **ABI 2.1**（`major=2` / `minor=1`，
 比 2.0 追加了 `shot.host.capabilities` 能力代理），宿主最低版本 **0.2.0**。
 这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
 
@@ -70,25 +74,25 @@ OpenCV 与 Pipeline SDK 都是**可选叠加**，不叠加时 `ShotPlugin.cmake`
 发布资产共 6 个文件（每个 zip 配一个 `.zip.sha256`）：
 
 ```text
-plugin-shot-sdk-0.2.0-win64.zip
-plugin-shot-sdk-0.2.0-win64.zip.sha256
-plugin-shot-sdk-0.2.0-win64-opencv.zip
-plugin-shot-sdk-0.2.0-win64-opencv.zip.sha256
-plugin-shot-pipeline-sdk-0.2.0-win64.zip
-plugin-shot-pipeline-sdk-0.2.0-win64.zip.sha256
+plugfoundry-sdk-0.3.0-win64.zip
+plugfoundry-sdk-0.3.0-win64.zip.sha256
+plugfoundry-sdk-0.3.0-win64-opencv.zip
+plugfoundry-sdk-0.3.0-win64-opencv.zip.sha256
+plugfoundry-pipeline-sdk-0.3.0-win64.zip
+plugfoundry-pipeline-sdk-0.3.0-win64.zip.sha256
 ```
 
 `.zip.sha256` 是标准 `sha256sum` 格式（`<64 位 hex><两个空格><文件名>`），任选一种校验：
 
 ```bat
 :: Windows PowerShell
-Get-FileHash .\plugin-shot-sdk-0.2.0-win64.zip -Algorithm SHA256
+Get-FileHash .\plugfoundry-sdk-0.3.0-win64.zip -Algorithm SHA256
 
 :: Windows cmd（老机器 / 无 PowerShell 7）
-certutil -hashfile plugin-shot-sdk-0.2.0-win64.zip SHA256
+certutil -hashfile plugfoundry-sdk-0.3.0-win64.zip SHA256
 
 :: Git Bash / Linux / macOS
-sha256sum -c plugin-shot-sdk-0.2.0-win64.zip.sha256
+sha256sum -c plugfoundry-sdk-0.3.0-win64.zip.sha256
 ```
 
 拿输出和 `.zip.sha256` 里的第一列比较，一致才解压。
@@ -104,11 +108,11 @@ sha256sum -c plugin-shot-sdk-0.2.0-win64.zip.sha256
 三个包都是**单根目录** zip（解压不会把文件撒到当前目录）：
 
 ```text
-plugin-shot-sdk-0.2.0-win64\              ← 核心包解压后 = SDK 根目录
-plugin-shot-sdk-0.2.0-win64-opencv\       ← OpenCV 叠加包解压后
+plugfoundry-sdk-0.3.0-win64\              ← 核心包解压后 = SDK 根目录
+plugfoundry-sdk-0.3.0-win64-opencv\       ← OpenCV 叠加包解压后
     opencv\                               ← 只有这一个目录，把它整个移进 SDK 根
     README-OPENCV.txt
-plugin-shot-pipeline-sdk-0.2.0-win64\     ← Pipeline SDK 叠加包解压后
+plugfoundry-pipeline-sdk-0.3.0-win64\     ← Pipeline SDK 叠加包解压后
     pipeline\                             ← 只有这一个目录，把它整个移进 SDK 根
     README-PIPELINE.txt
 ```
@@ -116,7 +120,7 @@ plugin-shot-pipeline-sdk-0.2.0-win64\     ← Pipeline SDK 叠加包解压后
 叠加完成后的结构（与核心包自己的目录同级）：
 
 ```text
-plugin-shot-sdk-0.2.0-win64\
+plugfoundry-sdk-0.3.0-win64\
 ├── manifest.json                         # "opencv_overlay" / "pipeline_sdk" 标记
 ├── ...
 ├── pipeline\                             ← 叠加 Pipeline SDK 后才有（写流水线插件用）
@@ -139,7 +143,7 @@ SDK 坏了（见 §15 故障排查）。`pipeline/` 不参与编译路径，只�
 ## 4. SDK 目录树（核心包）
 
 ```text
-plugin-shot-sdk-0.2.0-win64/
+plugfoundry-sdk-0.3.0-win64/
 ├── manifest.json                 # 机器可读清单：版本 / ABI / 契约哈希 / 文件哈希（§10）
 ├── README.md                     # 本文档
 ├── LICENSE                       # 宿主许可证（Apache License 2.0 全文）
@@ -183,7 +187,7 @@ plugin-shot-sdk-0.2.0-win64/
 │   ├── example.archive_by_date/       #   按日期归档截图（action）
 │   └── example.event_logger/          #   事件日志助手（action，配置 + i18n）
 ├── demos/                        # 更早的两个"一句话 demo"（watermark / archive）
-├── skill/plugin-shot-dev/        # DSH skill（让 AI 助手按 SDK 约定写插件）
+├── skill/plugfoundry-dev/        # DSH skill（让 AI 助手按 SDK 约定写插件）
 └── tools/
     └── new_plugin.cmake          # 脚手架：模板 + 占位符替换（§6.1）
 
@@ -221,7 +225,7 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
     -DDEST=%USERPROFILE%\src\acme_foo ^
     -DPLUGIN_ID=acme.foo ^
     -DPLUGIN_NAME="ACME Foo" ^
-    -DPLUGIN_DESCRIPTION="我的第一个 Plugin-shot 插件" ^
+    -DPLUGIN_DESCRIPTION="我的第一个 PlugFoundry 插件" ^
     -DVERSION=1.0.0 ^
     -DOWNER="ACME" ^
     -P <SDK 根>\tools\new_plugin.cmake
@@ -250,12 +254,12 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
 ```bat
 :: Release
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
 
 :: Debug（换构建目录，别和 Release 混）
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build-debug ^
-    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build-debug
 ```
 
@@ -338,7 +342,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\\examples\\fetch.p
 `examples/` 是需要编译的 C++ 示例；`scripts/` 是**不需要编译**的 Lua 脚本插件示例。
 每个目录 = 一个脚本插件（`metadata.json` + `main.lua` + `README.md`），由宿主的原生
 插件 `script_host`（`script.host`）加载：把整个目录拷进宿主 `<exe 目录>/scripts/`
-（或 `PLUGIN_SHOT_SCRIPTS_DIR` 指向的目录），重启宿主或发一次
+（或 `PLUGFOUNDRY_SCRIPTS_DIR` 指向的目录；旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容），重启宿主或发一次
 `--publish script_host.reload` 即生效——**不需要 CMake、MSVC 或本 SDK**。
 
 | 示例 | 类型（`index.json`） | 一句话用途 | 用到的脚本 API |
@@ -364,12 +368,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\examples\fetch.ps1
 验证（不需要编译，命令与 `docs/SCRIPTING.md` §12.3 一致）：
 
 ```bat
-:: 加载/配置自检：真实宿主 + 隔离数据目录；PLUGIN_SHOT_SCRIPTS_DIR 指向脚本根
-set PLUGIN_SHOT_SCRIPTS_DIR=<脚本根目录，其下有 <name> 子目录>
-Plugin-shot.exe --test-plugin <宿主目录>\plugins\script_host.dll --json-out report.json --keep-data
+:: 加载/配置自检：真实宿主 + 隔离数据目录；PLUGFOUNDRY_SCRIPTS_DIR 指向脚本根
+set PLUGFOUNDRY_SCRIPTS_DIR=<脚本根目录，其下有 <name> 子目录>
+PlugFoundry.exe --test-plugin <宿主目录>\plugins\script_host.dll --json-out report.json --keep-data
 
 :: 真实截图：日志里应出现 "timestamp_watermark: process #1 <宽>x<高> ..."
-Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed --timeout-ms 60000
+PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed --timeout-ms 60000
 ```
 
 脚本包格式 / `host.*` 与 `img` API / 状态机 / 权限边界见 `docs/SCRIPTING.md`；
@@ -384,7 +388,7 @@ Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.f
 写这类插件的起点：
 
 ```text
-plugin-shot-pipeline-sdk-0.2.0-win64\     ← 解压（单根目录）
+plugfoundry-pipeline-sdk-0.3.0-win64\     ← 解压（单根目录）
     pipeline\                             ← 整个放进核心 SDK 根
     README-PIPELINE.txt
 ```
@@ -397,24 +401,24 @@ plugin-shot-pipeline-sdk-0.2.0-win64\     ← 解压（单根目录）
 :: 1) 从 Pipeline 模板生成工程（注意 TEMPLATES_DIR 指向叠加包）
 "D:\src\cmake\bin\cmake.exe" ^
     -DTEMPLATE=pipeline_host ^
-    -DTEMPLATES_DIR=C:\sdk\plugin-shot-sdk-0.2.0-win64\pipeline\templates ^
+    -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
     -DPLUGIN_ID=acme.pipeline -DPLUGIN_NAME="ACME 流水线" ^
     -DPLUGIN_DESCRIPTION="演示一条事件驱动的流水线插件" ^
     -DVERSION=1.0.0 -DOWNER=ACME ^
-    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
+    -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 2) 构建（与普通插件完全相同；不需要 OpenCV/vcpkg）
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-    -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
 
 :: 3) 装进宿主：build\bin\plugins\acme_pipeline.dll -> 宿主 plugins\ 目录
 
 :: 4) 用宿主通用 CLI 触发（宿主 0.2.0+；主题见模板 README）
-Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
+PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
                --data "{\"request_id\":\"r1\",\"value\":3}" ^
                --expect acme.pipeline.pipeline.done --timeout-ms 10000
 ```
@@ -548,7 +552,7 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | --- | --- | --- |
 | `schema` | `1` | 清单格式版本 |
 | `kind` | `"core"` | `core` = 核心包；`opencv` = OpenCV 叠加包自己的清单（Pipeline 叠加包不含自己的清单，由核心 manifest 的 `pipeline_sdk` 标记） |
-| `sdk_version` | `"0.2.0"` | SDK 包版本（与宿主版本同步） |
+| `sdk_version` | `"0.3.0"` | SDK 包版本（与宿主版本同步） |
 | `host_min_version` | `"0.2.0"` | 首次携带该 ABI 的宿主版本，插件 README 可据此写要求 |
 | `abi.major` / `abi.minor` | `2` / `1` | 契约头里的 `SHOT_ABI_MAJOR` / `SHOT_ABI_MINOR` |
 | `contract_sha256` | 64 位 hex | 契约头整份文本（汇总头 + 全部子头）的 SHA256 |
@@ -579,15 +583,15 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 ## 11. 离线自检：`--test-plugin`
 
 SDK 本身只保证"能编译 + 产物结构正确"。要验证宿主**真的会怎么加载它**，用宿主可执行
-文件（与 SDK 同版本；从宿主发布包获取，SDK 不包含 `Plugin-shot.exe`）的自检模式：
+文件（与 SDK 同版本；从宿主发布包获取，SDK 不包含 `PlugFoundry.exe`）的自检模式：
 
 ```bat
-Plugin-shot.exe --test-plugin C:\path\to\acme_foo.dll --json-out report.json
+PlugFoundry.exe --test-plugin C:\path\to\acme_foo.dll --json-out report.json
 ```
 
 它会走**真实宿主加载路径**：扫描 metadata、校验 ABI/依赖、加载 DLL、创建实例、逐项
 检查能力/配置/列表/事件，跑完把宿主卸载掉；配置、日志、插件贡献都隔离在临时目录，
-**不会**读写你正在用的 Plugin-shot 配置。
+**不会**读写你正在用的 PlugFoundry 配置。
 
 | 选项 | 说明 |
 | --- | --- |
@@ -607,7 +611,7 @@ Plugin-shot.exe --test-plugin C:\path\to\acme_foo.dll --json-out report.json
 典型 CI/skill 用法：
 
 ```bat
-Plugin-shot.exe --test-plugin build\bin\plugins\acme_foo.dll --json-out build\selftest.json
+PlugFoundry.exe --test-plugin build\bin\plugins\acme_foo.dll --json-out build\selftest.json
 if errorlevel 1 exit /b 1
 ```
 
@@ -619,7 +623,7 @@ if errorlevel 1 exit /b 1
 ## 12. 安装到宿主
 
 1. 把 `<构建目录>/bin/plugins/<目标名>.dll` 拷进宿主安装目录的 `plugins\`（与
-   `Plugin-shot.exe` 同级的那个目录）。
+   `PlugFoundry.exe` 同级的那个目录）。
 2. 启动宿主，或对运行中的宿主热启用插件（设置页 / 托盘插件列表；宿主会重新扫描）。
 3. 插件目录里**只放插件自己的 DLL**：不要拷 `opencv_*.dll`、VC 运行库或 SDK 里的
    任何基础依赖——Windows 宿主默认是静态混合布局，`bin\` 根目录零第三方 DLL；
@@ -662,7 +666,7 @@ if errorlevel 1 exit /b 1
 
 | 组件 | 许可证 | 文件 |
 | --- | --- | --- |
-| Plugin-shot 宿主与契约（SDK 的 `include/`、`cmake/`、`docs/`、`templates/`） | Apache License 2.0 | `LICENSE` |
+| PlugFoundry 宿主与契约（SDK 的 `include/`、`cmake/`、`docs/`、`templates/`） | Apache License 2.0 | `LICENSE` |
 | nlohmann-json 3.12.0（`third_party/include/nlohmann/`） | MIT（Copyright (c) 2013-2022 Niels Lohmann） | `THIRD_PARTY_LICENSES/nlohmann-json.MIT.txt` |
 | stb 2024-07-29（`third_party/include/stb_*.h`） | MIT / Public Domain 双许可（Copyright (c) 2017 Sean Barrett） | `THIRD_PARTY_LICENSES/stb.LICENSE` |
 | OpenCV 4.12.0（可选叠加包 `opencv/`） | Apache License 2.0（OpenCV 4.x 起） | `NOTICE` / 上游 OpenCV 发布包 |

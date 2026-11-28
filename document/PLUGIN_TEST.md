@@ -7,15 +7,15 @@
 
 ## 1. 它是什么：真实宿主，不是假宿主
 
-`Plugin-shot --test-plugin <dll>` 会把被测 DLL 拷进一个**隔离数据目录**，然后走
+`PlugFoundry --test-plugin <dll>` 会把被测 DLL 拷进一个**隔离数据目录**，然后走
 `HostRuntime::init()` 的真实加载路径（`PluginManager` 扫描 → 读 metadata → 依赖
 拓扑排序 → `LoadLibrary`/`dlsym` → ABI 校验 → `create` → 能力包装 → 服务表注入），
 跑完检查后真实卸载（`UI deinit` → `destroy` → `module shutdown` → 释放 DLL）。
 
 因此它验证的是"宿主真的会怎么加载这个插件"，而不是另写一套模拟器。隔离体现在：
 
-- 数据目录 = `<系统临时目录>/plugin-shot-test/<pid>-<毫秒>`，通过环境变量
-  `PLUGIN_SHOT_DATA_DIR` 在解析 `core::dataPath` **之前**生效；日志、`config.json`、
+- 数据目录 = `<系统临时目录>/plugfoundry-test/<pid>-<毫秒>`，通过环境变量
+  `PLUGFOUNDRY_DATA_DIR`（旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容）在解析 `core::dataPath` **之前**生效；日志、`config.json`、
   插件输出全部落在这里，不碰用户真实目录；
 - 隔离目录的配置里 `plugins.disabled` 被清空、界面语言按 `--language` 写入，避免
   "用户在真实配置里禁用过它 / 换过语言"影响验收结论；
@@ -25,16 +25,16 @@
 
 ```bash
 # 最小用法：人类可读摘要 + 退出码
-Plugin-shot.exe --test-plugin build/Windows/bin/plugins/example_processor.dll
+PlugFoundry.exe --test-plugin build/Windows/bin/plugins/example_processor.dll
 
 # CI / skill：机器可读 JSON 落文件，人类摘要仍打印到 stdout
-Plugin-shot.exe --test-plugin <dll> --json-out build/verify/plugin_test.json
+PlugFoundry.exe --test-plugin <dll> --json-out build/verify/plugin_test.json
 
 # stdout 只输出 JSON（人类摘要改写入隔离目录的 logs/host.log）
-Plugin-shot.exe --test-plugin <dll> --json
+PlugFoundry.exe --test-plugin <dll> --json
 
 # 排错：保留隔离目录（日志、config.json、事件假图都在里面）
-Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
+PlugFoundry.exe --test-plugin <dll> --keep-data --verbose
 ```
 
 | 选项 | 含义 |
@@ -106,9 +106,9 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 ### 4.1 人类可读摘要（stdout）
 
 ```text
-== Plugin-shot 插件自检（PASS）==
+== PlugFoundry 插件自检（PASS）==
 被测 DLL: D:\...\example_processor.dll
-隔离数据目录: C:\Users\...\Temp\plugin-shot-test\1234-1700000000000（结束后删除）
+隔离数据目录: C:\Users\...\Temp\plugfoundry-test\1234-1700000000000（结束后删除）
 语言: en-US | 宿主 ABI 2.0 | Windows x64 Debug
 一并拷贝的依赖: opencv_provider/opencv_provider.dll
 工具/环境检查:
@@ -126,15 +126,15 @@ Plugin-shot.exe --test-plugin <dll> --keep-data --verbose
 
 ```json
 {
-  "tool": "plugin-shot-test",
-  "version": "0.2.0",
-  "versionFull": "0.2.0.203",
+  "tool": "plugfoundry-test",
+  "version": "0.3.0",
+  "versionFull": "0.3.0.203",
   "abiComment": "宿主 ABI 2.1（x64/Debug）：插件必须用同一 ABI 主版本、同一架构……",
   "hostAbi": { "major": 2, "minor": 1 },
   "build": { "platform": "Windows", "architecture": "x64", "compiler": "MSVC", "type": "Debug" },
   "dll": "D:\\...\\example_processor.dll",
-  "copiedDll": "C:\\...\\Temp\\plugin-shot-test\\1234-1700000000000\\plugins\\example_processor.dll",
-  "dataDir": "C:\\...\\Temp\\plugin-shot-test\\1234-1700000000000",
+  "copiedDll": "C:\\...\\Temp\\plugfoundry-test\\1234-1700000000000\\plugins\\example_processor.dll",
+  "dataDir": "C:\\...\\Temp\\plugfoundry-test\\1234-1700000000000",
   "dataKept": false,
   "language": "en-US",
   "dependencies": ["opencv_provider.dll"],
@@ -216,13 +216,13 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
   目录里时会再扫它的父目录（真正的插件根）。不递归全盘、不查 PATH。找不到时宿主会按
   缺少依赖跳过，JSON 里 `dependencies` 检查给 WARN；这不是插件代码缺陷，是部署环境不完整。
 - **脚本宿主自检**：`script_host` 是原生插件，脚本本身不是插件包；
-  跑 `PLUGIN_SHOT_SCRIPTS_DIR=<脚本目录> --test-plugin plugins/script_host.dll` 可以覆盖
+  跑 `PLUGFOUNDRY_SCRIPTS_DIR=<脚本目录> --test-plugin plugins/script_host.dll` 可以覆盖
   脚本加载/失败隔离（`--keep-data` 保留隔离日志核对 `plugin_children_list` 的 reason）。
   静态混合布局下 Lua 已静态链接进 `script_host.dll`，不需要额外 `lua.dll`。
 - **配置回写会改隔离配置**：自检把每项的默认值写回并回读，`config.json` 因此是
   "回写后"的状态；它只影响隔离目录，不影响用户真实配置。
 - **看门狗超时是硬退出**：`--timeout-ms` 到期时进程直接 `_Exit(2)`，不会清理临时
-  目录、不会写 JSON；排错时用 `--keep-data` 并检查 `<临时目录>/plugin-shot-test/`。
+  目录、不会写 JSON；排错时用 `--keep-data` 并检查 `<临时目录>/plugfoundry-test/`。
 - **不替代采集 e2e**：自检能证明"能力回调按契约工作"，但不覆盖"截屏 → 处理 →
   保存 → 通知/剪贴板"的完整链路；那部分由 `tools/verify/smoke_capture.ps1`（0.2.0 用
   `--publish capture.request --expect capture.done`）/ `e2e_clipboard.ps1` 等真机脚本覆盖。
@@ -237,7 +237,7 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
 **CI / skill**：
 
 ```powershell
-Plugin-shot.exe --test-plugin <dll> --json-out build\verify\plugin_test.json
+PlugFoundry.exe --test-plugin <dll> --json-out build\verify\plugin_test.json
 if ($LASTEXITCODE -ne 0) { 失败；读 JSON 的 checks[].status == "fail" 拿明细 }
 ```
 

@@ -301,7 +301,7 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 - **手动入口**：`plugins.rescan` 事件，负载空或 `{"force":false}`（v1 两种都按普通重扫处理，
   `force` 留给以后"目录没变也重载"）。任意线程可 publish，宿主订阅后回调在 main 线程只置
   标志，与自动监视线程共用同一条 `applyPending` 路径（日志/通知一致）；CLI 可
-  `Plugin-shot.exe --publish plugins.rescan` 触发。
+  `PlugFoundry.exe --publish plugins.rescan` 触发。
 - **线程纪律**：只有 main 线程会加载/卸载插件；与 `set_enabled` 共用生命周期锁，事件/列表
   回调不会与重扫并发。
 - **退出顺序**：`HostRuntime` 析构先 `m_rescan.stop()`（停监视线程 + 退订 `plugins.rescan`），
@@ -388,7 +388,7 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
   同步刷新（`document/I18N.md` §3.1、§3.3）。
 
 外部语言包的目录、文件格式与优先级见 `document/I18N.md` §3.3
-（官方 `<exe>/files/lang/`、用户 `%LOCALAPPDATA%\plugin-shot\langs\`）。
+（官方 `<exe>/files/lang/`、用户 `%LOCALAPPDATA%\PlugFoundry\langs\`）。
 
 **宿主设置里刻意没有 `output.*`**：输出目录/格式/质量/剪贴板这类"保存"相关的配置不在宿主
 设置里，由实现保存/剪贴板能力的插件用 `shot.configurable` 自己声明
@@ -400,6 +400,8 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 
 - **单窗口、单实例**：插件 `init` 时创建隐藏窗口并起自己的 UI 线程；收到 `settings.open`
   显示；关闭（X / Esc）只隐藏，不销毁线程；`deinit` 时停线程、销毁窗口。
+- **窗口标题**：`PlugFoundry 设置` / `PlugFoundry Settings`（按界面语言取
+  `settings_ui.window_title`，前面拼 `PlugFoundry `；0.3.0 改名后的标题）。
 - **ImGui + GLFW + OpenGL3**：ImGui 静态编译进插件（vcpkg `imgui` 的
   `glfw-binding` + `opengl3-binding`），窗口/上下文/输入用 GLFW（跨平台）；宿主完全不依赖
   UI 库、也拿不到窗口句柄。Windows 默认静态混合布局下 GLFW / NFD / ImGui 全部静态链接进

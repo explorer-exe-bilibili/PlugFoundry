@@ -202,7 +202,7 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 
 ## 5. 零宿主改动新增一条流水线
 
-以"录屏"为例（伪代码，真实模板见离线 SDK：核心 SDK + `plugin-shot-pipeline-sdk-<版本>-win64.zip`
+以"录屏"为例（伪代码，真实模板见离线 SDK：核心 SDK + `plugfoundry-pipeline-sdk-<版本>-win64.zip`
 叠加包里的 `pipeline/templates/pipeline_host/`，获取方式见 [`README_SDK.md`](README_SDK.md)；
 最小可编译参考实现就是 `plugins/capture_pipeline`）。
 
@@ -218,11 +218,11 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
    frame 接口（负载上限 64 KiB，见 [`EVENT_BUS.md`](EVENT_BUS.md) §5）；
 5. **贡献入口（可选，但推荐）**：
    - `cli_command_list` 一条别名（`id` 不能与 `--settings` / `--quit` / `--publish` 等宿主
-     原生命令重名），让 `Plugin-shot --my-command` 可用；
+     原生命令重名），让 `PlugFoundry --my-command` 可用；
    - `tray_command_list` 一条菜单项（`event` 指向自己的触发主题），托盘点击只发布事件；
    - `hotkey_list` 一条热键（`event` 指向自己的触发主题），注册由 hotkey provider 做；
    - i18n 语言表（插件名/描述/托盘 label/失败原因），见 [`I18N.md`](I18N.md)；
-6. **自检**：`Plugin-shot.exe --test-plugin build/bin/plugins/<dll> --json-out report.json`；
+6. **自检**：`PlugFoundry.exe --test-plugin build/bin/plugins/<dll> --json-out report.json`；
    装进 `bin/plugins/` 后先用 `--publish <自己的触发主题> --expect <自己的结果主题>` 验收，
    再试托盘/热键/设置页。
 

@@ -1,9 +1,9 @@
 # Linux 编译手册
 
-本文是 **Plugin-shot 0.2.0 在 Linux 上从源码编译到运行** 的完整步骤，面向 Ubuntu 24.04 / 26，
+本文是 **PlugFoundry 0.3.0 在 Linux 上从源码编译到运行** 的完整步骤，面向 Ubuntu 24.04 / 26，
 其它发行版只需要替换包名。Windows 构建见根 [README](../README.md) 的「构建」。
 
-> **为什么不提供 Linux 预编译包**：Linux 的 `Plugin-shot` 与全部 `.so` 直接链接构建机上的
+> **为什么不提供 Linux 预编译包**：Linux 的 `PlugFoundry` 与全部 `.so` 直接链接构建机上的
 > **glibc、X11/Wayland、GLib、PipeWire、libnotify** 等系统库，插件还通过 `dlopen` 加载同一次
 > 构建的 `.so`。不同发行版、甚至同一发行版的不同大版本之间，glibc 符号版本和系统库 ABI
 > 都可能不兼容。仓库里的 `build/Linux` 只是维护者在 WSL Ubuntu 24.04 上的**本地构建产物**，
@@ -45,9 +45,9 @@ cmake --build build/Linux
 
 # 4) 运行（必须在 bin/ 下启动，插件目录是相对路径 ./plugins）
 cd build/Linux/bin
-./Plugin-shot --help
+./PlugFoundry --help
 # 截一张：0.2.0 通用 CLI（命中 capture.done 打印 JSON 后退出；--capture 是插件别名）
-./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed
+./PlugFoundry --publish capture.request --expect capture.done --fail capture.failed
 ```
 
 首次 configure 会以 vcpkg 清单模式安装 spdlog、nlohmann-json、GLFW、ImGui、
@@ -64,7 +64,7 @@ nativefiledialog-extended、stb、lua 等依赖，**耗时较长**；之后的�
 | 构建 | Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / CMake 3.28.3 / Ninja 1.11.1 / Release |
 | 运行（X11） | Ubuntu 24.04 / X11 / 单显示器 / 单 X screen |
 | 运行（Wayland） | Ubuntu 26 / Wayland / 单显示器 |
-| 产物 | `build/Linux/bin/Plugin-shot` + `build/Linux/bin/plugins/*.so`（12 个；`long_capture` 仅 Windows） |
+| 产物 | `build/Linux/bin/PlugFoundry` + `build/Linux/bin/plugins/*.so`（12 个；`long_capture` 仅 Windows） |
 | 验证范围 | 整屏采集、区域框选、保存、剪贴板、通知、设置页、语言包、托盘；X11 全局热键；Wayland D-Bus 触发 |
 
 **未验证**：X11 多显示器 / 多 X screen / 负坐标；Wayland 窗口悬停（协议限制）；macOS。
@@ -125,8 +125,8 @@ CMake 最低 **3.20**；使用 `CMakePresets.json` 时需要 **3.21**。Ubuntu 2
 ## 3. 获取源码与 vcpkg
 
 ```bash
-git clone https://github.com/explorer-exe-bilibili/Plugin-shot.git
-cd Plugin-shot/Host
+git clone https://github.com/explorer-exe-bilibili/PlugFoundry.git
+cd PlugFoundry/Host
 
 # vcpkg 放在仓库外，避免被 git 跟踪
 git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
@@ -148,7 +148,7 @@ echo 'export VCPKG_ROOT=$HOME/vcpkg' >> ~/.bashrc
 ### 4.1 标准 Release 构建
 
 ```bash
-cd Plugin-shot/Host
+cd PlugFoundry/Host
 export VCPKG_ROOT=$HOME/vcpkg
 
 cmake -S . -B build/Linux -G Ninja \
@@ -202,7 +202,7 @@ cmake --build build/Linux --target export_sdk
 ### 4.5 产物
 
 ```text
-build/Linux/bin/Plugin-shot          # 宿主
+build/Linux/bin/PlugFoundry          # 宿主
 build/Linux/bin/plugins/*.so         # 13 个插件（long_capture 仅 Windows）
 build/Linux/bin/files/lang/          # 官方语言包（含 zh-TW）
 ```
@@ -214,12 +214,12 @@ build/Linux/bin/files/lang/          # 官方语言包（含 zh-TW）
 ```bash
 cd build/Linux/bin
 
-./Plugin-shot --help       # 打印用法，退出码 0（无头环境也能跑）
+./PlugFoundry --help       # 打印用法，退出码 0（无头环境也能跑）
 # 截一张、打印 capture.done 的 JSON 后退出（--capture 是 capture.pipeline 插件贡献的别名）
-./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed
-./Plugin-shot --quit       # 让正在常驻的宿主退出
-./Plugin-shot --settings   # 打开设置页后常驻（调试入口）
-./Plugin-shot              # 托盘常驻
+./PlugFoundry --publish capture.request --expect capture.done --fail capture.failed
+./PlugFoundry --quit       # 让正在常驻的宿主退出
+./PlugFoundry --settings   # 打开设置页后常驻（调试入口）
+./PlugFoundry              # 托盘常驻
 ```
 
 > **必须在 `bin/` 下启动**：插件目录按相对路径 `./plugins` 解析。用绝对路径启动也要先
@@ -229,9 +229,11 @@ cd build/Linux/bin
 
 | 项 | 路径 |
 | --- | --- |
-| 配置 | `~/.plugin-shot/config.json` |
-| 日志 | `~/.plugin-shot/logs/host.log` |
+| 配置 | `~/.PlugFoundry/config.json` |
+| 日志 | `~/.PlugFoundry/logs/host.log` |
 | 截图 | XDG 图片目录（`$XDG_PICTURES_DIR` → `user-dirs.dirs` → `$HOME/Pictures`；中文桌面通常是 `~/图片`） |
+
+> 0.3.0 起配置/日志目录是 `~/.PlugFoundry`（旧 `~/.plugin-shot` 首次启动自动迁移，同 Windows）。
 
 `--publish ... --expect capture.done` 成功时 stdout 打印 `capture.done` JSON（`path` / `width` /
 `height`），退出码 0；采集/保存失败或超时退出码 1，未知参数/未知别名 2。插件加载失败不会让
@@ -254,15 +256,16 @@ echo "$DISPLAY"            # X11 或 XWayland 下非空
 
 - **采集**：走 `xdg-desktop-portal` 的 ScreenCast（PipeWire）。首次截图桌面会弹授权框，
   选择“共享整个屏幕”或某个窗口；每次新建会话是否免弹窗取决于桌面与 portal 版本，不要假设一定免弹。
-- **区域框选**：先用门户抓一张定格图，再在 Plugin-shot 自己的窗口里拖选；Wayland **没有**
+- **区域框选**：先用门户抓一张定格图，再在 PlugFoundry 自己的窗口里拖选；Wayland **没有**
   窗口悬停吸附（协议不允许读其它窗口几何）。
 - **全局热键不可用**：Wayland 没有可移植的全局热键 API，`hotkey` 插件会 WARN 并降级为
-  “只提供列表与配置项、不注册”。用 `session_control` 的 D-Bus 入口 + 桌面自定义快捷键：
+  “只提供列表与配置项、不注册”。用 `session_control` 的 D-Bus 入口 + 桌面自定义快捷键
+  （0.3.0 起总线名为 `org.plugfoundry.Control`；旧 `org.pluginshot.Control` 不再注册，已有桌面快捷键需同步更新）：
   ```bash
   gdbus call --session \
-    --dest org.pluginshot.Control \
-    --object-path /org/pluginshot/Control \
-    --method org.pluginshot.Control.Capture
+    --dest org.plugfoundry.Control \
+    --object-path /org/plugfoundry/Control \
+    --method org.plugfoundry.Control.Capture
   ```
   把同一条命令绑到 GNOME「设置 → 键盘 → 自定义快捷键」（或 KDE / Sway 的对应配置）。
   可选方法：`Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong`。
@@ -293,14 +296,14 @@ Wayland 的多屏 / HiDPI 拼接也尚未实现。多屏用户请先看
 `plugins/`**；在安装规则补齐前，推荐“整目录 + launcher”的方式，保留 `plugins/` 相对布局：
 
 ```bash
-sudo mkdir -p /opt/plugin-shot
-sudo cp -a build/Linux/bin/. /opt/plugin-shot/
+sudo mkdir -p /opt/plugfoundry
+sudo cp -a build/Linux/bin/. /opt/plugfoundry/
 
-sudo tee /usr/local/bin/plugin-shot >/dev/null <<'EOF'
+sudo tee /usr/local/bin/plugfoundry >/dev/null <<'EOF'
 #!/usr/bin/env bash
-cd /opt/plugin-shot && exec ./Plugin-shot "$@"
+cd /opt/plugfoundry && exec ./PlugFoundry "$@"
 EOF
-sudo chmod +x /usr/local/bin/plugin-shot
+sudo chmod +x /usr/local/bin/plugfoundry
 ```
 
 桌面入口（可选）：
@@ -308,15 +311,15 @@ sudo chmod +x /usr/local/bin/plugin-shot
 ```ini
 [Desktop Entry]
 Type=Application
-Name=Plugin-shot
+Name=PlugFoundry
 Comment=万物皆插件的截图工具
-Exec=/usr/local/bin/plugin-shot
+Exec=/usr/local/bin/plugfoundry
 Icon=applications-graphics
 Terminal=false
 Categories=Graphics;Utility;
 ```
 
-保存为 `~/.local/share/applications/plugin-shot.desktop`。图标可以先用主题里的通用图标，
+保存为 `~/.local/share/applications/plugfoundry.desktop`。图标可以先用主题里的通用图标，
 后续再补品牌 PNG。
 
 > 不要直接把 `build/Linux` 拷到另一台发行版机器上使用；请在那台机器上重新编译（原因见开头）。
@@ -337,7 +340,7 @@ Categories=Graphics;Utility;
 | 托盘图标不显示 | 装/启用 `gnome-shell-extension-appindicator`；确认 `org.kde.StatusNotifierWatcher` 存在 |
 | 通知不显示 | 装 `libnotify-bin` 用 `notify-send` 自测；确认通知服务存在 |
 | 热键注册 `BadAccess` | 组合键被其它程序占用；在设置页换一个组合键 |
-| 设置页黑屏 / 无 GL | 装 Mesa；远程会话可试 `LIBGL_ALWAYS_SOFTWARE=1 ./Plugin-shot --settings` |
+| 设置页黑屏 / 无 GL | 装 Mesa；远程会话可试 `LIBGL_ALWAYS_SOFTWARE=1 ./PlugFoundry --settings` |
 | 改了头文件后行为诡异 / 链接旧对象 | `cmake --build build/Linux --clean-first` 全量重建（见 AGENTS 的坑） |
 | 构建到一半内存不足 | `cmake --build build/Linux -- -j2` 降并行度 |
 | vcpkg 下载慢 / 失败 | 配代理；保留 `build/Linux/vcpkg_installed` 与 vcpkg 下载缓存，不要反复删 |
@@ -350,20 +353,20 @@ Categories=Graphics;Utility;
 cd build/Linux/bin
 
 # 1) 宿主能启动（无头也可以）
-./Plugin-shot --help; echo "exit=$?"
+./PlugFoundry --help; echo "exit=$?"
 
 # 2) 桌面会话里截一张（--capture 是插件别名，等价于下面的通用形式）
-./Plugin-shot --publish capture.request --expect capture.done --fail capture.failed; echo "exit=$?"
+./PlugFoundry --publish capture.request --expect capture.done --fail capture.failed; echo "exit=$?"
 
 # 3) 看日志关键行
 grep -E "Host runtime ready|\[capture.pipeline\] 已保存|Successfully loaded module" \
-  ~/.plugin-shot/logs/host.log | tail -20
+  ~/.PlugFoundry/logs/host.log | tail -20
 
 # 4) 确认插件都在
 ls plugins/*.so | wc -l    # 应为 12（不含仅 Windows 的 long_capture）
 
 # 5) 看二进制依赖（排查缺库）
-ldd ./Plugin-shot | grep "not found" || echo "no missing libs"
+ldd ./PlugFoundry | grep "not found" || echo "no missing libs"
 ```
 
 如果 2) 在 Wayland 下弹了授权框、保存成功、剪贴板/通知也正常，基本链路就通了。

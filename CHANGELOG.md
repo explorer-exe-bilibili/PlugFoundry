@@ -2,6 +2,13 @@
 
 ## 0.3.0 — 未发布（脚本插件 / 插件页分组树 / 插件目录热重扫 / SDK 示例库）
 
+> **改名**：本版本起产品更名为 **PlugFoundry**（中文「插件工坊」），旧名 **Plugin-shot**；可执行文件
+> `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`（Linux `~/.PlugFoundry`；首次启动自动迁移旧
+> `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot`）、环境变量 `PLUGFOUNDRY_*`（旧 `PLUGIN_SHOT_*` 仍兼容）、SDK /
+> 便携包 / DSH bundle（`dsh-plugin-plugfoundry-dev`，技能 `plugfoundry-dev`）全部换新名；Linux `session_control` 的 D-Bus 总线名也从 `org.pluginshot.Control` 改为 `org.plugfoundry.Control`（旧名不再注册，桌面快捷键需同步更新）；契约里的
+> `shot.*` interface id、`SHOT_*` 宏、`shot::` 命名空间与 `shot_module_entry` 是 **legacy 前缀**，
+> 保留以兼容既有插件（ABI 仍为 2.1，插件 id 不变）。0.2.0 及更早的历史条目保留旧名。
+
 "不编译也能加插件"版本：新增原生插件 `script_host`（内置 Lua 5.5 解释器，把 `scripts/`
 下的脚本当插件加载），插件页改成按作用域分组的树，宿主支持运行期插件目录热重扫；离线 SDK
 增加按类型索引的示例库。契约仍是 **ABI 2.1**（本版本不改 ABI），新增一个 vcpkg 依赖 `lua`。
@@ -26,7 +33,7 @@
     `{id,name,description?,version,state,reason?,provides?,scope?,order,enabled}`，
     变化后发 `lists.changed`）；新事件 `plugin_children.set_enabled`（托管子项即时启停）与
     `script_host.reload`（手动重载全部/单个脚本）；
-  - 目录解析：`PLUGIN_SHOT_SCRIPTS_DIR` 优先，否则宿主 exe 旁 `/scripts`（插件 DLL 在
+  - 目录解析：`PLUGFOUNDRY_SCRIPTS_DIR` 优先，否则宿主 exe 旁 `/scripts`（插件 DLL 在
     `plugins/` 下时自动上跳一层）；脚本目录不存在只记 INFO。
 - **设置页插件页分组树**（`plugins/settings_ui`）：
   - 一级组 = `role: "pipeline_host"` 的插件，组内按 `consumes` 分能力小节（采集/处理/保存…），
@@ -63,7 +70,7 @@
   fail-fast、以及 Windows 窄字符 `strftime` 按系统 ANSI 代码页重编码导致中文格式失败，
   实现采用"白名单校验 + 逐段展开"（字面量原样保留，只把 `%X` 交给 CRT）。这使"时间水印 /
   按日期归档"这类简单需求可以用 Lua 完成，不必写原生插件。
-- **DSH 技能（`skills/plugin-shot-dev` + `dsh-plugin-shot-dev` bundle 0.2.0）改为 Lua 优先**：
+- **DSH 技能（`skills/plugfoundry-dev` + `dsh-plugin-plugfoundry-dev` bundle 0.2.0）改为 Lua 优先**：
   简单像素/截图后动作先写零编译 Lua 脚本；只有换采集/保存、UI、新流水线、第三方库、
   性能敏感全图处理、OS API、改尺寸/格式才用 C++（或用户指定 Rust）。新增
   `references/lua-scripts.md`（脚本包/API/配置/事件/安装/验证/限制）与
@@ -125,7 +132,7 @@
 - 设置页真机（注入 `glfw3!SwapBuffers + glReadPixels` 截帧 + SendInput，规避 HDR 下
   GDI/DXGI 抓 GL 窗口问题）：插件页树/共享标记、脚本子组、脚本即时启停、失败脚本
   重载、禁用入口确认/回退、窄窗口省略号+tooltip 全部 PASS；依赖确认框不再列 Script Host。
-- Lua 脚本示例（`tools/plugin_sdk/scripts/`）：`PLUGIN_SHOT_SCRIPTS_DIR` + `--test-plugin`
+- Lua 脚本示例（`tools/plugin_sdk/scripts/`）：`PLUGFOUNDRY_SCRIPTS_DIR` + `--test-plugin`
   PASS（script.host pass=41 fail=0），5 个脚本全部 enabled；真实截图 `processors=1`，
   日志含时间水印真实时间、马赛克区域/块大小、归档复制与 `capture.done` 事件；像素级验证
   水印文字像素、马赛克块标准差、归档文件与源图 sha256 一致；解压后的 SDK `<SDK>/scripts/`

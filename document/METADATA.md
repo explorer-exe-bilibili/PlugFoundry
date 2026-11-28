@@ -4,6 +4,10 @@
 追加到 DLL/SO 尾部（纯文本标记，见 `plugin_api.h` 的 `PLUGIN_META_START_MARKER`）。
 它跟着文件走：复制、改名都不会出现「清单与 DLL 分家」。
 
+> **前缀是 legacy 兼容面（0.3.0 改名）**：产品现名 **PlugFoundry**（旧名 **Plugin-shot**，
+> 中文「插件工坊」），但 metadata 与契约里的名字不变：`shot.*` interface id 前缀、`SHOT_*`
+> 宏、插件 id 前缀都保持原样，以保证已发布插件、`<id>/<key>` 配置键与用户配置继续可用。
+
 ## 1. 它是什么级别的事实
 
 **metadata 只是声明，不是权威。** 宿主里唯一的权威是插件自己：

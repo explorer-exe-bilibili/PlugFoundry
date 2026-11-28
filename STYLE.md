@@ -1,4 +1,4 @@
-# STYLE.md —— Plugin-shot 的代码风格与工程约定
+# STYLE.md —— PlugFoundry 的代码风格与工程约定
 
 > 目标读者：接手这个仓库的**人**或 **AI**。这份文件不是"建议"，而是对**既有代码里已经稳定成立的做法**的整理。
 >
@@ -518,7 +518,7 @@ shot_add_plugin(my_plugin
 ## 11. 历史问题（已修复，不要回退）
 
 > 2026-11-05 一次性修掉下表 17 条，并通过 `cmake --build build/Windows` 编译，
-> 以及运行 `build/Windows/bin/Plugin-shot.exe` 的端到端冒烟（3 个插件加载、abi 1.1、
+> 以及运行 `build/Windows/bin/PlugFoundry.exe` 的端到端冒烟（3 个插件加载、abi 1.1、
 > 配置读写、UI 事件往返、干净退出）。**新代码不要重新引入这些写法。**
 > 之后新增的行按 #18 起继续追加。
 
@@ -535,7 +535,7 @@ shot_add_plugin(my_plugin
 | 9 | `plugins/opencv_provider/src/plugin_entry.cpp` | `g_module`；手写 interface 查询 + `const_cast`；`init` 不校验 `abi_major` | `kModule`；`shot_plugin_helpers.h` + `SHOT_OPS` + `kIfaces[]`；`init` 校验 `abi_major` |
 | 10 | `src/plugin_meta.cpp`、`include/pluginManager.h` | 行尾多余空格 | 已清 |
 | 11 | `README.md:35` | 中文被写坏成 `依���驱动` | 已修回「依赖驱动」；保存后确认无 U+FFFD |
-| 12 | `CMakeLists.txt:26,28`、`vcpkg.json:2`、`.vscode/launch.json:8,20`、`cmake/kill_running.*` | `my-project` / "My Company" 模板残留 | 改为 `Plugin-shot` + 真实描述 |
+| 12 | `CMakeLists.txt:26,28`、`vcpkg.json:2`、`.vscode/launch.json:8,20`、`cmake/kill_running.*` | `my-project` / "My Company" 模板残留 | 改为 `PlugFoundry` + 真实描述 |
 | 13 | `CMakeLists.txt` | `ENABLE_UPGRADE` 指向不存在的 `upgrade/`，一打开就 configure 失败 | 该特性已整体删除；现有开关只剩 `ENABLE_KILL_RUNNING` |
 | 14 | `README.md:32` / `README.en.md:35` | 状态表说"宿主尚未读取元数据"，与代码矛盾 | 改为"宿主加载前读取：预筛 + 依赖拓扑排序"，中英同步 |
 | 15 | `document/README_SDK.md` ↔ `sdk/README.md` | 生成物硬编码且已漂移，还含假事实（"宿主链接 OpenCV"） | `document/README_SDK.md` 是唯一源，`export_sdk` 直接 COPYONLY 复制；假事实已删 |
@@ -597,7 +597,7 @@ shot_add_plugin(my_plugin
 export VCPKG_ROOT=/path/to/vcpkg        # Windows: set VCPKG_ROOT=D:\vcpkg
 cmake -S . -B build/Windows -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/Windows
-cd build/Windows/bin && ./Plugin-shot.exe    # 必须在 bin/ 下启动（插件目录是相对路径 ./plugins）
+cd build/Windows/bin && ./PlugFoundry.exe    # 必须在 bin/ 下启动（插件目录是相对路径 ./plugins）
 ```
 
 **别信**：`sdk/`（旧快照）、`build/`（产物）、README 的目录树（可能滞后于重构）、工作区里的半成品（先看 `git status`）。

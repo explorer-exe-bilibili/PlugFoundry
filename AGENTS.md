@@ -5,7 +5,8 @@
 > `STYLE.md` 管"代码长什么样"，`AGENTS.md` 管"怎么干活、怎么验收、别踩哪些坑"。
 >
 > 上一任负责人（AI）的上下文快满了，这份是交接。当前基线：`main` 分支、
-> **版本 0.2.0（0.3.0 未发布，见 CHANGELOG）**、契约 **ABI 2.1**、15 个插件工程；截图流水线
+> **版本 0.3.0（未发布，见 CHANGELOG；0.3.0 起产品更名为 PlugFoundry，旧名 Plugin-shot）**、
+> 契约 **ABI 2.1**、15 个插件工程；截图流水线
 > 已插件化（`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`），0.3.0 新增
 > 脚本插件宿主 `script_host`（Lua，零编译）、插件页分组树与插件目录热重扫。
 
@@ -15,17 +16,18 @@
 
 | 事项 | 值 |
 | --- | --- |
-| 工程根 | `D:\src\repo\plugin-shot\Host`（Windows-first，C++23） |
+| 工程根 | `D:\src\repo\plugin-shot\Host`（本地检出目录名，不是产品名；Windows-first，C++23） |
 | 构建目录 | `build\Windows`（**Windows 默认 = 静态混合布局**；Ninja + MSVC），Linux 用 `build\Linux`（WSL 已验证）；`release` / `debug` preset 共用 `build\Windows`，`static-hybrid` / `static-hybrid-debug` 是它们的 Windows 别名（见 §6.1.1） |
-| 宿主产物 | `build\Windows\bin\Plugin-shot.exe`，插件在 `build\Windows\bin\plugins\`（平铺 DLL + 包目录插件）；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
+| 宿主产物 | `build\Windows\bin\PlugFoundry.exe`，插件在 `build\Windows\bin\plugins\`（平铺 DLL + 包目录插件）；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
 | 静态混合产物 | `build\Windows\bin\`：根目录**零第三方 DLL**（/MD 系统 CRT 除外），普通插件平铺、唯一动态库集合在 `plugins\opencv_provider\runtime\`；两棵 vcpkg 树在 `build\Windows\vcpkg_installed`（主树）与 `build\Windows\vcpkg-opencv`（OpenCV 动态树）；便携包见 §6.1.1 |
-| 配置文件 | `%LOCALAPPDATA%\plugin-shot\config.json` |
-| 日志 | `%LOCALAPPDATA%\plugin-shot\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
+| 配置文件 | `%LOCALAPPDATA%\PlugFoundry\config.json`（0.3.0 起；新 POSIX 路径 `~/.PlugFoundry`，首次启动自动迁移旧 `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot`） |
+| 日志 | `%LOCALAPPDATA%\PlugFoundry\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
+| 改名与兼容 | 产品 0.3.0 起更名 **PlugFoundry**（旧名 **Plugin-shot**，中文「插件工坊」）：可执行文件 `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`、环境变量 `PLUGFOUNDRY_*`（旧 `PLUGIN_SHOT_*` 仍兼容）；契约 `shot.*` / `SHOT_*` / `shot::` / `shot_module_entry` 与插件 id 是 **legacy 前缀，一律不改** |
 | CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
-| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGIN_SHOT_SCRIPTS_DIR` 覆盖；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
+| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGFOUNDRY_SCRIPTS_DIR` 覆盖（旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容）；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
 | 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
-| 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugin-shot-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
-| 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/Plugin-shot-<版本>-win64.zip` |
+| 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugfoundry-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugfoundry-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
+| 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/PlugFoundry-<版本>-win64.zip` |
 | 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.1**） |
 
 最小验证（本机路径见 §8）：
@@ -80,8 +82,8 @@ tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provide
                     + new_plugin.cmake 脚手架（-DTEMPLATE / -DEXAMPLE）+ 第三方许可证
 tools/package/      宿主便携包打包脚本（dist/）
 tools/opencv-dynamic/  静态混合布局的独立动态 OpenCV vcpkg 清单（triplet x64-windows，只装 opencv4；见 §6.1.1）
-skills/plugin-shot-dev/   DSH 技能正文（下载 SDK→写插件→编译→自检→安装）
-dsh-plugin-shot-dev/      可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
+skills/plugfoundry-dev/   DSH 技能正文（下载 SDK→写插件→编译→自检→安装）
+dsh-plugin-plugfoundry-dev/      可安装到 DeepSeek Harness 的插件 bundle（携带上面那份技能）
 STYLE.md            ★ 代码风格与工程约定（硬约定）
 ```
 
@@ -296,9 +298,9 @@ join。`host.shutdown` 事件要先响应。
 
 面向第三方/用户/AI 的标准流程（细节见 [`document/AUTHORING.md`](document/AUTHORING.md)）：
 
-1. 拿到 SDK：`bash tools/verify/build.sh --target package_sdk` → `dist/plugin-shot-sdk-<ver>-win64.zip`
+1. 拿到 SDK：`bash tools/verify/build.sh --target package_sdk` → `dist/plugfoundry-sdk-<ver>-win64.zip`
    （核心包；用 OpenCV 再解压 `-opencv.zip` 的 `opencv/` 到 SDK 根；写流水线再加解压
-   `plugin-shot-pipeline-sdk-<ver>-win64.zip` 的 `pipeline/` 到 SDK 根）；
+   `plugfoundry-pipeline-sdk-<ver>-win64.zip` 的 `pipeline/` 到 SDK 根）；
 2. 用 SDK 自带脚手架：`cmake -DTEMPLATE=generic -DDEST=<工程目录> -DPLUGIN_ID=<作者.功能> ... -P <SDK>/tools/new_plugin.cmake`
    （核心模板：`generic` / `image_processor` / `image_saver` / `lib_provider`；
    流水线模板 `pipeline_host` 在 **pipeline 叠加包**里（`<SDK>/pipeline/templates/pipeline_host/`），
@@ -306,7 +308,7 @@ join。`host.shutdown` 事件要先响应。
    `-DTEMPLATE`）；`demos/` 里有两个完整示例）；
 3. 构建：`cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK>` + `cmake --build build`；
    SDK 自带 nlohmann/stb（`third_party/include`），**不要** `find_package` 或装 vcpkg；
-4. 自检：`Plugin-shot.exe --test-plugin build/bin/plugins/<target>.dll --json-out report.json`
+4. 自检：`PlugFoundry.exe --test-plugin build/bin/plugins/<target>.dll --json-out report.json`
    （真实宿主加载路径 + 隔离数据目录；PASS/FAIL/SKIP + JSON；见 `document/PLUGIN_TEST.md`）；
 5. 安装：把 DLL 放进宿主 `plugins/` 并重启（新插件默认启用；只有 `plugins.disabled` 里的禁用）。
 
@@ -346,12 +348,12 @@ join。`host.shutdown` 事件要先响应。
    做 UI、写流水线、用第三方库、高性能/全图处理 → 原生插件（对照表见
    [`document/SCRIPTING.md`](document/SCRIPTING.md) §1）；
 2. 脚本包 = `<脚本根>/<id>/{metadata.json,main.lua}`；脚本根默认 `<exe>/scripts`，开发期用
-   `PLUGIN_SHOT_SCRIPTS_DIR` 指向测试目录（不要写进 `plugins/`）；
+   `PLUGFOUNDRY_SCRIPTS_DIR` 指向测试目录（不要写进 `plugins/`）；
 3. processor 脚本：metadata 写 `provides: ["shot.image_processor"]`，`main.lua` 定义全局
    `process(img)`；动作脚本：`host.on("capture.done", ...)` + 可选 `host.lists.add`
    贡献托盘/热键/CLI/i18n；配置项写在 `metadata.config`，脚本里用 `host.settings.*` 读写；
 4. 验证：先用 Python 校验 JSON；再跑
-   `PLUGIN_SHOT_SCRIPTS_DIR=<测试目录> Plugin-shot.exe --test-plugin plugins/script_host.dll`
+   `PLUGFOUNDRY_SCRIPTS_DIR=<测试目录> PlugFoundry.exe --test-plugin plugins/script_host.dll`
    （可加 `--keep-data` 保留隔离日志）看脚本加载/failed 原因；改完发
    `--publish script_host.reload`；
 5. 交付：整个 `<id>/` 目录拷进用户 `scripts/` 即可（不编译、不打包 DLL、不改宿主）。
@@ -367,7 +369,7 @@ join。`host.shutdown` 事件要先响应。
 
 ```bat
 @echo off
-cd /d "D:\src\repo\plugin-shot\Host"
+cd /d "%~dp0..\.."
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>&1
 "D:\src\cmake\bin\cmake.exe" --build build/Windows %*
 exit /b %ERRORLEVEL%
@@ -376,7 +378,7 @@ exit /b %ERRORLEVEL%
 在本会话的 shell 里**不能直接 `cmd //c`**（会被包装吃掉参数），统一用：
 
 ```bash
-powershell.exe -NoProfile -Command "& 'D:\src\repo\plugin-shot\Host\tools\verify\build.bat' --target tray 2>&1 | Select-Object -Last 40; exit \$LASTEXITCODE"
+powershell.exe -NoProfile -Command "& '.\tools\verify\build.bat' --target tray 2>&1 | Select-Object -Last 40; exit \$LASTEXITCODE"
 ```
 
 `tools/verify/build.sh` 只是给上面这条命令加了**构建锁**（多个 agent/终端共用同一个
@@ -396,7 +398,7 @@ OpenCV 走独立的动态 vcpkg 树（triplet `x64-windows`），运行时只出
 
 ```text
 build\Windows\bin\
-  Plugin-shot.exe            # spdlog/fmt/nlohmann 等静态链接；根目录零第三方 DLL（/MD 系统 CRT 除外）
+  PlugFoundry.exe            # spdlog/fmt/nlohmann 等静态链接；根目录零第三方 DLL（/MD 系统 CRT 除外）
   plugins\*.dll              # 普通插件，各自静态链接 glfw3/nfd/imgui/lua 等
                              #   其中 script_host.dll 静态链接 Lua 5.5（bin 根目录没有 lua.dll）
   plugins\opencv_provider\
@@ -443,7 +445,7 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
   脚本会按当前 configure 的配置（Release/Debug）构建，切换配置要先重新 `cmake --preset`。
 - 本轮静态混合布局验证覆盖：`--help`、截图链路（PNG 落盘、脚本 processor `processors>0`）、
   `--test-plugin example_processor` / `opencv_provider`（包目录）/ `script_host`
-  （带 `PLUGIN_SHOT_SCRIPTS_DIR` demo 脚本）、`--settings`、便携包解压运行、插件目录热重扫
+  （带 `PLUGFOUNDRY_SCRIPTS_DIR` demo 脚本）、`--settings`、便携包解压运行、插件目录热重扫
   （平铺 + 包目录 + 消费者跳过 + opencv_provider 运行期增删）、SDK
   `export_sdk`/`package_sdk`（docs 含 SCRIPTING.md、examples 6 个原生示例 + scripts 5 个
   Lua 示例）。验证脚本在
@@ -469,13 +471,13 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
 | `smoke_plugin_test.ps1` | 插件自检：`--test-plugin` 对 `example_processor.dll` exit 0、JSON `result=pass`、plugins ≥ 2；负例（不存在的 DLL）exit 2。**唯一不杀宿主、不碰用户 config 的脚本** |
 
 脚本插件与插件热重扫**没有独立的冒烟脚本**（本轮也没新增）：脚本宿主用
-`--test-plugin plugins/script_host.dll` 走真实加载路径，脚本目录用 `PLUGIN_SHOT_SCRIPTS_DIR`
+`--test-plugin plugins/script_host.dll` 走真实加载路径，脚本目录用 `PLUGFOUNDRY_SCRIPTS_DIR`
 指向 `build/verify/script-demo`（开发期示例，不入库），`--keep-data` 保留隔离日志
 （命令见 [`document/SCRIPTING.md`](document/SCRIPTING.md) §12.3）；热重扫手动验证是
 `--publish plugins.rescan` 后看日志 `Plugin rescan: ...` 与设置页是否刷新。
 
-> **CI 产物**：CI 现在会在三平台构建完成后上传 artifact（`plugin-shot-<platform>-release`，
-> 即 `build/<platform>/bin` 的 zip；Windows 另有 `plugin-shot-windows-dist-<版本>`，含宿主便携包
+> **CI 产物**：CI 现在会在三平台构建完成后上传 artifact（`plugfoundry-<platform>-release`，
+> 即 `build/<platform>/bin` 的 zip；Windows 另有 `plugfoundry-windows-dist-<版本>`，含宿主便携包
 > 与 SDK 包，名称与内容见 `.github/workflows/cmake.yml`）。但 Linux / macOS 的 artifact 只是编译
 > 产物打包，依赖构建目录里的 vcpkg 运行库（RPATH 指向构建目录），**不能直接跨机运行**；需要
 > 可运行产物时用 Windows 包或按 §6.1 从源码构建。
@@ -516,7 +518,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
    `SetThreadDpiAwarenessContext` 兜底。坐标一律物理像素，`content scale` 只放大字号、**绝不乘坐标**。
 6. **窗口类属于进程，不随 DLL 卸载**：UI 插件 deinit 必须 `UnregisterClassW`，否则热卸载→重新加载
    会踩已卸载代码里的 WndProc（0xC000041D，历史上崩过）。
-7. **`kill_running.bat` 会在链接前杀掉正在运行的 `Plugin-shot.exe`**：并行验证/构建时会误杀别人的
+7. **`kill_running.bat` 会在链接前杀掉正在运行的 `PlugFoundry.exe`**：并行验证/构建时会误杀别人的
    e2e，这不是崩溃。
 8. **多 agent 共用一个构建目录**：任何一方写了"引用了不存在源文件"的 CMakeLists，全仓 configure
    都会失败（报 `shot_add_plugin` / `Cannot find source file`）。写 CMakeLists 时保持可配置。
@@ -620,6 +622,11 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     ——`OpenCVModules.cmake` 里有 `find_dependency(TIFF)`，主静态树没有 tiff，找不到会报
     `Could NOT find TIFF`。`bin/` 根目录零 DLL 是硬约束（`cmake/copy_runtime_deps.cmake`
     会清掉旧布局遗留的根 DLL 并断言），`plugins/opencv_provider/runtime/` 是唯一动态库目录。
+34. **改名不能改到 ABI / 插件 id 上**：0.3.0 起产品名是 **PlugFoundry**（中文「插件工坊」），
+    但 `shot.*` interface id / 宿主服务 id、`SHOT_*` 宏、`shot::` 命名空间、`shot_module_entry`
+    导出符号和插件 id 前缀都是 **legacy 兼容面**，一律不改；旧配置目录 `%LOCALAPPDATA%\plugin-shot`（Linux `~/.plugin-shot`）
+    与旧环境变量 `PLUGIN_SHOT_*` 只在启动期做迁移/兼容兜底。改这些字面量会同时破坏已发布插件与
+    用户配置；新增能力沿用同一前缀即可。
 
 ---
 
@@ -657,7 +664,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 2.1 ~~离线插件 SDK 产品化~~ **已完成（0.1.0）**：SDK 拆成核心包 + 可选 OpenCV 叠加包
    （`export_sdk` / `package_sdk`），自带 nlohmann/stb、文档、4 个模板、2 个一句话 demo、
    脚手架 `new_plugin.cmake`；宿主新增 `--test-plugin` 离线自检（PASS/FAIL/SKIP + JSON）；
-   `document/AUTHORING.md` + `skills/plugin-shot-dev/` + `dsh-plugin-shot-dev/` bundle；
+   `document/AUTHORING.md` + `skills/plugfoundry-dev/` + `dsh-plugin-plugfoundry-dev/` bundle；
    发布脚本 `tools/package/make_host_package.ps1`。回归：SDK 核心 zip 在无 vcpkg 机器上
    生成并编译插件 → `--test-plugin` PASS；两个 demo 装进真机宿主截图验证。
 2.2 **Linux SDK**（P1）：`export_sdk` 目前只在 `WIN32` 定义；Linux 只差头/文档/模板打包
@@ -669,7 +676,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 2.4 **自检工具独立化 / 崩溃隔离**（P2）：`--test-plugin` 与宿主同进程，插件访问违例会带走
    自检进程（C++ 异常已兜底，SEH 未做）。后续可抽独立 `shot-plugin-test.exe`（共享检查代码）
    或加 SEH/子进程看门狗；当前局限已写进 `document/PLUGIN_TEST.md` §7。
-2.5 **DSH 技能上架**（P2）：`dsh-plugin-shot-dev/` 是本地可安装 bundle；若要进插件市场，
+2.5 **DSH 技能上架**（P2）：`dsh-plugin-plugfoundry-dev/` 是本地可安装 bundle；若要进插件市场，
    需要补 `package.json` 元数据、图标、详情页与发布流程（按 DSH 插件规范）。
 2.6 ~~流水线插件化（0.2.0）~~ **已完成**：宿主删除 `Host::CapturePipeline`，新增通用能力
    代理 `shot.host.capabilities`（ABI 2.1）+ 通用 CLI `--publish/--expect/--fail/--quit`；
@@ -709,7 +716,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 - **构建串行**：一律走 `tools/verify/build.sh`；构建被别的进程占用（`LNK1104`）是正常现象，
   等它退出重试。
 - **宿主 e2e 串行**：同一时间只允许一个 agent 跑宿主；跑完恢复 `config.json`、删掉自己放进去的
-  探针 DLL、确认没有残留 `Plugin-shot.exe`。
+  探针 DLL、确认没有残留 `PlugFoundry.exe`。
 - **不要 git commit/push**：多 agent 共用工作区，提交由 Lead 统一做（且**不 push**）。
 - 汇报时给证据：构建 exit code、日志关键行、落盘文件尺寸、截图路径（`build/verify/` 下）。
 
@@ -720,7 +727,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
 - [ ] 读过 [`STYLE.md`](STYLE.md) 与本文档
 - [ ] `bash tools/verify/build.sh` 能 exit 0（没有就先修构建环境）
 - [ ] 知道配置文件/日志在哪，能跑一次
-      `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+      `PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`
       （或 `--capture` 别名）并看到落盘
 - [ ] 知道"数据形状不进 ABI"这条铁律，以及 `document/LISTS.md` 在哪
 - [ ] 知道改完代码要同步文档、TODO 只写在代码里、**不自动 push**

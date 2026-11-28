@@ -68,7 +68,7 @@ scripts/                       ← 脚本根目录（见 §2.2）
 - `metadata.json` 的 `id` 缺省用目录名；两者不一致时以 metadata 为准（目录名只做兜底）。
 - 脚本集合是**运行期快照**：新增/删除目录后需要一次 `script_host.reload`（§7），
   自动文件监听是 v1 之后的 TODO。
-- 发行时把 `scripts/` 放在宿主 exe 旁边（Windows 便携包布局是 `bin/Plugin-shot.exe` +
+- 发行时把 `scripts/` 放在宿主 exe 旁边（Windows 便携包布局是 `bin/PlugFoundry.exe` +
   `bin/scripts/`）；仓库**不预置**能直接运行的示例脚本，开发期示例放在 gitignored 的
   `build/verify/script-demo/`（§12.3）。**离线 SDK 自带 5 个开箱示例**：仓库源是
   `tools/plugin_sdk/scripts/`，导出后在 `<SDK>/scripts/`（纯文本，拷进宿主 `scripts/`
@@ -78,9 +78,12 @@ scripts/                       ← 脚本根目录（见 §2.2）
 
 脚本根目录按以下顺序确定（`plugins/script_host/src/script_paths.cpp`）：
 
-1. 环境变量 `PLUGIN_SHOT_SCRIPTS_DIR` 非空 → 直接用它（测试/自定义位置，不要求目录存在）；
+1. 环境变量 `PLUGFOUNDRY_SCRIPTS_DIR` 非空 → 直接用它（测试/自定义位置，不要求目录存在）；
 2. 否则取**本插件 DLL 所在目录**：若末级目录名是 `plugins`，上跳一层得到宿主 exe 目录，
    再拼 `/scripts`；其它布局（DLL 与 exe 同目录）直接用 DLL 所在目录 + `/scripts`。
+
+> **0.3.0 改名**：环境变量改为 `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`（旧名
+> `PLUGIN_SHOT_SCRIPTS_DIR` / `PLUGIN_SHOT_DATA_DIR` 仍兼容）。
 
 环境变量**只影响脚本从哪加载**，不改变 `host.fs.*` 的白名单（白名单固定是
 「数据目录 / 图片目录 / scripts 目录」三者，见 §5.4）。目录不存在只记一条 INFO，
@@ -319,9 +322,9 @@ timer 回调抛错 = 运行期错误，按"禁用该脚本"处理。脚本停用
 
 | API | 返回 | 说明 |
 | --- | --- | --- |
-| `host.paths.data()` | 路径 | 宿主数据目录（`PLUGIN_SHOT_DATA_DIR` 优先，否则系统默认位置） |
+| `host.paths.data()` | 路径 | 宿主数据目录（`PLUGFOUNDRY_DATA_DIR` 优先，否则系统默认位置） |
 | `host.paths.pictures()` | 路径 | 系统图片目录（Windows 跟随「图片」库重定位） |
-| `host.paths.scripts()` | 路径 | 脚本根目录（`PLUGIN_SHOT_SCRIPTS_DIR` 或宿主 exe 旁） |
+| `host.paths.scripts()` | 路径 | 脚本根目录（`PLUGFOUNDRY_SCRIPTS_DIR` 或宿主 exe 旁） |
 | `host.i18n.text(key, fallback)` | `string` | 按当前语言取**脚本自己的**文本：`key` 可写相对脚本 id 的形式（`"name"`、`"config.block.label"`）或完整 `<脚本 id>.<key>`；查不到返回 `fallback` |
 
 ### 5.8 时间（本地时间）
@@ -438,7 +441,7 @@ reload / 修改后重试：failed ──▶ loading ──▶ enabled / failed
     全部重载）；
   - `script_host.reload`，负载 `{"id":"<脚本 id>"}` = 只重载一个（它不存在时静默忽略）；
   - 设置页脚本子项失败行有「重新加载」按钮；命令行可
-    `Plugin-shot.exe --publish script_host.reload` 触发；
+    `PlugFoundry.exe --publish script_host.reload` 触发；
 - **自动文件监听不在 v1**：改 `main.lua` / `metadata.json` 后必须手动 reload 或重启宿主。
 
 ---
@@ -545,7 +548,7 @@ reload / 修改后重试：failed ──▶ loading ──▶ enabled / failed
 | 脚本私有数据 | `host.paths.data()` 之下（或图片/scripts 目录内） | 用 `host.fs.*` 读写；建议每个脚本用自己的子目录 |
 
 脚本的数据目录约定：`host.paths.data()` 是宿主数据目录（Windows 默认
-`%LOCALAPPDATA%\plugin-shot`，可用 `PLUGIN_SHOT_DATA_DIR` 覆盖），不要假设可写位置以外
+`%LOCALAPPDATA%\PlugFoundry`，可用 `PLUGFOUNDRY_DATA_DIR` 覆盖），不要假设可写位置以外
 的路径（fs 白名单会拒绝）。
 
 ---
@@ -569,7 +572,7 @@ reload / 修改后重试：failed ──▶ loading ──▶ enabled / failed
    字符串（`bool` 在 `host.settings.get` 里会转成 Lua boolean）；
 8. **别把 `img` 存到全局**：`process` 返回后失效；需要跨调用保留像素就自己读出来存表；
 9. **别写死宿主路径**：用 `host.paths.*` 拿目录；
-10. **调试用 `host.log`**：日志在 `%LOCALAPPDATA%\plugin-shot\logs\host.log`，脚本错误会带
+10. **调试用 `host.log`**：日志在 `%LOCALAPPDATA%\PlugFoundry\logs\host.log`，脚本错误会带
     脚本 id。
 
 ---
@@ -757,12 +760,12 @@ end)
 
 ```bash
 cd build/Windows/bin
-PLUGIN_SHOT_SCRIPTS_DIR=D:/src/repo/plugin-shot/Host/build/verify/script-demo \
-  ./Plugin-shot.exe --test-plugin ./plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR=<仓库根>/build/verify/script-demo \
+  ./PlugFoundry.exe --test-plugin ./plugins/script_host.dll \
                     --json-out ../verify/script_host-demo-report.json --keep-data --language zh-CN
 ```
 
-- 不带 `PLUGIN_SHOT_SCRIPTS_DIR` 时脚本目录是 `<隔离数据目录>/scripts`（通常不存在），
+- 不带 `PLUGFOUNDRY_SCRIPTS_DIR` 时脚本目录是 `<隔离数据目录>/scripts`（通常不存在），
   自检走"没有脚本"路径，仍然 PASS；
 - `--keep-data` 保留隔离数据目录，可直接看 `logs/host.log` 里的脚本加载 / `lists.add` /
   错误隔离日志。
@@ -771,10 +774,10 @@ PLUGIN_SHOT_SCRIPTS_DIR=D:/src/repo/plugin-shot/Host/build/verify/script-demo \
 
 ```bash
 # 触发一次重载（空负载 = 全部；可加 --data '{"id":"mosaic_blur"}' 只重载一个）
-Plugin-shot.exe --publish script_host.reload
+PlugFoundry.exe --publish script_host.reload
 
 # 截图后观察脚本处理（与普通截图命令一致）
-Plugin-shot.exe --capture
+PlugFoundry.exe --capture
 ```
 
 日志锚点：`脚本已启用: <名>（<id> v<版本>）` / `脚本加载失败: <原因>` /
@@ -797,7 +800,7 @@ Plugin-shot.exe --capture
 步骤：
 
 1. **确定脚本根目录**：用户宿主的 `<exe>/scripts`（Windows 便携包是
-   `Plugin-shot-<版本>-win64/scripts`）。不要写进 `plugins/`；不要假设仓库里有 `scripts/`。
+   `PlugFoundry-<版本>-win64/scripts`）。不要写进 `plugins/`；不要假设仓库里有 `scripts/`。
 2. **建脚本目录** `<scripts>/<id>/`：id 用小写字母/数字/下划线（如 `time_watermark`），
    会进配置键与列表条目 id，发布后不要改。
 3. **写 `metadata.json`**：最小 `{"id","name","version","provides"}`；配置项用 §3.2 的
@@ -806,7 +809,7 @@ Plugin-shot.exe --capture
    （`host.on("capture.done", ...)`）。先照 §12.1 / §12.2 的骨架改。
 5. **本地验证**（不需要编译）：
    - `python -c "import json;json.load(open(...))"` 校验 JSON；
-   - 用 `PLUGIN_SHOT_SCRIPTS_DIR=<临时目录>` 启动宿主/`--test-plugin`，看日志
+   - 用 `PLUGFOUNDRY_SCRIPTS_DIR=<临时目录>` 启动宿主/`--test-plugin`，看日志
      `脚本已启用` / `failed` 原因；
    - 触发真实事件（`--publish` / 托盘 / 热键）验收效果；
    - 改完发 `--publish script_host.reload` 让改动生效（v1 无文件监听）。
@@ -851,7 +854,7 @@ Plugin-shot.exe --capture
 - [ ] 所有 `host.*` 调用的错误分支都处理了（`false/nil, err`）？
 - [ ] `img` 操作区域都有边界检查；没有把 `img` 存到全局跨调用使用？
 - [ ] 事件回调里没有同步长任务（HTTP / 大文件 / 全图循环）？
-- [ ] 用 `PLUGIN_SHOT_SCRIPTS_DIR` + `--test-plugin`/真实宿主验证过启用、失败原因与重载？
+- [ ] 用 `PLUGFOUNDRY_SCRIPTS_DIR` + `--test-plugin`/真实宿主验证过启用、失败原因与重载？
 - [ ] 托盘/热键/CLI 贡献的 id 发布后不再改；多语言写进了 `i18n`？
 - [ ] 用户数据写到 `host.paths.data()` 之下（fs 白名单内）？
 - [ ] 改了列表/事件契约的内容 -> 同步 `document/LISTS.md` §5.8 / `document/EVENT_BUS.md` §4？

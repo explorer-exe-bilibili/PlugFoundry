@@ -83,7 +83,7 @@ Linux X11（**第二优先**）、macOS。
 | 全局热键 `plugins/hotkey` | ✅ `RegisterHotKey` + 隐藏消息窗口；`Ctrl+Alt+S` 等与 `e2e_hotkey_capture.ps1` 已验证 | ✅ 纯 Wayland 没有全局热键：运行期降级为只发布列表与配置项、不注册并 WARN 指向 `session_control`；热键替代链路（`session_control` 的 D-Bus 触发）已在 Ubuntu 26 真机验证（§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器）：`XGrabKey` 注册与触发跑通（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O），锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume 随链路运行；多 X screen 只抓默认 root 仍未验证。已知差异：X11 没有 `MOD_NOREPEAT`，按住会重复触发（§3.2） | ⛔ 没有 `RegisterEventHotKey`/`CGEventTap` 原生实现；macOS 编 `hotkey_window_stub.cpp`（不注册），且 macOS 从未成功构建 |
 | 会话控制入口 `plugins/session_control` | ⛔ 仅 Linux 构建（GDBus 依赖桌面会话），Windows/macOS 在 `shot_add_plugin()` 之前跳过 | ✅ 已真机验证（Ubuntu 26 / Wayland）：随 Linux 构建产出 `.so`，D-Bus 触发跑通（§3.3） | ✅ 已真机验证（Ubuntu 24.04 / X11）：同一份实现，D-Bus 是会话级的，触发跑通（§3.3） | ⛔ 不构建 |
 | 剪贴板 `plugins/clipboard` | ✅ `OpenClipboard` + `SetClipboardData` 写 `CF_DIB`（可选 `CF_HDROP`），`e2e_clipboard.ps1` 验证 | ✅ 已真机验证（Ubuntu 26 / Wayland）：Linux X11 selection 实现经 XWayland 桥接，截图后剪贴板有图；**纯 Wayland 且无 XWayland 时不可用**（平台限制） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11）：`XSetSelectionOwner` + `SelectionRequest` 提供 `image/png` / `text/uri-list`，截图后剪贴板正常 | ⛔ 没有 `NSPasteboard` 实现，CMake 跳过 |
-| 通知 `plugins/notify` | ✅ 隐藏占位图标 + `Shell_NotifyIconW(NIF_INFO)`；Windows 11 真机复测：标题/正文正常、点击默认打开图片、可配置打开所在文件夹、应用名为短名（中文系统「Plugin-shot 截图工具」） | ✅ 已真机验证（Ubuntu 26 / Wayland）：libnotify → `org.freedesktop.Notifications`，标题/正文、头部应用名与点击打开图片/文件夹正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：libnotify 标题/正文、头部应用名正确（不再是「Plugin-shot 设置」乱码）、点击打开图片/文件夹正常 | ⛔ 没有 `UNUserNotificationCenter` 实现，CMake 跳过 |
+| 通知 `plugins/notify` | ✅ 隐藏占位图标 + `Shell_NotifyIconW(NIF_INFO)`；Windows 11 真机复测：标题/正文正常、点击默认打开图片、可配置打开所在文件夹、应用名为短名（中文系统「PlugFoundry 截图工具」） | ✅ 已真机验证（Ubuntu 26 / Wayland）：libnotify → `org.freedesktop.Notifications`，标题/正文、头部应用名与点击打开图片/文件夹正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：libnotify 标题/正文、头部应用名正确（不再是「PlugFoundry 设置」乱码）、点击打开图片/文件夹正常 | ⛔ 没有 `UNUserNotificationCenter` 实现，CMake 跳过 |
 | 区域框选 `plugins/region_selector` | ✅ GLFW 覆盖层 + Win32 物理坐标；悬停窗口吸附、单击截窗、DWM 扩展边界、主题色折角已实测；本轮复测悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸正确 | ✅ B 方案已实现并真机验证（Ubuntu 26 / Wayland）：门户抓一张定格图 → 自有窗口里拖选，确认后覆盖层立即消失、无“应用无响应”，保存+剪贴板正常；**没有窗口悬停吸附**（portal 不提供其它应用的窗口列表与几何，属平台限制，§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器 / 单 X screen）：GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite 覆盖窗口，**不再灰遮罩**）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中；覆盖层高于顶栏/dock，悬停窗口吸附、悬停顶栏/dock（`_NET_WORKAREA` 占位）与屏幕四角=全屏、单击截窗口、拖框、Esc 取消、确认后保存+剪贴板全部跑通；与 `screen_capture` 的 X11 分支已联调。多显示器 / 多 X screen 仍未验证（§3.2） | ⛔ 没有 `NSScreen`/`CGWindowList` 覆盖层实现，CMake 跳过 |
 | 外部语言包 / 翻译 `plugins/translator` | ✅ 扫描官方/用户目录、用户包覆盖官方包、坏包只 WARN，`smoke_i18n_translator.ps1` 已跑；本轮确认官方 zh-TW 语言包可加载、界面/托盘跟随 | ✅ 已真机验证（Ubuntu 26 / Wayland）：语言包加载与切换正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：语言包加载与切换正常 | 🟡 `pack_dirs.cpp` 有 `_NSGetExecutablePath` + `$HOME` 分支，但 macOS 未构建 |
 | 长截图 `plugins/long_capture` | ✅ 已实现并真机验证（Windows 11）：`region.select.request` / `region.selected` 选目标窗口 → 自带 GDI 采集层连续抓帧 → 滚动 → HUD → 保存的完整交互跑通；只在保存时发一条 `capture.done`；0.2.0 起由它贡献 `--long-capture` 别名（发布 `long_capture.start`、等 `capture.done`）；作为实验特性随 0.1.0 分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效（§3.3） | ⛔ 未实现；计划走 ScreenCast 的**窗口流**持续取帧 + 复用 `long_capture` 的拼接核心（该核心已在 Windows 真机验证，§3.1） | ⛔ 未实现；计划 `XGetImage` 逐帧 + `XTest`/手动滚动 + 行指纹拼接（§3.2） | ⛔ 未实现；需要 `AXUIElement` 读滚动位置并模拟滚动 |
@@ -113,7 +113,7 @@ Wayland 窗口悬停（协议不允许，属平台限制）；macOS（无构建�
 | --- | --- | --- |
 | 抓屏 | `org.freedesktop.portal.ScreenCast`（`CreateSession` → `SelectSources` → `Start`）拿到 PipeWire 流，再从流里取帧 | 已实现并真机验证（Ubuntu 26 / Wayland / 单显示器）：`screen_capture` 的 Wayland 路径（portal 会话 + PipeWire 接收 + BGRA8 帧缓冲），全屏截图跑通，授权弹窗与取帧正常。依赖 `libportal-dev` + `libpipewire-0.3-dev` + `libspa-0.2-dev` + `libglib2.0-dev` |
 | 授权弹窗 | 每次新建 ScreenCast 会话，合成器都会弹系统授权对话框（Ubuntu / GNOME 的预期行为）；portal 的 `persist_mode`/`restore_token` 能否免弹窗取决于桌面实现与版本，**不要当既有能力** | 已实现授权等待与失败路径；Ubuntu 26 真机的正常授权链路已跑通。拒绝授权必须走 `capture.failed`，不能假装成功 |
-| 全局热键 | 没有全局热键协议；改用 `plugins/session_control` 在会话总线暴露 `org.pluginshot.Control`，用户在 GNOME「自定义快捷键」里绑一条 `gdbus call`，桌面负责按键 | `hotkey` 的 Linux 实现是 X11 `XGrabKey`；纯 Wayland（`XOpenDisplay` 失败）运行期降级为发布列表与配置项、不注册，启动 WARN 指向本入口；`session_control` 已实现，D-Bus 触发已在 Ubuntu 26 真机验证；绑定步骤见 `plugins/session_control/README.md` |
+| 全局热键 | 没有全局热键协议；改用 `plugins/session_control` 在会话总线暴露 `org.plugfoundry.Control`（0.3.0 改名后的总线名；旧 `org.pluginshot.Control` 不再注册，桌面快捷键需要同步更新），用户在 GNOME「自定义快捷键」里绑一条 `gdbus call`，桌面负责按键 | `hotkey` 的 Linux 实现是 X11 `XGrabKey`；纯 Wayland（`XOpenDisplay` 失败）运行期降级为发布列表与配置项、不注册，启动 WARN 指向本入口；`session_control` 已实现，D-Bus 触发已在 Ubuntu 26 真机验证；绑定步骤见 `plugins/session_control/README.md` |
 | 区域框选（B 方案） | 先用门户抓一张整屏定格图 → 在自己的窗口里显示这张图 → 用户拖选 → 按选区裁像素 | 已实现并真机验证（Ubuntu 26 / Wayland）：门户 Screenshot + 自有覆盖层拖选，确认后覆盖层立即消失、无“应用无响应”，保存+剪贴板正常；确认后先 `glfwPollEvents` 再编码，裁剪/PNG 编码/写盘在工作线程；portal 等待最多 30s、每 5s 一条进度日志；失败分级（用户取消静默、其它失败记 WARN）；显示后校验 `GLFW_VISIBLE`。**没有窗口悬停吸附**（🚫）：portal 不提供其它应用的窗口列表与几何。窗口位置与大小由合成器决定，做不成全屏遮罩，只能“先看图、再拖选” |
 | 长截图 | ScreenCast 的 `SelectSources` 选**窗口**源持续取帧，在内存里按行指纹拼接；拼接核心可复用 `long_capture` 的 `stitch_canvas` / `scroll_stitcher`（不含平台头） | 未实现；被复用的拼接核心已实现并已在 Windows 真机验证（§3.3），Wayland 的取帧与滚动编排尚未开始 |
 | 托盘 | StatusNotifierItem + `com.canonical.dbusmenu`（D-Bus）；GNOME 需要 **Ubuntu AppIndicators 扩展**（Ubuntu 默认随系统安装并启用；纯净 GNOME 需手动安装），扩展缺失时图标不显示 | 已实现并真机验证：GDBus / 系统 `gio-2.0`（Ubuntu `libglib2.0-dev`，不新增 vcpkg 依赖），Ubuntu 顶栏图标与菜单正常；菜单数据仍来自 `tray_command_list`，`lists.changed` 后重建；找不到 `org.kde.StatusNotifierWatcher` 时只 WARN 一次、不崩不重试。这是“能显示但依赖桌面扩展”，不是平台限制 |
@@ -133,7 +133,7 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 | 热键 | 独立 X11 连接 + `XGrabKey`/`XUngrabKey`，CapsLock/NumLock/ScrollLock 锁修饰符变体，`BadAccess` 冲突 WARN，self-pipe 事件循环，`hotkey.suspend`/`resume` | 已实现并真机验证（Ubuntu 24.04 / X11）：`XGrabKey` 注册与触发跑通（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O）；纯 Wayland（`XOpenDisplay` 失败）运行期降级为只发布列表与配置项并 WARN 指向 `session_control`。**仍未验证**：多 X screen（只抓默认 root）。已知差异：没有 `MOD_NOREPEAT`，按住会重复触发 |
 | 区域框选 | GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite 覆盖窗口）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中；普通框选发 `capture.request`（长截图目的走 `region.selected`） | 已实现并真机验证（Ubuntu 24.04 / 单显示器 / 单 X screen）：XComposite 背景快照正常（**不再灰遮罩**）、覆盖层高于顶栏/dock、悬停窗口吸附、悬停顶栏/dock（`_NET_WORKAREA` 占位）与屏幕四角=全屏、单击截窗口、拖框、Esc 取消、确认后保存+剪贴板全部跑通；与 `screen_capture` 的 X11 分支已联调。隐藏后已补 `glfwPollEvents`。**仍未验证**：多显示器 / 多 X screen（reparenting frame 的 Z 序只在单屏环境验证） |
 | 剪贴板 | `XSetSelectionOwner` 持有 `image/png`，响应 `SelectionRequest`，可选 `text/uri-list` | 已实现并真机验证（Ubuntu 24.04 / X11）：截图后剪贴板正常 |
-| 通知 | libnotify 或直接调 `org.freedesktop.Notifications` | 已实现并真机验证（Ubuntu 24.04 / X11）：标题/正文正常、头部应用名正确（不再是「Plugin-shot 设置」乱码）、点击打开图片/文件夹正常 |
+| 通知 | libnotify 或直接调 `org.freedesktop.Notifications` | 已实现并真机验证（Ubuntu 24.04 / X11）：标题/正文正常、头部应用名正确（不再是「PlugFoundry 设置」乱码）、点击打开图片/文件夹正常 |
 | 托盘 | StatusNotifierItem + DBusMenu | 已实现并真机验证：Ubuntu 顶栏图标与菜单正常（与 Wayland 同一份实现，D-Bus 与显示服务器无关） |
 | 长截图 | AT-SPI2 读可滚动区域，XTest 发滚轮，按重叠区拼接 | 未实现 |
 | 设置页 | GLFW 的 X11 后端（vcpkg 已编） | 已真机验证（Ubuntu 24.04 / X11）：设置页正常创建，页签/插件页/枚举多语言正确 |
@@ -175,7 +175,7 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 
 `.github/workflows/cmake.yml` 的矩阵是 Linux / macOS / Windows 三 job，统一走
 `cmake --preset release` + `cmake --build --preset release`，最后只做一次
-`Plugin-shot --help` 冒烟。它证明“构建脚本没有在 runner 上立刻炸”，不证明平台可用。
+`PlugFoundry --help` 冒烟。它证明“构建脚本没有在 runner 上立刻炸”，不证明平台可用。
 
 | 平台 | configure | build | 真机运行 | 结论 |
 | --- | --- | --- | --- | --- |
@@ -202,8 +202,8 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
   3. macOS runner 没有真实桌面会话，也给不了屏幕录制/辅助功能 TCC 授权；
   4. Wayland 的 portal/PipeWire 在无头 runner 上通常不可用，CI 通过不代表桌面会话可用。
 
-**构建产物上传**：CI 在构建完成后会上传 artifact（三平台 `plugin-shot-<platform>-release`，即
-`build/<platform>/bin` 的 zip，保留 7 天；Windows 另有 `plugin-shot-windows-dist-<版本>`，含宿主
+**构建产物上传**：CI 在构建完成后会上传 artifact（三平台 `plugfoundry-<platform>-release`，即
+`build/<platform>/bin` 的 zip，保留 7 天；Windows 另有 `plugfoundry-windows-dist-<版本>`，含宿主
 便携包与 SDK 包，SDK 打包为 best-effort）。Windows 的宿主便携包可以直接运行；Linux / macOS 的
 artifact 只是把构建产物打包，动态库 RPATH 仍是**构建机路径**、依赖构建机的 vcpkg 运行库，
 **不保证**下载后跨机可用。

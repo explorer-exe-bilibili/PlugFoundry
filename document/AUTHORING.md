@@ -1,6 +1,6 @@
-# Plugin-shot 插件开发手册（离线 SDK）
+# PlugFoundry 插件开发手册（离线 SDK）
 
-> **适用**：你拿到了 Plugin-shot 宿主程序和 `plugin-shot-sdk-<ver>-win64.zip`，**没有宿主源码**、
+> **适用**：你拿到了 PlugFoundry 宿主程序和 `plugfoundry-sdk-<ver>-win64.zip`，**没有宿主源码**、
 > 没有 vcpkg、没有预装 OpenCV。目标是写出一个能装进宿主 `plugins/` 的 DLL。
 >
 > **事实源**：本文与 SDK `include/` 契约头同版本。SDK 版本、ABI、`host_min_version`、
@@ -11,6 +11,10 @@
 > 同目录还有 `METADATA.md`（元数据）、`ABI_POLICY.md`（契约规则）、`LISTS.md`（列表协议）、
 > `EVENT_BUS.md`（事件总线）、`CAPTURE.md`（采集流水线）、`I18N.md`（多语言）、
 > `SETTINGS.md`（设置页）、`PLATFORMS.md`（平台矩阵）。
+
+> **改名提示（0.3.0）**：产品旧名 **Plugin-shot**，现名 **PlugFoundry**（中文「插件工坊」）。
+> 宿主可执行文件是 `PlugFoundry.exe`，配置/日志目录是 `%LOCALAPPDATA%\PlugFoundry`（旧目录首次
+> 启动自动迁移）；插件契约与 SDK 头文件仍是 `shot.*` / `SHOT_*` **legacy 前缀**，照常使用即可。
 
 ## 目录
 
@@ -117,7 +121,7 @@ JSON schema，不新增结构体/服务。
      -Name <name> -Dest <目标目录> [-Source release|repo]
      成功 -> 编它 / 抄它；失败看提示（离线就复制本机 SDK 的 examples/<name>）
 ③ 仍不行：用 raw / codeload 命令手工取（脚本会打印失败原因，不猜测）：
-     https://codeload.github.com/explorer-exe-bilibili/Plugin-shot/zip/refs/heads/main
+     https://codeload.github.com/explorer-exe-bilibili/PlugFoundry/zip/refs/heads/main
 ```
 
 示例能力矩阵（事件/配置/图像处理/保存/采集/流水线）见 `docs/PLUGIN_TYPES.md` §2。
@@ -128,7 +132,7 @@ JSON schema，不新增结构体/服务。
 
 ### 3.1 准备 SDK
 
-解压 `plugin-shot-sdk-<ver>-win64.zip`（校验 `.sha256`），SDK 根应有：
+解压 `plugfoundry-sdk-<ver>-win64.zip`（校验 `.sha256`），SDK 根应有：
 
 ```text
 manifest.json  README.md  LICENSE  NOTICE  THIRD_PARTY_LICENSES/
@@ -139,7 +143,7 @@ docs/            本手册与其它规范
 templates/       generic / image_processor / image_saver / lib_provider
 demos/           watermark / archive（更早的两个"一句话 demo"）
 examples/        按类型索引的完整示例库（index.json + 6 个工程；见 docs/PLUGIN_TYPES.md）
-skill/           DSH 技能副本（plugin-shot-dev）
+skill/           DSH 技能副本（plugfoundry-dev）
 tools/new_plugin.cmake  脚手架
 opencv/          ← 仅解压了 OpenCV 叠加包才有：include/lib{/debug}/bin{/debug}
 ```
@@ -540,7 +544,7 @@ void on_capture_done(void* user, const char* /*topic*/, const void* data, uint32
 
 ```bat
 :: Windows（vcvars64 环境里）
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT="D:\sdk\plugin-shot-sdk-0.1.0-win64"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT="D:\sdk\plugfoundry-sdk-0.3.0-win64"
 cmake --build build
 ```
 
@@ -587,11 +591,11 @@ cmake --build build -j
 宿主程序自带自检模式：**用真实宿主运行时加载被测 DLL**，在隔离数据目录里跑，不碰用户配置。
 
 ```bash
-Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out report.json
+PlugFoundry.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out report.json
 ```
 
 ```text
-用法: Plugin-shot --test-plugin <dll> [选项]
+用法: PlugFoundry --test-plugin <dll> [选项]
   --json                把结构化 JSON 输出到 stdout（人类摘要改写进日志）
   --json-out <file>     把结构化 JSON 写到文件（可与 --json 同时用）
   --keep-data           保留隔离数据目录，便于排错（默认结束时删除）
@@ -603,7 +607,7 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 
 自检做什么：把被测 DLL（及同目录/一级包目录能解析到的依赖提供者，包目录含 `runtime/`）
 拷进隔离插件目录 → 设
-`PLUGIN_SHOT_DATA_DIR` 指向临时目录 → 走真实的 `HostRuntime`（扫描/校验/依赖/加载 + 真实
+`PLUGFOUNDRY_DATA_DIR`（旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容）指向临时目录 → 走真实的 `HostRuntime`（扫描/校验/依赖/加载 + 真实
 服务表）→ 逐插件检查 metadata、模块表、能力行为、配置项回写、列表贡献、i18n → 真实卸载并
 重载一次（验证热卸载）→ 清理隔离目录（`--keep-data` 时保留）。
 
@@ -660,7 +664,7 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
      `plugins/<pkg>/<pkg>.dll` + `plugins/<pkg>/runtime/*.dll` —— 宿主加载前会把
      `<pkg>/runtime` 加进 DLL 搜索路径，`--test-plugin` 与便携包脚本都支持。
 3. 启动宿主。新插件**默认启用**；只有 `config.json` 里 `plugins.disabled` 数组列出的才禁用。
-4. 冒烟：`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+4. 冒烟：`PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`
    → exit 0，stdout 有 `capture.done` JSON；`--settings` 能看到
    插件与配置项；`host.log` 有插件 id、无 error。（`capture.pipeline` 已加载时
    `--capture` 别名等价。）
@@ -673,11 +677,11 @@ Plugin-shot.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 
 | 项 | 路径 |
 | --- | --- |
-| 数据目录 | Windows `%LOCALAPPDATA%\plugin-shot\`；Linux `~/.plugin-shot/` |
+| 数据目录 | Windows `%LOCALAPPDATA%\PlugFoundry\`；Linux `~/.PlugFoundry/` |
 | 日志 | `<数据目录>/logs/host.log`（UTF-8） |
 | 配置 | `<数据目录>/config.json`（含 `plugins.disabled`、`configItems`、`config.schema`） |
 | 插件 | 宿主 exe 同级的 `plugins/` |
-| 隔离模式 | 环境变量 `PLUGIN_SHOT_DATA_DIR` 可覆盖数据目录（自检模式内部使用） |
+| 隔离模式 | 环境变量 `PLUGFOUNDRY_DATA_DIR` 可覆盖数据目录（自检模式内部使用；旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容） |
 
 ---
 
@@ -750,7 +754,7 @@ log.debug("archived " + path);
 
 | 轴 | 当前值 | 载体 | 变化规则 |
 | --- | --- | --- | --- |
-| 宿主版本 | 0.2.0 | exe / git tag | 产品发布节奏 |
+| 宿主版本 | 0.3.0 | exe / git tag | 产品发布节奏 |
 | SDK 包版本 | 与宿主同版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
 | ABI 版本 | **2.1** | `include/plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加能力 = minor+1；破坏 = major+1 |
 
@@ -784,7 +788,7 @@ log.debug("archived " + path);
 
 - [ ] `cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK>` exit 0
 - [ ] `cmake --build build` exit 0，产物 `build/bin/plugins/<target>.dll`
-- [ ] `Plugin-shot.exe --test-plugin <dll> --json-out report.json` exit 0，`summary.fail == 0`
+- [ ] `PlugFoundry.exe --test-plugin <dll> --json-out report.json` exit 0，`summary.fail == 0`
 - [ ] DLL 只导出 `shot_module_entry`；metadata 贴尾完整（自检会查）
 - [ ] 宿主 `--publish capture.request --expect capture.done --fail capture.failed`（或
       `--capture` 别名）冒烟 exit 0，能看到插件效果，`host.log` 无 error

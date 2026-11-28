@@ -1,28 +1,37 @@
-# Plugin-shot
+# PlugFoundry
 
 [中文](README.md) | **English**
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/explorer-exe-bilibili/Plugin-shot?label=release)](https://github.com/explorer-exe-bilibili/Plugin-shot/releases)
+[![Release](https://img.shields.io/github/v/release/explorer-exe-bilibili/PlugFoundry?label=release)](https://github.com/explorer-exe-bilibili/PlugFoundry/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%2B%20Linux-0078D4.svg)](#platforms)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C.svg)](#build)
 
-![Plugin-shot](document/assets/banner.png)
+![PlugFoundry](document/assets/banner.png)
 
 > **One sentence, one new feature.**
 > Everything is a plugin: the host only loads, validates and dispatches; screenshots, saving, clipboard, notifications, tray, hotkeys and settings are plugins.
 > Missing a feature? Tell DSH — it writes a plugin with the offline SDK, builds it, self-tests it through the real host, and installs it only with your consent.
 
-**Plugin-shot** is a Windows-first C++23 screenshot tool and an experiment in turning a
+**PlugFoundry** is a Windows-first C++23 screenshot tool and an experiment in turning a
 desktop utility into a plugin host: a small host, independently built and distributed
 plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the contract.
 
+> **Rename note (0.3.0)**: this project used to be called **Plugin-shot**; starting with
+> **0.3.0** it is **PlugFoundry** (Chinese name **插件工坊**). The executable, config/log
+> directory, release packages and SDK use the new name. The contract's `shot.*` interface ids,
+> `SHOT_*` macros, `shot::` namespace and `shot_module_entry` export are a **legacy prefix**
+> kept for existing plugins (ABI stays 2.1, plugin ids unchanged). The old config directory
+> (`%LOCALAPPDATA%\plugin-shot`; on Linux `~/.plugin-shot`) is migrated automatically on first
+> start, and the old
+> `PLUGIN_SHOT_*` environment variables remain supported.
+
 ## At a glance
 
-- **One sentence, one feature**: install the DSH skill `plugin-shot-dev`, say “add a timestamp watermark at the bottom-right”, and it first tries a zero-compile Lua script plugin (watermark / mosaic / archive / tray command → `scripts/`, no SDK or compiler); only when native capability is needed does it download the SDK, scaffold, write, build, self-test with `--test-plugin`, and install after you agree.
+- **One sentence, one feature**: install the DSH skill `plugfoundry-dev`, say “add a timestamp watermark at the bottom-right”, and it first tries a zero-compile Lua script plugin (watermark / mosaic / archive / tray command → `scripts/`, no SDK or compiler); only when native capability is needed does it download the SDK, scaffold, write, build, self-test with `--test-plugin`, and install after you agree.
 - **No host source needed**: the offline SDK core is about 1.1 MB with contract headers, build rules, four templates and two demos; no vcpkg, no OpenCV unless you add the 13 MB overlay.
 - **Real-host self-test**: `--test-plugin` runs the real loading path in an isolated data directory and reports PASS/FAIL/SKIP + JSON; the two demos PASS (watermark 22/0/3, archive 15/0/5).
-- **Windows ready**: portable Windows 10/11 x64 build; unzip and start `Plugin-shot.exe`.
+- **Windows ready**: portable Windows 10/11 x64 build; unzip and start `PlugFoundry.exe`.
 - **Linux verified**: the core chain runs on Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor); build it from source under [Build](#build).
 - **Three entry points / after the shot**: `Ctrl+Alt+S` full screen, `Ctrl+Alt+A` region capture (hover-to-snap, click-to-capture), `Ctrl+Alt+O` settings; save PNG/JPEG, copy to the clipboard, show a notification. Windows / X11 use global hotkeys; Wayland uses the `session_control` D-Bus entry.
 - **Everything is a plugin**: tray, hotkeys, settings UI, saving, notifications and clipboard are plugins themselves, each can be disabled or re-enabled.
@@ -32,39 +41,45 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 
 ### How one sentence becomes a plugin
 
-1. Install `dsh-plugin-shot-dev/` in DSH (Settings → Plugins → Add plugin → choose the folder; requires DSH 0.2.x).
+1. Install `dsh-plugin-plugfoundry-dev/` in DSH (Settings → Plugins → Add plugin → choose the folder; requires DSH 0.2.x).
 2. Tell DSH what you want, e.g. “archive every screenshot into a YYYY-MM-DD folder”.
 3. DSH first checks whether a zero-compile Lua script plugin fits (then it builds nothing and downloads no SDK); for native plugins it downloads the SDK, scaffolds from a template, then writes the code, config and translations.
-4. `cmake` build + `Plugin-shot.exe --test-plugin <dll> --json-out report.json` self-test; deliver only after PASS.
+4. `cmake` build + `PlugFoundry.exe --test-plugin <dll> --json-out report.json` self-test; deliver only after PASS.
 5. With your consent, the DLL goes into `plugins/`; restart or take a shot to verify; uninstall by deleting the DLL.
 
-Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TEST.md`](document/PLUGIN_TEST.md), [`dsh-plugin-shot-dev/README.md`](dsh-plugin-shot-dev/README.md).
+Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TEST.md`](document/PLUGIN_TEST.md), [`dsh-plugin-plugfoundry-dev/README.md`](dsh-plugin-plugfoundry-dev/README.md).
 
 ### Download
 
-[**Plugin-shot 0.2.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/Plugin-shot/releases/latest) ·
+[**PlugFoundry 0.3.0 (unreleased) · GitHub Releases**](https://github.com/explorer-exe-bilibili/PlugFoundry/releases) ·
 [Changelog](CHANGELOG.md)
+
+> 0.3.0 is not released yet: assets from **0.3.0 on** use the new names below; **0.2.0 and earlier
+> releases stay under the old name `Plugin-shot` / `plugin-shot-*`** in the Releases history and
+> remain downloadable.
 
 | Asset | Purpose |
 | --- | --- |
-| `Plugin-shot-0.2.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `Plugin-shot.exe` |
-| `plugin-shot-sdk-0.2.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
-| `plugin-shot-sdk-0.2.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
-| `plugin-shot-pipeline-sdk-0.2.0-win64.zip` | Optional pipeline overlay (new in 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
+| `PlugFoundry-0.3.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `PlugFoundry.exe` |
+| `plugfoundry-sdk-0.3.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
+| `plugfoundry-sdk-0.3.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
+| `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | Optional pipeline overlay (available since 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
 
-> **0.2.0 is a breaking release**: the host no longer contains the screenshot pipeline,
-> `--capture` becomes a plugin-contributed alias, and the host gains a generic capability broker
-> `shot.host.capabilities` plus generic CLI `--publish/--expect/--fail/--quit` (ABI 2.1; old 2.0
-> plugins still load). See [CHANGELOG.md](CHANGELOG.md). The 0.1.0 release assets remain
-> downloadable from the Releases history.
+> **0.3.0 is the rename release**: the product moves from Plugin-shot to **PlugFoundry**, the
+> executable becomes `PlugFoundry.exe` and the config directory `%LOCALAPPDATA%\PlugFoundry`; the
+> contract is unchanged at **ABI 2.1** (since 0.2.0, so old 2.0 plugins still load). The 0.2.0
+> breaking changes (no built-in screenshot pipeline, `--capture` as a plugin-contributed alias,
+> the generic capability broker `shot.host.capabilities` and the generic CLI) stay as they are.
+> See [CHANGELOG.md](CHANGELOG.md). The 0.2.0 / 0.1.0 release assets remain downloadable from the
+> Releases history under the old name.
 
-Every zip has a matching `.sha256`. 0.2.0 ships a **prebuilt Windows package only**; the **Linux core
+Every zip has a matching `.sha256`. **Prebuilt packages are Windows-only** (since 0.2.0); the **Linux core
 path is verified on real hardware** under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor),
 and is built from source via [Build](#build) (step-by-step: [Linux build manual](document/BUILD_LINUX.md)).
 macOS is not verified yet — see [Platforms](#platforms).
 
 > **CI artifacts**: the three-platform CI uploads its build outputs as GitHub Actions artifacts
-> (`plugin-shot-<platform>-release`; Windows additionally gets `plugin-shot-windows-dist-<version>`
+> (`plugfoundry-<platform>-release`; Windows additionally gets `plugfoundry-windows-dist-<version>`
 > with the host portable package and SDK packages — see `.github/workflows/cmake.yml` for names and
 > contents). The Windows host portable package and SDK packages are ready to download and use; the
 > Linux / macOS artifacts are packaged build outputs that depend on the build machine's vcpkg
@@ -73,7 +88,7 @@ macOS is not verified yet — see [Platforms](#platforms).
 
 ### UI
 
-![Plugin-shot settings](document/assets/settings.png)
+![PlugFoundry settings](document/assets/settings.png)
 
 > The settings window is a plugin too: the host aggregates plugin-declared configuration
 > into `config_list`, and the form, theme and plugin toggles are rendered from that data.
@@ -86,7 +101,7 @@ macOS is not verified yet — see [Platforms](#platforms).
 Keep the core tiny and stable, grow the product through plugins (the same idea as
 DeepSeek Harness).
 
-The **host** (currently built as `Plugin-shot.exe`) is responsible for:
+The **host** (currently built as `PlugFoundry.exe`) is responsible for:
 
 - scanning the plugin directory and loading `.dll` / `.so` / `.dylib` files
 - resolving exactly **one** exported symbol, `shot_module_entry`, and reading the self-describing module table
@@ -144,7 +159,7 @@ capability. Screenshots are the current main line.
 | Notification plugin `plugins/notify` (success/failure balloons via a hidden placeholder icon; config items `enabled` / `show_on_success` / `show_on_error` / `sound`; Linux uses libnotify, verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Clipboard plugin `plugins/clipboard` (subscribes to `capture.done` → CF_DIB / optional CF_HDROP; config items `enabled` / `also_file_drop`; Linux uses an X11 selection (direct on X11 / through XWayland on Wayland), verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Global hotkey plugin `plugins/hotkey` (**list-driven**: feature plugins add entries to the contributory `hotkey_list`, and `hotkey.main` only reads the snapshot and registers them; built-in `capture` / `region` / `settings` → `capture.request` / `settings.open`, defaults Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O; the settings window records a combo with the `options="hotkey"` control and stores it as `hotkey.main/<id>`; conflicts are first-wins in list order and later ones WARN; Windows uses `RegisterHotKey`; Linux uses X11 `XGrabKey` (lock-modifier variants, `BadAccess` conflict WARN, self-pipe event loop, suspend/resume), verified on real hardware on Ubuntu 24.04 (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O all trigger); pure Wayland (no X11 display) degrades at run time to exposing the list and config items without registering, pointing at `session_control` with a WARN) | ✅ working (Windows; Linux X11) |
-| Linux session-control plugin `plugins/session_control` (exposes `org.pluginshot.Control` on the session bus; `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` map to existing events; Wayland has no global-hotkey API, so the desktop's custom shortcut runs `gdbus call`; config item `enabled`; Linux only) | ✅ working (Linux): D-Bus triggering verified on real hardware under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland); see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
+| Linux session-control plugin `plugins/session_control` (exposes `org.plugfoundry.Control` on the session bus (renamed in 0.3.0; the old `org.pluginshot.Control` is no longer registered, so existing desktop shortcuts must update their `gdbus call`); `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` map to existing events; Wayland has no global-hotkey API, so the desktop's custom shortcut runs `gdbus call`; config item `enabled`; Linux only) | ✅ working (Linux): D-Bus triggering verified on real hardware under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland); see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online, Enter to save; config item `max_height`; contributes the `--long-capture` alias since 0.2.0; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save) and it publishes a single `capture.done` only on save; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §5.1) |
 | Settings-window DPI (dual-screen 150%+100%: live rescale while dragging across monitors, geometry clamped to the target screen's DPI, non-accumulating; other DPI mixes / 3+ screens unverified) | ✅ working (`document/SETTINGS.md` §6.1) |
@@ -157,13 +172,13 @@ capability. Screenshots are the current main line.
 | Plugin metadata `role` / `consumes` (added in 0.2.0: declares the "pipeline host" role and which interface ids the plugin consumes at run time; the host uses it for load ordering, the sub-plugin cascade when an entry plugin is disabled (confirmed in the settings window) and reverse unload order) | ✅ working (`document/METADATA.md` §4.4, [`document/PIPELINE.md`](document/PIPELINE.md) §3) |
 | Dependency-driven load order (topological sort; an unsatisfied plugin is skipped on its own) | ✅ working |
 | Shared plugin build rules (`shot_add_plugin()`) | ✅ working (host and offline SDK share one module) |
-| i18n / multilingual UI (`core/language` = `auto` or a language-catalog tag; plugins contribute `i18n_source_list`, the host merges it into the read-only `i18n_list`; external packs in `files/lang/` and `%LOCALAPPDATA%\plugin-shot\langs\`; settings window and tray resolve `display(owner,key) ?? key`, literal labels from old plugins keep working) | ✅ working (`document/I18N.md`; 27 built-in tags, only zh-CN / en-US ship translations; external-pack protocol ready, translator plugin `plugins/translator` included (off by default); verified on real hardware on Windows / Linux: the official zh-TW pack loads and the UI/tray follow; dynamic font atlas plus Segoe UI/Arial merge, RTL and Korean/Thai/Arabic glyphs not done) |
+| i18n / multilingual UI (`core/language` = `auto` or a language-catalog tag; plugins contribute `i18n_source_list`, the host merges it into the read-only `i18n_list`; external packs in `files/lang/` and `%LOCALAPPDATA%\PlugFoundry\langs\`; settings window and tray resolve `display(owner,key) ?? key`, literal labels from old plugins keep working) | ✅ working (`document/I18N.md`; 27 built-in tags, only zh-CN / en-US ship translations; external-pack protocol ready, translator plugin `plugins/translator` included (off by default); verified on real hardware on Windows / Linux: the official zh-TW pack loads and the UI/tray follow; dynamic font atlas plus Segoe UI/Arial merge, RTL and Korean/Thai/Arabic glyphs not done) |
 | Offline plugin SDK (`export_sdk` / `package_sdk` targets: core package + optional OpenCV overlay + optional pipeline overlay, with manifest, `contract_sha256`, templates, example library (`examples/` with 6 typed examples + `index.json` + `fetch.*`), demos and the skill) | ✅ working ([`document/README_SDK.md`](document/README_SDK.md), [`document/PLUGIN_TYPES.md`](document/PLUGIN_TYPES.md); release assets in `dist/`) |
 | Offline plugin self-test `--test-plugin <dll>` (real host loading path + isolated data dir + PASS/FAIL/SKIP JSON) | ✅ working ([`document/PLUGIN_TEST.md`](document/PLUGIN_TEST.md); verified on Windows, built/run on Linux WSL) |
-| Plugin authoring docs and a "one-sentence plugin" skill ([`document/AUTHORING.md`](document/AUTHORING.md), `skills/plugin-shot-dev/`, DSH bundle `dsh-plugin-shot-dev/`) | ✅ working (two demos: timestamp watermark / archive by date) |
+| Plugin authoring docs and a "one-sentence plugin" skill ([`document/AUTHORING.md`](document/AUTHORING.md), `skills/plugfoundry-dev/`, DSH bundle `dsh-plugin-plugfoundry-dev/`) | ✅ working (two demos: timestamp watermark / archive by date) |
 
-> The binary name comes from `PROJECT_NAME` in `CMakeLists.txt` (currently `Plugin-shot`):
-> the host is `Plugin-shot.exe` and plugins land in `bin/plugins/`. When the icon file is missing,
+> The binary name comes from `PROJECT_NAME` in `CMakeLists.txt` (currently `PlugFoundry`):
+> the host is `PlugFoundry.exe` and plugins land in `bin/plugins/`. When the icon file is missing,
 > the generated `.rc` simply drops its ICON line, so renaming can never break the build.
 
 ## Layout
@@ -239,8 +254,8 @@ capability. Screenshots are the current main line.
 │   │                           # two one-sentence demos (watermark/archive), the example library (examples/:
 │   │                           # 6 typed examples + index.json + fetch scripts), new_plugin.cmake, third-party licenses
 │   └── package/                # host portable package script (dist/)
-├── skills/plugin-shot-dev/     # DSH skill: download SDK → write plugin → build → self-test → install (SKILL.md + references)
-├── dsh-plugin-shot-dev/        # installable DeepSeek Harness plugin bundle carrying that skill
+├── skills/plugfoundry-dev/     # DSH skill: download SDK → write plugin → build → self-test → install (SKILL.md + references)
+├── dsh-plugin-plugfoundry-dev/        # installable DeepSeek Harness plugin bundle carrying that skill
 └── sdk/                    # offline SDK produced by export_sdk (not committed, see .gitignore; includes opencv/ and pipeline/ overlays)
 ```
 
@@ -306,7 +321,7 @@ availability. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 for the p
 
 **Cross-platform status**: Linux has been verified locally under WSL2 (Ubuntu 24.04.5 LTS /
 GCC 13.3.0 / x86_64 / vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release): configure +
-build passed (**0 warnings**), producing `build/Linux/bin/Plugin-shot` and 14 `.so` files
+build passed (**0 warnings**), producing `build/Linux/bin/PlugFoundry` and 14 `.so` files
 (15 plugin projects minus the Windows-only `long_capture`; including `script_host` plus the
 Linux implementations of `screen_capture` / `region_selector` / `session_control` /
 `clipboard` / `notify` / `tray`, and `hotkey` with its X11 branch); `--help` exits 0.
@@ -329,15 +344,15 @@ across distributions, and do not copy newer artifacts back to an older distribut
 ### Run
 
 ```bash
-cd build/Windows/bin && ./Plugin-shot.exe            # no arguments: tray-resident
+cd build/Windows/bin && ./PlugFoundry.exe            # no arguments: tray-resident
 # capture once, print the capture.done JSON (path/width/height), exit (0.2.0 generic CLI)
-cd build/Windows/bin && ./Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
-cd build/Windows/bin && ./Plugin-shot.exe --capture  # equivalent alias (contributed by capture.pipeline)
-cd build/Windows/bin && ./Plugin-shot.exe --capture-region  # region selection (alias)
-cd build/Windows/bin && ./Plugin-shot.exe --settings # open settings, then stay resident (debug)
-cd build/Windows/bin && ./Plugin-shot.exe --quit     # ask a resident host to exit
-cd build/Windows/bin && ./Plugin-shot.exe --test-plugin plugins/clipboard.dll --json-out report.json  # plugin self-test
-cd build/Windows/bin && ./Plugin-shot.exe --help     # print usage
+cd build/Windows/bin && ./PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
+cd build/Windows/bin && ./PlugFoundry.exe --capture  # equivalent alias (contributed by capture.pipeline)
+cd build/Windows/bin && ./PlugFoundry.exe --capture-region  # region selection (alias)
+cd build/Windows/bin && ./PlugFoundry.exe --settings # open settings, then stay resident (debug)
+cd build/Windows/bin && ./PlugFoundry.exe --quit     # ask a resident host to exit
+cd build/Windows/bin && ./PlugFoundry.exe --test-plugin plugins/clipboard.dll --json-out report.json  # plugin self-test
+cd build/Windows/bin && ./PlugFoundry.exe --help     # print usage
 ```
 
 The plugin directory is resolved as the relative path `./plugins`, so **launch from `bin/`**.
@@ -345,15 +360,15 @@ The plugin directory is resolved as the relative path `./plugins`, so **launch f
 **Plugin-directory hot rescan**: while resident, adding/removing/replacing DLLs in
 `bin/plugins/` takes effect automatically (~1.5 s poll + 250 ms settle window); a package that
 is still needed by a loaded consumer is skipped with a WARN (disable the consumer or restart).
-Manual trigger: `Plugin-shot.exe --publish plugins.rescan` — see
+Manual trigger: `PlugFoundry.exe --publish plugins.rescan` — see
 [`document/SETTINGS.md`](document/SETTINGS.md) §3.4.
 
 **Script plugins**: scripts live in `bin/scripts/<id>/` (or the directory given by
-`PLUGIN_SHOT_SCRIPTS_DIR`) and are loaded by the `script.host` plugin; after editing, publish
+`PLUGFOUNDRY_SCRIPTS_DIR`) and are loaded by the `script.host` plugin; after editing, publish
 `--publish script_host.reload`. See [`document/SCRIPTING.md`](document/SCRIPTING.md).
 
 **Console behavior**: `Release` builds use the Windows GUI subsystem, so double-clicking
-`Plugin-shot.exe` opens no console window; `Debug` builds keep the console subsystem (handy for
+`PlugFoundry.exe` opens no console window; `Debug` builds keep the console subsystem (handy for
 logs and breakpoints in a terminal). When a `Release` build is started from a terminal with
 arguments (`--publish` / `--capture` / `--test-plugin` / `--help` / `--settings`), the host calls
 `AttachConsole(ATTACH_PARENT_PROCESS)` to attach to the parent console, so command-line output
@@ -401,9 +416,14 @@ loading/validation path (`HostRuntime`) inside an isolated data directory (never
 user's config or logs), then runs load, capability, configuration, list/i18n and event checks and
 prints PASS/FAIL/SKIP plus optional JSON; exit code `0`/`1`/`2`. Plugin authors do not need to
 build the whole host or install the DLL into `plugins/` first (`document/PLUGIN_TEST.md`).
-Logging goes through spdlog: console plus `%LOCALAPPDATA%\plugin-shot\logs\host.log` (appended).
-Configuration lives in `%LOCALAPPDATA%\plugin-shot\config.json` (host settings and plugin items,
+Logging goes through spdlog: console plus `%LOCALAPPDATA%\PlugFoundry\logs\host.log` (appended).
+Configuration lives in `%LOCALAPPDATA%\PlugFoundry\config.json` (host settings and plugin items,
 keyed as `<owner>/<id>`, matching the `owner` / `id` of a `config_list` entry).
+
+> Since 0.3.0 the config/log directory is `%LOCALAPPDATA%\PlugFoundry` (Linux `~/.PlugFoundry`;
+> the old `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot` is migrated automatically on first start); the script/data
+> directory variables are now `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`, and the old
+> `PLUGIN_SHOT_*` names remain supported.
 
 ### Multi-monitor and DPI
 
@@ -537,7 +557,7 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
 
 - **Directory**: defaults to `<exe dir>/scripts` (the Windows portable package uses `bin/scripts/`;
   when the plugin DLL lives in `bin/plugins/` the host goes one level up); the
-  `PLUGIN_SHOT_SCRIPTS_DIR` environment variable overrides it (tests / custom locations).
+  `PLUGFOUNDRY_SCRIPTS_DIR` environment variable overrides it (tests / custom locations).
 - **Processor scripts**: metadata `"provides": ["shot.image_processor"]` and a global
   `function process(img) ... end`. `script.host` exposes **one** `shot.image_processor` table
   that internally chains every enabled script by `order` — the pipeline still collects one normal
@@ -556,7 +576,7 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
 - **Examples**: the repo ships no scripts; development examples live in the gitignored
   `build/verify/script-demo/` (mosaic / archive notify / broken syntax / event crash / bad
   metadata). Self-test with
-  `PLUGIN_SHOT_SCRIPTS_DIR=<dir> Plugin-shot.exe --test-plugin plugins/script_host.dll`.
+  `PLUGFOUNDRY_SCRIPTS_DIR=<dir> PlugFoundry.exe --test-plugin plugins/script_host.dll`.
   The SDK's `examples/` are **native DLL plugins** — write a native plugin when you need
   capture/save/UI/high-performance processing.
 
@@ -607,7 +627,7 @@ pseudo-plugin (log level, console/file log switches), and the host aggregates ev
 instance into the `config_list` JSON snapshot, so the settings window renders one set of code.
 
 - Storage keys are `<owner>/<id>`; the **host** persists them to
-  `%LOCALAPPDATA%\plugin-shot\config.json` — plugins only get/set values and never write config files.
+  `%LOCALAPPDATA%\PlugFoundry\config.json` — plugins only get/set values and never write config files.
 - On startup the host feeds stored values back into plugins (using `default_value` when nothing is
   stored yet), so a plugin never has to read configuration itself.
 - Value writes go through `lists.update` (event-driven, per-item results) and persistence through
@@ -777,7 +797,7 @@ one DLL holding two plugins, both configurable, laid out as `CMakeLists.txt` + `
 > [`document/SCRIPTING.md`](document/SCRIPTING.md).
 
 **You do not need the host source tree**: download the offline SDK (GitHub Releases asset or
-`dist/plugin-shot-sdk-<version>-win64.zip`), scaffold a project from its templates with
+`dist/plugfoundry-sdk-<version>-win64.zip`), scaffold a project from its templates with
 `tools/new_plugin.cmake`, build with CMake, self-test with the host's `--test-plugin`, then drop
 the DLL into `plugins/`. Step-by-step tutorial: [`document/AUTHORING.md`](document/AUTHORING.md);
 SDK layout and build constraints: [`document/README_SDK.md`](document/README_SDK.md); self-test:
@@ -785,8 +805,8 @@ SDK layout and build constraints: [`document/README_SDK.md`](document/README_SDK
 the SDK: [`tools/plugin_sdk/demos/watermark`](tools/plugin_sdk/demos/watermark/README.md) (timestamp in
 the bottom-right corner) and [`tools/plugin_sdk/demos/archive`](tools/plugin_sdk/demos/archive/README.md)
 (archive by date). For AI authoring, install the DSH skill/plugin bundle
-[`dsh-plugin-shot-dev/`](dsh-plugin-shot-dev/README.md) (skill `plugin-shot-dev`, body in
-[`skills/plugin-shot-dev/`](skills/plugin-shot-dev/SKILL.md)).
+[`dsh-plugin-plugfoundry-dev/`](dsh-plugin-plugfoundry-dev/README.md) (skill `plugfoundry-dev`, body in
+[`skills/plugfoundry-dev/`](skills/plugfoundry-dev/SKILL.md)).
 
 A plugin project CMakeLists does three things — find the module, list sources, point at metadata:
 
@@ -810,7 +830,7 @@ redirection, metadata appending and output pruning; in SDK mode it also adds
 ```bash
 # the three SDK zips (core + optional OpenCV overlay + optional pipeline overlay) -> dist/
 bash tools/verify/build.sh --target package_sdk
-# host portable zip -> dist/Plugin-shot-<version>-win64.zip (needs a Release build first)
+# host portable zip -> dist/PlugFoundry-<version>-win64.zip (needs a Release build first)
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.2.0
 ```
 
@@ -862,7 +882,7 @@ only build/verification conclusions — do not read it as "supported everywhere"
 | Platform | Status |
 | --- | --- |
 | Windows (MSVC x64) | ✅ primary development and verification platform (incl. mixed-DPI dual screen, plugin enable/disable, capture/save/notify/clipboard/hotkey/region selection); all 8 e2e/smoke scripts green this round; this round additionally confirmed region-selection snapping to windows / taskbar / screen corners with correct captured-window size, the full long-capture interaction (pick window → scroll → HUD → save), notification click behaviour and the short app name, and loading of the official zh-TW language pack; 0.2.0 moves capture orchestration into the `plugins/capture_pipeline` plugin and replaces the CLI with generic `--publish` + plugin aliases; long capture ships but is disabled by default in the plugin list (experimental) |
-| Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), producing `Plugin-shot` and 14 `.so` files (`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray` (SNI) / `hotkey` (with its X11 branch) / `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator` / `script_host` / `capture_pipeline`); `--help` exits 0; real-hardware verification is covered by the next two rows. `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
+| Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), producing `PlugFoundry` and 14 `.so` files (`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray` (SNI) / `hotkey` (with its X11 branch) / `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator` / `script_host` / `capture_pipeline`); `--help` exits 0; real-hardware verification is covered by the next two rows. `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
 | Linux (Wayland, default target) | ✅ verified (Ubuntu 26 real hardware, single monitor): portal ScreenCast full-screen capture (incl. the system permission dialog); the portal-snapshot + drag-selection plan B (the overlay disappears immediately after confirming, no "application not responding", save + clipboard; polls `glfwPollEvents` after hiding, encodes on a worker thread); the `session_control` D-Bus trigger; the X11-selection clipboard (through XWayland); libnotify notifications; the settings window (tabs / plugin page / enum i18n); language-pack switching; the tray (SNI + dbusmenu, top-bar icon/menu work). Remaining: hover-to-pick-window is a protocol limitation (not provided), multi-monitor / HiDPI stitching is not implemented. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux (X11, second priority) | ✅ verified (Ubuntu 24.04 real hardware, single monitor / single X screen): full-screen capture (Ctrl+Alt+S / D-Bus); `XGrabKey` hotkeys (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O); the selection overlay (XComposite background snapshot, no more grey mask, overlay above the top bar/dock, hover-to-pick-window, top bar/dock and screen-corner snapping = full screen, click-to-capture-window, drag selection, Esc to cancel, save + clipboard after confirming); libnotify notifications (title/body, correct app name, click to open); clipboard; settings window; language packs; D-Bus triggering; the tray (top-bar icon/menu). Remaining: multi-monitor / multi X screen / negative origin unverified. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
 | macOS | **not built and not verified on real hardware**: the CI macOS job now configures/builds (2026-11-14 run); code audit only (`base.cpp`'s `_NSGetExecutablePath` / empty-string UB / HOME fallback); no real build or run result |
@@ -893,8 +913,8 @@ still failed on the vcpkg baseline (fixed but not re-run).
 
 ## License
 
-Plugin-shot is released under the [Apache License 2.0](LICENSE),
-Copyright 2026 Plugin-shot contributors.
+PlugFoundry is released under the [Apache License 2.0](LICENSE),
+Copyright 2026 PlugFoundry contributors.
 
 Third-party components and their licenses are listed in [NOTICE](NOTICE); the release package
 also ships their full texts under `THIRD_PARTY_LICENSES/`.
@@ -904,5 +924,5 @@ also ships their full texts under `THIRD_PARTY_LICENSES/`.
 - Build, verification, machine setup and known traps: [AGENTS.md](AGENTS.md)
 - Code style and engineering conventions: [STYLE.md](STYLE.md)
 - Plugin contract and design documents: [document/](document/)
-- Questions and bug reports: [Issues](https://github.com/explorer-exe-bilibili/Plugin-shot/issues)
+- Questions and bug reports: [Issues](https://github.com/explorer-exe-bilibili/PlugFoundry/issues)
 - Changelog: [CHANGELOG.md](CHANGELOG.md)

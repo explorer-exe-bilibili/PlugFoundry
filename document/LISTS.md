@@ -586,7 +586,7 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 
 | 字段 | 类型 | 必填 | 含义 |
 | --- | --- | --- | --- |
-| `id` | string | ✅ | 别名（**不带 `--` 前缀**，如 `"capture"` 对应 `Plugin-shot --capture`）；同一 owner 内唯一，发布后不要改 |
+| `id` | string | ✅ | 别名（**不带 `--` 前缀**，如 `"capture"` 对应 `PlugFoundry --capture`）；同一 owner 内唯一，发布后不要改 |
 | `event` | string | ✅ | 展开时发布的事件主题 |
 | `data` | string | 可选 | 事件负载，**JSON 文本**（字符串原样发布；空串/缺省 = 空负载）。不要写 JSON 对象——列表快照里它必须是字符串 |
 | `expect` | array&lt;string&gt; | 可选 | 等待的"成功"主题；命中任意一个即把该事件 payload 原样打印到 stdout、退出码 0。缺省 `[]`（此时只能等 `fail` 或超时，不推荐） |
