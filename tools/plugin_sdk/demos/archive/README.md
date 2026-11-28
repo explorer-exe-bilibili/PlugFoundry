@@ -82,10 +82,10 @@ cmake --build build-debug
 ## 7. 自检
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\archive.dll --json-out archive.json
+build\Windows\bin\PlugFoundry.exe --test-plugin build\bin\plugins\archive.dll --json-out archive.json
 ```
 
-本机实测（2026-11-14，SDK `dist/plugin-shot-sdk-0.1.0-win64.zip` + MSVC 19.51）：
+本机实测（2026-11-14，SDK 核心包 `dist/plugfoundry-sdk-<ver>-win64.zip` + MSVC 19.51）：
 
 ```text
 [PASS] demo.archive  state=loaded type=generic  pass=8 fail=0 skip=4 warn=0

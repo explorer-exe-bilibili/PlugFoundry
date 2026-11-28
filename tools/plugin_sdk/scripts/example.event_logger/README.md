@@ -45,7 +45,7 @@
 <宿主 exe 目录>/scripts/example.event_logger/
 ```
 
-装好后重启宿主，或 `Plugin-shot.exe --publish script_host.reload`。托盘菜单出现
+装好后重启宿主，或 `PlugFoundry.exe --publish script_host.reload`。托盘菜单出现
 「记录一次测试事件」，设置页「插件」页签脚本子组里可勾选/配置。
 
 ## 验证
@@ -53,8 +53,8 @@
 **A. 加载/配置自检**
 
 ```bash
-PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --test-plugin <宿主目录>/plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --test-plugin <宿主目录>/plugins/script_host.dll \
                   --json-out build/verify/lua-examples/event_logger.json --keep-data
 ```
 
@@ -64,8 +64,8 @@ PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
 **B. 事件往返（同一进程）**
 
 ```bash
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish example.event_logger.ping --data '{"from":"test"}' \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish example.event_logger.ping --data '{"from":"test"}' \
                   --expect example.event_logger.pong --timeout-ms 15000
 ```
 

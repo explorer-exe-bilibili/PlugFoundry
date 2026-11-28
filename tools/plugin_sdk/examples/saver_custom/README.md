@@ -94,7 +94,7 @@ cmake --build build
 ## 7. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\saver_custom.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\saver_custom.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`；自检会在隔离目录里真实调用一次 `save`，

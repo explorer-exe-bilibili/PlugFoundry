@@ -27,7 +27,7 @@
     { "key": "background_alpha", "label": "背景不透明度", "type": "int", "default": "150",
       "min": 0, "max": 255, "step": 5, "tooltip": "0 = 全透明，255 = 不透明黑" },
     { "key": "fallback_text", "label": "无时间 API 时的文字", "type": "string",
-      "default": "Plugin-shot",
+      "default": "PlugFoundry",
       "tooltip": "宿主 script_host 没有 host.time 时用它占位（日志里会提示）" }
   ],
   "i18n": {

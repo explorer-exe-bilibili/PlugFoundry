@@ -1,6 +1,6 @@
 # Lua 脚本插件（零编译，优先路线）
 
-> 事实源：Plugin-shot 仓库 `document/SCRIPTING.md`（SDK 内为 `docs/SCRIPTING.md`）。
+> 事实源：PlugFoundry 仓库 `document/SCRIPTING.md`（SDK 内为 `docs/SCRIPTING.md`）。
 > 本文是写脚本时的"边写边查"卡片：包格式、`host.*` / `img.*` API、贡献列表、
 > 安装验证、已知限制，以及两个可直接抄的完整示例。
 > 环境要求：**只要宿主里带原生插件 `script_host`（`script.host`），不需要 SDK、不需要编译器。**
@@ -47,7 +47,7 @@
   "scope": "capture.pipeline",
   "order": 100,
   "config": [
-    { "key": "text", "label": "水印文字", "type": "string", "default": "Plugin-shot" },
+    { "key": "text", "label": "水印文字", "type": "string", "default": "PlugFoundry" },
     { "key": "size", "label": "字号", "type": "int", "default": "28",
       "min": 8, "max": 96, "step": 2, "tooltip": "像素高度" }
   ],
@@ -87,7 +87,7 @@
 
 脚本根按以下顺序确定：
 
-1. 环境变量 `PLUGIN_SHOT_SCRIPTS_DIR` 非空 → 直接用它（测试/自定义位置；不要求目录存在）；
+1. 环境变量 `PLUGFOUNDRY_SCRIPTS_DIR` 非空 → 直接用它（测试/自定义位置；不要求目录存在）；
 2. 否则 `<宿主 exe 所在目录>/scripts`（插件 DLL 在 `<exe>/plugins` 下时自动上跳一层；
    DLL 与 exe 同目录的布局则用 DLL 所在目录）。
 
@@ -102,7 +102,7 @@
   每个都有 `README.md`；以目录清单为准；
 - 宿主文档 `document/SCRIPTING.md` §12 还有两段最小示例；
 - 开发期临时示例可以放 `build/verify/script-demo/`（gitignored、不入库），用
-  `PLUGIN_SHOT_SCRIPTS_DIR` 指过去；
+  `PLUGFOUNDRY_SCRIPTS_DIR` 指过去；
 - 没有 SDK 也能写脚本：脚本是纯文本，直接照本文示例建目录即可。
 
 ## 4. `host.*` API
@@ -187,7 +187,7 @@ timer 回调抛错 = 运行期错误 → 禁用该脚本；停用/重载时自�
 
 | API | 返回 | 说明 |
 | --- | --- | --- |
-| `host.paths.data()` | 路径 | 宿主数据目录（`%LOCALAPPDATA%\plugin-shot`，可用 `PLUGIN_SHOT_DATA_DIR` 覆盖） |
+| `host.paths.data()` | 路径 | 宿主数据目录（`%LOCALAPPDATA%\PlugFoundry`，可用 `PLUGFOUNDRY_DATA_DIR` 覆盖） |
 | `host.paths.pictures()` | 路径 | 系统图片目录（Windows 跟随「图片」库重定位） |
 | `host.paths.scripts()` | 路径 | 脚本根目录 |
 | `host.i18n.text(key, fallback)` | `string` | 取**本脚本**文本：key 可写相对 id 的 `"name"` / `"config.text.label"`，也可写完整 `<脚本 id>.<key>`；查不到返回 fallback |
@@ -288,7 +288,7 @@ host.lists.add("hotkey_list", [[
   [{"id":"save_note","combo":"Ctrl+Alt+N","event":"capture_note.save","data":"","label":"记录最近截图"}]
 ]])
 
--- CLI 别名：`Plugin-shot --note` = 发布 capture_note.save 并等待结果主题
+-- CLI 别名：`PlugFoundry --note` = 发布 capture_note.save 并等待结果主题
 host.lists.add("cli_command_list", [[
   [{"id":"note","event":"capture_note.save","data":"",
     "expect":["capture_note.saved"],"fail":["capture_note.failed"],"timeout_ms":10000}]
@@ -344,7 +344,7 @@ host.lists.add("cli_command_list", [[
   `script_host.reload`；
 - 运行期错误（事件/timer）→ 禁用该脚本；**`process` 失败只 WARN**、继续下一个 processor、
   脚本状态不变；
-- 手动重载：`Plugin-shot.exe --publish script_host.reload`（空负载 = 全量）；
+- 手动重载：`PlugFoundry.exe --publish script_host.reload`（空负载 = 全量）；
   只重载一个：`--publish script_host.reload --data "{\"id\":\"<脚本 id>\"}"`；
   设置页脚本子项失败行也有「重新加载」按钮；
 - **v1 没有自动文件监听**：改 `main.lua` / `metadata.json` 必须手动 reload 或重启宿主。
@@ -359,7 +359,7 @@ host.lists.add("cli_command_list", [[
 
 1. 把整个 `<脚本 id>/` 目录（`metadata.json` + `main.lua`）拷进宿主的脚本根：
    便携包是 `<宿主目录>/scripts/`，源码构建是 `build/Windows/bin/scripts/`；
-   开发期用 `PLUGIN_SHOT_SCRIPTS_DIR` 指到测试目录，不要写进 `plugins/`。
+   开发期用 `PLUGFOUNDRY_SCRIPTS_DIR` 指到测试目录，不要写进 `plugins/`。
 2. 重启宿主，或发一次 `script_host.reload`；设置页「插件」页签能看到脚本子组，
    勾选即时启停（失败行带原因与「重新加载」）。
 3. 卸载 = 关宿主 → 删除该目录 → 重启（必要时清理 `config.json` 里
@@ -370,28 +370,28 @@ host.lists.add("cli_command_list", [[
 ### 8.2 自检：`--test-plugin script_host.dll`
 
 脚本没有独立 DLL，用宿主对原生插件 `script_host` 做自检，再用
-`PLUGIN_SHOT_SCRIPTS_DIR` 让自检加载你的脚本目录（隔离数据目录，不碰用户配置）：
+`PLUGFOUNDRY_SCRIPTS_DIR` 让自检加载你的脚本目录（隔离数据目录，不碰用户配置）：
 
 ```powershell
 # 交互验证（真实截图，处理器效果直接看 output PNG）
-$env:PLUGIN_SHOT_SCRIPTS_DIR = "D:\work\my-scripts"
-Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+$env:PLUGFOUNDRY_SCRIPTS_DIR = "D:\work\my-scripts"
+PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 ```
 
 ```bat
 :: 脚本宿主的加载/失败原因自检（--keep-data 保留隔离数据目录便于看日志）
-set PLUGIN_SHOT_SCRIPTS_DIR=D:\work\my-scripts
-Plugin-shot.exe --test-plugin plugins\script_host.dll ^
+set PLUGFOUNDRY_SCRIPTS_DIR=D:\work\my-scripts
+PlugFoundry.exe --test-plugin plugins\script_host.dll ^
     --json-out script_host-report.json --keep-data --language zh-CN
 ```
 
-- 不带 `PLUGIN_SHOT_SCRIPTS_DIR` 时脚本根是 `<隔离数据目录>/scripts`（通常不存在），
+- 不带 `PLUGFOUNDRY_SCRIPTS_DIR` 时脚本根是 `<隔离数据目录>/scripts`（通常不存在），
   自检走"没有脚本"路径仍然 PASS；
 - 读 `report.json`：`result` / `summary` / `checks[]`；脚本加载失败原因也会进宿主日志；
 - 真实截图验收：`--publish capture.request --expect capture.done --fail capture.failed`
   （或插件齐全时的 `--capture` 别名）→ exit 0 且 stdout 打印 `capture.done` JSON；
   processor 看落盘图；动作脚本看日志/目标文件/托盘菜单。
-- 日志锚点（`%LOCALAPPDATA%\plugin-shot\logs\host.log`）：
+- 日志锚点（`%LOCALAPPDATA%\PlugFoundry\logs\host.log`）：
   `脚本已启用: <名>（<id> v<版本>）` / `脚本加载失败: <原因>` /
   `脚本运行期错误，已禁用: <原因>` / `脚本已重载`；
 - 写脚本前先做 JSON 校验：`python -c "import json;json.load(open('metadata.json',encoding='utf-8'))"`
@@ -436,7 +436,7 @@ Plugin-shot.exe --test-plugin plugins\script_host.dll ^
   "scope": "capture.pipeline",
   "order": 100,
   "config": [
-    { "key": "text", "label": "水印文字", "type": "string", "default": "Plugin-shot" },
+    { "key": "text", "label": "水印文字", "type": "string", "default": "PlugFoundry" },
     { "key": "size", "label": "字号（像素）", "type": "int", "default": "28",
       "min": 8, "max": 96, "step": 2 },
     { "key": "margin", "label": "边距（像素）", "type": "int", "default": "24",
@@ -478,7 +478,7 @@ end
 function process(img)
   local text = host.settings.get("text")
   if type(text) ~= "string" or text == "" then
-    text = "Plugin-shot"
+    text = "PlugFoundry"
   end
   local size = int_setting("size", 28)
   local margin = int_setting("margin", 24)
@@ -575,9 +575,9 @@ end)
 ```
 
 验证：自检 → 截一张图 → 托盘菜单点「记录最近截图」（或
-`Plugin-shot.exe --publish capture_note.save --expect capture_note.saved --fail capture_note.failed`，
-插件加载后也可以用贡献的别名 `Plugin-shot --note`）→ 看数据目录
-`%LOCALAPPDATA%\plugin-shot\capture_note.txt`。
+`PlugFoundry.exe --publish capture_note.save --expect capture_note.saved --fail capture_note.failed`，
+插件加载后也可以用贡献的别名 `PlugFoundry --note`）→ 看数据目录
+`%LOCALAPPDATA%\PlugFoundry\capture_note.txt`。
 
 注意：**`capture.done` 的 `path` 不保证在 `host.fs` 白名单内**——默认保存位置在系统图片
 目录（白名单内），但用户把保存目录配到别处时 `host.fs.read` 会拒绝；需要处理任意路径时，
@@ -593,7 +593,7 @@ end)
 - [ ] 所有 `host.*` 调用的错误分支都处理了（`false/nil, err`）？
 - [ ] `img` 操作区域都有边界检查；没有把 `img` 存到全局跨调用使用？
 - [ ] 事件回调里没有同步长任务（HTTP / 大文件 / 全图循环）？
-- [ ] 用 `PLUGIN_SHOT_SCRIPTS_DIR` + `--test-plugin` / 真实宿主验证过启用、失败原因与 reload？
+- [ ] 用 `PLUGFOUNDRY_SCRIPTS_DIR` + `--test-plugin` / 真实宿主验证过启用、失败原因与 reload？
 - [ ] 托盘/热键/CLI 贡献的 id 发布后不再改；多语言写进 `i18n`？
 - [ ] 用户数据写到 `host.paths.data()` 之下（fs 白名单内）？
 - [ ] 确认需求不需要改尺寸/格式、系统 API、第三方库——那些要原生插件？

@@ -98,7 +98,7 @@ local function current_time_text()
             warn("host.time.format 调用失败（检查 format 配置），改用 fallback_text")
         end
     end
-    return get_string("fallback_text", "Plugin-shot")
+    return get_string("fallback_text", "PlugFoundry")
 end
 
 -- ---------------------------------------------------------------------------

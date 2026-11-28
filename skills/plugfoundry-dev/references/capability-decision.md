@@ -1,6 +1,6 @@
 # 能力决策：需求 → Lua 脚本 / 能力 / 事件 / 列表
 
-> 本文件随 Plugin-shot 离线 SDK 分发（SDK `skill/plugin-shot-dev/references/`）。
+> 本文件随 PlugFoundry 离线 SDK 分发（SDK `skill/plugfoundry-dev/references/`）。
 > 接口以 SDK `docs/` 内快照为准；宿主源码版 `document/` 是上游源。
 > **先看"能不能用 Lua 脚本"**：零编译路线不需要 SDK、不需要编译器，见
 > [lua-scripts.md](lua-scripts.md)。

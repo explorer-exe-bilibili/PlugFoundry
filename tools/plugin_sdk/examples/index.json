@@ -74,7 +74,7 @@
     "platform": "all",
     "path": "scripts/example.timestamp_watermark",
     "doc": "scripts/example.timestamp_watermark/README.md",
-    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+    "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   },
   {
     "name": "example.mosaic_sensitive",
@@ -85,7 +85,7 @@
     "platform": "all",
     "path": "scripts/example.mosaic_sensitive",
     "doc": "scripts/example.mosaic_sensitive/README.md",
-    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+    "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   },
   {
     "name": "example.tray_capture_action",
@@ -96,7 +96,7 @@
     "platform": "all",
     "path": "scripts/example.tray_capture_action",
     "doc": "scripts/example.tray_capture_action/README.md",
-    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+    "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   },
   {
     "name": "example.archive_by_date",
@@ -107,7 +107,7 @@
     "platform": "all",
     "path": "scripts/example.archive_by_date",
     "doc": "scripts/example.archive_by_date/README.md",
-    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+    "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   },
   {
     "name": "example.event_logger",
@@ -118,6 +118,6 @@
     "platform": "all",
     "path": "scripts/example.event_logger",
     "doc": "scripts/example.event_logger/README.md",
-    "test": "PLUGIN_SHOT_SCRIPTS_DIR=<SDK>/scripts Plugin-shot.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
+    "test": "PLUGFOUNDRY_SCRIPTS_DIR=<SDK>/scripts PlugFoundry.exe --test-plugin <宿主>/plugins/script_host.dll --json-out report.json --keep-data"
   }
 ]

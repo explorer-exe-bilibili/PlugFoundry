@@ -57,7 +57,7 @@ capture.pipeline 保存截图后 publish capture.done {path,width,height,process
 <宿主 exe 目录>/scripts/example.archive_by_date/
 ```
 
-装好后重启宿主，或 `Plugin-shot.exe --publish script_host.reload`。默认会在数据目录下
+装好后重启宿主，或 `PlugFoundry.exe --publish script_host.reload`。默认会在数据目录下
 建 `archive/<日期>/`，可在设置页把「归档根目录」改到别处（必须在 `host.fs.*` 白名单
 内：数据目录 / 系统图片目录 / 脚本目录）。
 
@@ -66,8 +66,8 @@ capture.pipeline 保存截图后 publish capture.done {path,width,height,process
 **A. 加载/配置自检**
 
 ```bash
-PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --test-plugin <宿主目录>/plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --test-plugin <宿主目录>/plugins/script_host.dll \
                   --json-out build/verify/lua-examples/archive_by_date.json --keep-data
 ```
 
@@ -77,8 +77,8 @@ PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
 # 在隔离数据目录里放一张测试图（文件名带日期，方便旧宿主回退分支也能定位日期）
 cp <任意 PNG> <隔离数据目录>/shot_20260102_030405.png
 
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish example.archive_by_date.archive_now \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish example.archive_by_date.archive_now \
                   --data '{"path":"shot_20260102_030405.png"}' \
                   --expect example.archive_by_date.archived --timeout-ms 15000
 ```
@@ -89,8 +89,8 @@ PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" 
 **C. 真实截图链路**
 
 ```bash
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed \
                   --timeout-ms 60000
 ```
 

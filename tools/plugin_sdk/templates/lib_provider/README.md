@@ -75,7 +75,7 @@ cmake --build build
 ## 6. 自检
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
+build\Windows\bin\PlugFoundry.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
 ```
 
 期望 `结果: PASS（exit 0）`，插件检查里 `type=lib_provider`；宿主会校验

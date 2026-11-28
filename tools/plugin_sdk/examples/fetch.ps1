@@ -1,12 +1,13 @@
 ﻿<#
 .SYNOPSIS
-    按需获取 Plugin-shot 离线 SDK 的示例工程或 Lua 脚本示例（单个或全部）。
+    按需获取 PlugFoundry 离线 SDK 的示例工程或 Lua 脚本示例（单个或全部）。
 
 .DESCRIPTION
     让 AI/用户不必下载完整宿主源码或 SDK，也能拿到"按类型参考"的示例：
       默认 -Source release：从 GitHub Release 下载
-        plugin-shot-sdk-<ver>-win64.zip，解压出 examples/<name>（C++ 工程）
-        或 scripts/<name>（Lua 脚本插件，零编译）；
+        plugfoundry-sdk-<ver>-win64.zip，解压出 examples/<name>（C++ 工程）
+        或 scripts/<name>（Lua 脚本插件，零编译）；0.3.0 起的 release 用新资产名，
+        更早的 release 只有旧名 plugin-shot-sdk-*，脚本会在新名下载失败时自动回退；
       -Source repo：从 codeload 下载 main 分支 tar.gz，只抽
         <repo>/tools/plugin_sdk/examples/<name>/ 或 tools/plugin_sdk/scripts/<name>/
         （tar.exe 不可用时回退 zip）。
@@ -22,13 +23,13 @@
     目标目录；每个示例复制到 <Dest>/<name>。默认当前目录。
 
 .PARAMETER Version
-    SDK 版本（默认从同级 manifest.json / 仓库 CMakeLists.txt 推断，再回退 0.2.0）。
+    SDK 版本（默认从同级 manifest.json / 仓库 CMakeLists.txt 推断，再回退 0.3.0）。
 
 .PARAMETER Source
     release（默认）或 repo。
 
 .PARAMETER Repo
-    GitHub 仓库 owner/name，默认 explorer-exe-bilibili/Plugin-shot。
+    GitHub 仓库 owner/name，默认 explorer-exe-bilibili/PlugFoundry。
 
 .PARAMETER Ref
     Source=repo 时的 git ref，默认 main。
@@ -52,7 +53,7 @@ param(
     [string]$Version = "",
     [ValidateSet("release", "repo")]
     [string]$Source = "release",
-    [string]$Repo = "explorer-exe-bilibili/Plugin-shot",
+    [string]$Repo = "explorer-exe-bilibili/PlugFoundry",
     [string]$Ref = "main",
     [switch]$Force
 )
@@ -63,11 +64,17 @@ $scriptDir = $PSScriptRoot
 
 # 下载基址：默认官方 GitHub；测试/内网镜像可用环境变量覆盖（行为与线上一致）。
 $ReleaseBase = "https://github.com"
-if ($env:PLUGIN_SHOT_FETCH_RELEASE_BASE) {
+if ($env:PLUGFOUNDRY_FETCH_RELEASE_BASE) {
+    $ReleaseBase = $env:PLUGFOUNDRY_FETCH_RELEASE_BASE.TrimEnd("/")
+} elseif ($env:PLUGIN_SHOT_FETCH_RELEASE_BASE) {
+    # 旧环境变量名（0.3.0 改名前的镜像配置）只做兼容回退；新代码一律用 PLUGFOUNDRY_*。
     $ReleaseBase = $env:PLUGIN_SHOT_FETCH_RELEASE_BASE.TrimEnd("/")
 }
 $CodeloadBase = "https://codeload.github.com"
-if ($env:PLUGIN_SHOT_FETCH_CODELOAD_BASE) {
+if ($env:PLUGFOUNDRY_FETCH_CODELOAD_BASE) {
+    $CodeloadBase = $env:PLUGFOUNDRY_FETCH_CODELOAD_BASE.TrimEnd("/")
+} elseif ($env:PLUGIN_SHOT_FETCH_CODELOAD_BASE) {
+    # 旧环境变量名（0.3.0 改名前的镜像配置）只做兼容回退；新代码一律用 PLUGFOUNDRY_*。
     $CodeloadBase = $env:PLUGIN_SHOT_FETCH_CODELOAD_BASE.TrimEnd("/")
 }
 if ([string]::IsNullOrEmpty($scriptDir)) {
@@ -96,7 +103,7 @@ function Resolve-SdkVersion {
         $text = Get-Content -LiteralPath $cmake -Raw
         if ($text -match 'VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') { return $Matches[1] }
     }
-    return "0.2.0"
+    return "0.3.0"
 }
 
 function Get-TargetNames {
@@ -232,25 +239,39 @@ function Test-Sha256 {
 function Get-FromRelease {
     param([string]$VersionText, [string[]]$Targets, [string]$DestDir, [string]$TempDir)
 
-    $zipName = "plugin-shot-sdk-$VersionText-win64.zip"
+    # 资产名迁移：0.3.0 起是 plugfoundry-sdk-*；更早的 release（<= 0.2.0）只有旧名
+    # plugin-shot-sdk-*。先试新名，下载失败再回退旧名，并在输出里写明用的是旧资产。
+    $zipName = "plugfoundry-sdk-$VersionText-win64.zip"
     $baseUrl = "$ReleaseBase/$Repo/releases/download/v$VersionText/$zipName"
     $zipPath = Join-Path $TempDir $zipName
     $shaPath = Join-Path $TempDir "$zipName.sha256"
 
+    $script:VersionTag = "v$VersionText"
     Write-Host "[fetch] 下载 $baseUrl"
     try {
-        $script:VersionTag = "v$VersionText"
         Invoke-Download -Uri $baseUrl -OutFile $zipPath
-        try {
-            Invoke-Download -Uri "$baseUrl.sha256" -OutFile $shaPath
-        } catch {
-            Write-Warning "没有下载到 $zipName.sha256（继续，但无法校验哈希）"
-        }
     } catch {
-        throw ("无法下载 SDK 核心包：$($_.Exception.Message)`n" +
-               "  当前离线/无网络时不能用 -Source release；" +
-               "请改用 -Source repo（需要能访问 codeload.github.com），" +
-               "或直接复制本机已解压 SDK 的 examples/<name> 目录。")
+        $legacyName = "plugin-shot-sdk-$VersionText-win64.zip"
+        $legacyUrl = "$ReleaseBase/$Repo/releases/download/v$VersionText/$legacyName"
+        Write-Host "[fetch] 新资产名不可用，回退旧资产名 $legacyName（0.2.0 及更早的 release 用旧名）"
+        Write-Host "[fetch] 下载 $legacyUrl"
+        $zipName = $legacyName
+        $baseUrl = $legacyUrl
+        $zipPath = Join-Path $TempDir $zipName
+        $shaPath = Join-Path $TempDir "$zipName.sha256"
+        try {
+            Invoke-Download -Uri $baseUrl -OutFile $zipPath
+        } catch {
+            throw ("无法下载 SDK 核心包：$($_.Exception.Message)`n" +
+                   "  当前离线/无网络时不能用 -Source release；" +
+                   "请改用 -Source repo（需要能访问 codeload.github.com），" +
+                   "或直接复制本机已解压 SDK 的 examples/<name> 目录。")
+        }
+    }
+    try {
+        Invoke-Download -Uri "$baseUrl.sha256" -OutFile $shaPath
+    } catch {
+        Write-Warning "没有下载到 $zipName.sha256（继续，但无法校验哈希）"
     }
     if (-not (Test-Path -LiteralPath $zipPath)) {
         throw "下载后没有找到 $zipPath"
@@ -393,7 +414,7 @@ Write-Host "[fetch] 示例：$($targets -join ', ')"
 Write-Host "[fetch] 来源：$Source（SDK 版本 $Version）"
 Write-Host "[fetch] 目标：$destDir"
 
-$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("plugin-shot-examples-" + [Guid]::NewGuid().ToString("N"))
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ("plugfoundry-examples-" + [Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 try {
     if ($Source -eq "release") {

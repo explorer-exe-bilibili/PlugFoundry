@@ -1,11 +1,11 @@
 {
-  "name": "dsh-plugin-shot-dev",
-  "version": "0.2.0",
-  "description": "Plugin-shot add-on development skill for DeepSeek Harness: prefer zero-compile Lua script plugins (no SDK, no compiler); for native C++/Rust plugins download the offline SDK, build with the compiler already on the machine (MinGW gcc or MSVC, portable GCC only when none exists), self-test with --test-plugin and install.",
+  "name": "dsh-plugin-plugfoundry-dev",
+  "version": "0.3.0",
+  "description": "PlugFoundry add-on development skill for DeepSeek Harness: prefer zero-compile Lua script plugins (no SDK, no compiler); for native C++/Rust plugins download the offline SDK, build with the compiler already on the machine (MinGW gcc or MSVC, portable GCC only when none exists), self-test with --test-plugin and install.",
   "keywords": [
     "dsh-plugin",
     "deepseek-harness",
-    "plugin-shot",
+    "plugfoundry",
     "screenshot",
     "skill",
     "plugin-development",
@@ -33,14 +33,14 @@
     }
   },
   "author": "explorer-exe-bilibili",
-  "homepage": "https://github.com/explorer-exe-bilibili/Plugin-shot/tree/main/dsh-plugin-shot-dev",
+  "homepage": "https://github.com/explorer-exe-bilibili/PlugFoundry/tree/main/dsh-plugin-plugfoundry-dev",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/explorer-exe-bilibili/Plugin-shot.git",
-    "directory": "dsh-plugin-shot-dev"
+    "url": "git+https://github.com/explorer-exe-bilibili/PlugFoundry.git",
+    "directory": "dsh-plugin-plugfoundry-dev"
   },
   "bugs": {
-    "url": "https://github.com/explorer-exe-bilibili/Plugin-shot/issues"
+    "url": "https://github.com/explorer-exe-bilibili/PlugFoundry/issues"
   },
   "publishConfig": {
     "access": "public"

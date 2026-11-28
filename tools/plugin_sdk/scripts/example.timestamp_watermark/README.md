@@ -30,7 +30,7 @@
 | `format` | string | `%Y-%m-%d %H:%M:%S` | `host.time.format` 的格式串（strftime 风格），不要含换行 |
 | `background` | bool | `1` | 是否画半透明背景条（关掉时文字直接画在图上，白字在浅色截图上可能看不清） |
 | `background_alpha` | int | `150` | 背景条不透明度 0..255（0 = 全透明，255 = 纯黑） |
-| `fallback_text` | string | `Plugin-shot` | 宿主没有 `host.time` 时画它占位（日志会 WARN 一次） |
+| `fallback_text` | string | `PlugFoundry` | 宿主没有 `host.time` 时画它占位（日志会 WARN 一次） |
 
 配置存盘键：`script.host/example.timestamp_watermark/<key>`，重启宿主后保持。
 
@@ -42,11 +42,11 @@
 <宿主 exe 目录>/scripts/example.timestamp_watermark/
 ```
 
-脚本根按以下顺序确定：`PLUGIN_SHOT_SCRIPTS_DIR` 环境变量 → `<exe 目录>/scripts`。
+脚本根按以下顺序确定：`PLUGFOUNDRY_SCRIPTS_DIR` 环境变量 → `<exe 目录>/scripts`。
 装好后重启宿主，或对已在运行的宿主发一次重载：
 
 ```bash
-Plugin-shot.exe --publish script_host.reload
+PlugFoundry.exe --publish script_host.reload
 ```
 
 设置页「插件」页签的「脚本插件（script.host）」子组里会出现本脚本，勾选即启用；
@@ -57,8 +57,8 @@ Plugin-shot.exe --publish script_host.reload
 **A. 加载/配置自检（不启动常驻宿主，隔离数据目录）**
 
 ```bash
-PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --test-plugin <宿主目录>/plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --test-plugin <宿主目录>/plugins/script_host.dll \
                   --json-out build/verify/lua-examples/timestamp_watermark.json --keep-data
 ```
 
@@ -69,8 +69,8 @@ PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
 **B. 真实截图（隔离数据目录）**
 
 ```bash
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed \
                   --timeout-ms 60000
 ```
 

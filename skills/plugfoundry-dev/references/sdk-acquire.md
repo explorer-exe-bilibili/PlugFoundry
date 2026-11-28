@@ -1,19 +1,23 @@
 # SDK 获取、校验、缓存与版本兼容
 
-> 本文件随 Plugin-shot 离线 SDK 分发。SDK 版本以 `manifest.json` 为准。
+> 本文件随 PlugFoundry 离线 SDK 分发。SDK 版本以 `manifest.json` 为准。
 
 ## 1. 先找现成的（按优先级）
 
 ```bash
 # 1) 用户/CI 显式指定
-echo "$PLUGIN_SHOT_SDK"          # Windows: %PLUGIN_SHOT_SDK%
+echo "$PLUGFOUNDRY_SDK_ROOT"          # Windows: %PLUGFOUNDRY_SDK_ROOT%
 # 2) 本机缓存
-#    Windows %USERPROFILE%\.plugin-shot-sdk\<ver>\
-#    Linux/macOS ~/.plugin-shot-sdk/<ver>/
+#    Windows %USERPROFILE%\.plugfoundry-sdk\<ver>\
+#    Linux/macOS ~/.plugfoundry-sdk/<ver>/
 # 3) 仓库内导出（只有维护者/宿主源码环境有）：<repo>/sdk/
 ```
 
 有效 SDK 根的判据：目录内同时存在 `manifest.json` 与 `cmake/ShotPlugin.cmake`。
+
+> 环境变量新名是 `PLUGFOUNDRY_SDK_ROOT`（另有 `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR`）；
+> 过渡期旧名 `PLUGIN_SHOT_SDK` / `PLUGIN_SHOT_DATA_DIR` / `PLUGIN_SHOT_SCRIPTS_DIR` 仍被识别，
+> 但新配置、新脚本、新文档一律写 `PLUGFOUNDRY_*`。
 
 > **Lua 脚本插件不需要 SDK**（零编译，脚本是纯文本）：写 `scripts/<id>/{metadata.json,main.lua}`
 > 即可，见 [lua-scripts.md](lua-scripts.md)。需要 SDK 的只有原生 DLL 路线；SDK 里另有
@@ -23,16 +27,20 @@ echo "$PLUGIN_SHOT_SDK"          # Windows: %PLUGIN_SHOT_SDK%
 
 | 资产 | 用途 |
 | --- | --- |
-| `plugin-shot-sdk-<ver>-win64.zip` | 核心包：契约头 + helpers + third_party + cmake + docs + templates + skill + tools + 脚本示例 `scripts/` |
-| `plugin-shot-sdk-<ver>-win64.zip.sha256` | 校验文件（`<hash>  <文件名>` 格式） |
-| `plugin-shot-sdk-<ver>-win64-opencv.zip` | 可选叠加包：`opencv/` 目录（头 + lib{/debug} + bin{/debug}） |
-| `plugin-shot-pipeline-sdk-<ver>-win64.zip` | 可选流水线叠加包（0.2.0+）：`pipeline/`（broker 说明 + `pipeline_host` 模板）；只有写流水线插件才要 |
+| `plugfoundry-sdk-<ver>-win64.zip` | 核心包：契约头 + helpers + third_party + cmake + docs + templates + skill + tools + 脚本示例 `scripts/` |
+| `plugfoundry-sdk-<ver>-win64.zip.sha256` | 校验文件（`<hash>  <文件名>` 格式） |
+| `plugfoundry-sdk-<ver>-win64-opencv.zip` | 可选叠加包：`opencv/` 目录（头 + lib{/debug} + bin{/debug}） |
+| `plugfoundry-pipeline-sdk-<ver>-win64.zip` | 可选流水线叠加包（0.2.0+）：`pipeline/`（broker 说明 + `pipeline_host` 模板）；只有写流水线插件才要 |
 
 ```text
-https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64.zip
-https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64-opencv.zip
-https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-pipeline-sdk-<ver>-win64.zip
+https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-sdk-<ver>-win64.zip
+https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-sdk-<ver>-win64-opencv.zip
+https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-pipeline-sdk-<ver>-win64.zip
 ```
+
+> **资产名以 0.3.0 为界**：0.3.0 起统一用上面的 `plugfoundry-*` 新资产名；更早的 release
+> （≤ 0.2.0）只有旧名 `plugin-shot-sdk-*` / `plugin-shot-pipeline-sdk-*`，那些旧资产名
+> **不再使用**。`examples/fetch.ps1|fetch.sh` 在新名下载失败时会自动回退旧名并在输出里说明。
 
 - **不要猜最新版本号**：先查 release 信息（GitHub API 或用户给的版本）；下载失败时退回
   "让用户提供 zip/路径"，不要静默改装。
@@ -40,27 +48,27 @@ https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/pl
   Generic / processor（纯 std）/ saver（stb）不需要。核心包约 3–5 MB（zip），
   OpenCV 叠加包 zip 约 15 MB、解压约 58 MB。只有写**流水线插件**（`pipeline_host`）时才下
   pipeline 叠加包，解压后把 `pipeline/` 放进核心 SDK 根。
-- 解压发现顶层是 `plugin-shot-sdk-<ver>/` 时以它为 SDK 根；不要套两层目录。
+- 解压发现顶层是 `plugfoundry-sdk-<ver>/` 时以它为 SDK 根；不要套两层目录。
 
 ## 3. 校验（先校验再解压）
 
 ```powershell
 # Windows
-Get-FileHash .\plugin-shot-sdk-<ver>-win64.zip -Algorithm SHA256
+Get-FileHash .\plugfoundry-sdk-<ver>-win64.zip -Algorithm SHA256
 # 与 .sha256 文件内容比对；不一致就删包重下一次
 ```
 
 ```bash
 # Linux/macOS
-sha256sum -c plugin-shot-sdk-<ver>-win64.zip.sha256
+sha256sum -c plugfoundry-sdk-<ver>-win64.zip.sha256
 ```
 
 解压后再看 `manifest.json`：
 
 ```json
 {
-  "schema": 1, "kind": "core", "sdk_version": "0.2.0",
-  "host_min_version": "0.2.0",
+  "schema": 1, "kind": "core", "sdk_version": "0.3.0",
+  "host_min_version": "0.3.0",
   "abi": { "major": 2, "minor": 1 },
   "contract_sha256": "…", "platform": "win64", "arch": "x64",
   "opencv_overlay": true, "files": [ { "path": "include/plugin_api.h", "sha256": "…" } ]
@@ -74,8 +82,8 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 ## 4. 缓存与目录规范
 
 ```text
-<用户目录>/.plugin-shot-sdk/<ver>/          ← 解压后的核心 SDK（只读使用）
-<用户目录>/.plugin-shot-sdk/<ver>-opencv/   ← 叠加包解压临时目录，随后合并进 <ver>/
+<用户目录>/.plugfoundry-sdk/<ver>/          ← 解压后的核心 SDK（只读使用）
+<用户目录>/.plugfoundry-sdk/<ver>-opencv/   ← 叠加包解压临时目录，随后合并进 <ver>/
 ```
 
 - 一个版本一个目录；**升级 SDK = 整体换目录 + 重编插件**，不要新旧头混用。
@@ -88,7 +96,7 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 | --- | --- |
 | sha256 不匹配 | 删包重下一次；仍失败 → 停，报告 URL 与期望/实际哈希 |
 | 404 / 版本不存在 | 查 release 列表确认版本；让用户给可用 URL 或本地 zip |
-| 无网络 | 先查 `PLUGIN_SHOT_SDK` 与缓存；再问用户要 zip；最后才说明无法继续 |
+| 无网络 | 先查 `PLUGFOUNDRY_SDK_ROOT` 与缓存；再问用户要 zip；最后才说明无法继续 |
 | 只有仓库源码 | 维护者可用 `cmake --build <build> --target package_sdk` 生成 zip；第三方不可假设有源码 |
 | SDK 里缺 `templates/` 或 `skill/` | 该构建未打全；用 SDK `tools/new_plugin.cmake` 前先确认模板存在，缺了就报告包损坏 |
 | 需要 OpenCV 但只有核心包 | 下叠加包；或改用不依赖 OpenCV 的实现（纯 std / stb） |
@@ -99,7 +107,7 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 
 | 轴 | 值示例 | 载体 | 规则 |
 | --- | --- | --- | --- |
-| 宿主版本 | 0.2.0 | git tag / exe | 产品发布节奏 |
+| 宿主版本 | 0.3.0 | git tag / exe | 产品发布节奏 |
 | SDK 包版本 | = 宿主版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
 | ABI 版本 | 2.1 | `plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加 = minor+1；破坏 = major+1 |
 
@@ -125,7 +133,8 @@ SDK 的 `examples/index.json` 是机器可读示例索引：**6 个原生 DLL �
      否 -> ②
 ② <SDK>/examples/fetch.ps1（Windows）或 fetch.sh（Linux/macOS/Git Bash）
      -Name <name|all> -Dest <目录> [-Version <sdk ver>] [-Source release|repo]
-     release 默认从 GitHub Release 的 plugin-shot-sdk-<ver>-win64.zip 里取；
+     release 默认从 GitHub Release 的 plugfoundry-sdk-<ver>-win64.zip 里取
+       （更早的 release 回退旧资产名 plugin-shot-sdk-*，脚本会自动提示）；
      repo 从 codeload 的 main tar.gz 只抽 tools/plugin_sdk/{examples,scripts}/<name>/。
      两类示例都能按名字取（如 action_archive、example.timestamp_watermark）。
      失败信息会写清原因（离线/资产缺示例），不会静默。

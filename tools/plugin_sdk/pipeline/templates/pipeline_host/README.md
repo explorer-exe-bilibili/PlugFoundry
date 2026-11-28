@@ -2,7 +2,7 @@
 
 > 模板作者：{{OWNER}}
 >
-> 这是 **pipeline SDK 叠加包**（`plugin-shot-pipeline-sdk-<版本>-win64.zip`）里的
+> 这是 **pipeline SDK 叠加包**（`plugfoundry-pipeline-sdk-<版本>-win64.zip`）里的
 > `pipeline_host` 模板：一条"什么都不依赖宿主私有头"的最小流水线插件。
 > 更完整的说明见叠加包根目录的 `README.md`。
 
@@ -33,14 +33,14 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
 
 "D:\src\cmake\bin\cmake.exe" ^
     -DTEMPLATE=pipeline_host ^
-    -DTEMPLATES_DIR=C:\sdk\plugin-shot-sdk-0.2.0-win64\pipeline\templates ^
+    -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
     -DPLUGIN_ID=acme.pipeline ^
     -DPLUGIN_NAME="ACME 流水线" ^
     -DPLUGIN_DESCRIPTION="演示一条事件驱动的流水线插件" ^
     -DVERSION=1.0.0 ^
     -DOWNER="ACME" ^
-    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
+    -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 ```
 
 也可以直接拷本目录（不改占位符会被 CMake 提前拦下并提示）；手工拷时把
@@ -54,7 +54,7 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-    -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
 ```
 
@@ -81,13 +81,13 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
 
 ```bat
 :: 发一条请求，等结果事件打印 JSON（默认超时 60000 ms）
-Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
+PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
                --data "{\"request_id\":\"r1\",\"value\":3}" ^
                --expect acme.pipeline.pipeline.done ^
                --timeout-ms 10000
 
 :: 期望失败事件（把子插件故意写成返回负数时用）
-Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
+PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
                --data "{\"request_id\":\"r2\",\"value\":-1}" ^
                --expect acme.pipeline.pipeline.failed --timeout-ms 10000
 ```

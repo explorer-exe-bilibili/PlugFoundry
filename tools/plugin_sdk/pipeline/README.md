@@ -3,7 +3,7 @@
 > 这份文件是 **pipeline SDK 叠加包**的说明（解压后位于 `<核心 SDK 根>/pipeline/README.md`）。
 >
 > 它是**核心插件 SDK 的叠加包**，不是独立 SDK：先解压核心包
-> `plugin-shot-sdk-<版本>-win64.zip`，再把本包里的 `pipeline/` 目录整个放进核心 SDK
+> `plugfoundry-sdk-<版本>-win64.zip`，再把本包里的 `pipeline/` 目录整个放进核心 SDK
 > 根（与 `opencv/` 叠加包同一套用法）。
 
 ## 1. 这是什么
@@ -56,7 +56,7 @@ pipeline/
 ## 3. 解压与叠加
 
 ```text
-plugin-shot-pipeline-sdk-0.2.0-win64\        ← 解压本包得到
+plugfoundry-pipeline-sdk-0.3.0-win64\        ← 解压本包得到
     pipeline\                                ← 整个目录移动/复制到核心 SDK 根
     README-PIPELINE.txt
 ```
@@ -64,7 +64,7 @@ plugin-shot-pipeline-sdk-0.2.0-win64\        ← 解压本包得到
 叠加完成后的核心 SDK：
 
 ```text
-plugin-shot-sdk-0.2.0-win64\
+plugfoundry-sdk-0.3.0-win64\
 ├── manifest.json                # 其中 "pipeline_sdk": true
 ├── README.md                    # 核心 SDK 文档（含「Pipeline SDK」章节）
 ├── docs\                        # 含 PIPELINE.md（broker/role/consumes/新流水线步骤）
@@ -85,23 +85,23 @@ plugin-shot-sdk-0.2.0-win64\
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 "D:\src\cmake\bin\cmake.exe" ^
     -DTEMPLATE=pipeline_host ^
-    -DTEMPLATES_DIR=C:\sdk\plugin-shot-sdk-0.2.0-win64\pipeline\templates ^
+    -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
     -DPLUGIN_ID=acme.pipeline -DPLUGIN_NAME="ACME 流水线" ^
     -DPLUGIN_DESCRIPTION="演示一条事件驱动的流水线插件" ^
     -DVERSION=1.0.0 -DOWNER=ACME ^
-    -P C:\sdk\plugin-shot-sdk-0.2.0-win64\tools\new_plugin.cmake
+    -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 2) 构建
 "D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
-    -DSHOT_SDK_ROOT=C:\sdk\plugin-shot-sdk-0.2.0-win64
+    -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
 "D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
 
 :: 3) 装进宿主：build\bin\plugins\acme_pipeline.dll -> 宿主 plugins\ 目录
 
 :: 4) 用通用 CLI 触发（宿主 0.2.0+）
-Plugin-shot.exe --publish acme.pipeline.pipeline.request ^
+PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
                --data "{\"request_id\":\"r1\",\"value\":3}" ^
                --expect acme.pipeline.pipeline.done --timeout-ms 10000
 ```
@@ -143,7 +143,7 @@ for (uint32_t i = 0; i < n; ++i) {
   （详见 `document/README_SDK.md` 的「验证」小节与发布记录）。
 - 模板的 `metadata.json` 是 `abi 2.1` / `requires: ["core>=0.2.0"]`：ABI 2.0 的旧宿主
   不会加载它（宿主按 `requires` 预筛），这是预期行为。
-- 叠加包不含 `Plugin-shot.exe`：插件要真跑起来仍需要与 SDK 同版本（0.2.0+）的宿主；
+- 叠加包不含 `PlugFoundry.exe`：插件要真跑起来仍需要与 SDK 同版本（0.2.0+）的宿主；
   离线自检用宿主的 `--test-plugin <dll>`。
 
 ## 7. 已知限制

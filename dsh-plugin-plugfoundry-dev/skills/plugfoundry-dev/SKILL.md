@@ -1,9 +1,9 @@
 ---
-name: plugin-shot-dev
-description: Use when the user wants to add a feature to Plugin-shot (the plugin-based screenshot tool) or to write, build, debug or package a Plugin-shot add-on. Prefer a zero-compile Lua script plugin (scripts/<id>/metadata.json + main.lua loaded by script_host) for one-off pixel effects (watermark, mosaic, blur, border, text) and post-capture actions (archive, log, upload, tray command, hotkey); use a native C++ (or user-requested Rust) plugin only for capture/saver replacement, UI or overlays, new pipelines, third-party libraries, performance-critical full-image work or OS APIs. Covers SDK download, scaffolding, MinGW-gcc or MSVC build, --test-plugin self-test and install.
+name: plugfoundry-dev
+description: Use when the user wants to add a feature to PlugFoundry (the plugin-based screenshot tool) or to write, build, debug or package a PlugFoundry add-on. Prefer a zero-compile Lua script plugin (scripts/<id>/metadata.json + main.lua loaded by script_host) for one-off pixel effects (watermark, mosaic, blur, border, text) and post-capture actions (archive, log, upload, tray command, hotkey); use a native C++ (or user-requested Rust) plugin only for capture/saver replacement, UI or overlays, new pipelines, third-party libraries, performance-critical full-image work or OS APIs. Covers SDK download, scaffolding, MinGW-gcc or MSVC build, --test-plugin self-test and install.
 ---
 
-# Plugin-shot 插件开发（Lua 脚本优先，复杂才编译）
+# PlugFoundry 插件开发（Lua 脚本优先，复杂才编译）
 
 把一句话需求做成一个可安装的插件：**先判断能不能用零编译的 Lua 脚本插件**（`scripts/<id>/`，
 不需要 SDK、不需要编译器）；只有 Lua 做不到时才走原生 DLL 路线（下载离线 SDK → 模板生成 →
@@ -34,7 +34,7 @@ description: Use when the user wants to add a feature to Plugin-shot (the plugin
 - 现成示例：仓库 `tools/plugin_sdk/scripts/<name>/`（打包进 SDK 后是 `<SDK>/scripts/<name>/`）；
   只想取一个时用 `<SDK>/examples/fetch.ps1|fetch.sh -Name example.timestamp_watermark -Dest <目录>`；
 - 事实源：宿主仓库 `document/SCRIPTING.md`（SDK 内 `docs/SCRIPTING.md`）；
-- 改完脚本要手动生效：`Plugin-shot.exe --publish script_host.reload`（v1 没有文件监听）；
+- 改完脚本要手动生效：`PlugFoundry.exe --publish script_host.reload`（v1 没有文件监听）；
 - **只为这类需求不要下载 SDK、不要下载/安装编译器、不要写 DLL。**
 
 ### 0.2 只有这些才写原生插件（C++；用户指定 Rust 时同理）
@@ -105,10 +105,10 @@ description: Use when the user wants to add a feature to Plugin-shot (the plugin
 **成功标准**（按路线二选一，全部满足才算完成）：
 
 - Lua：`metadata.json`/`main.lua` 合法；`--test-plugin plugins/script_host.dll`（带
-  `PLUGIN_SHOT_SCRIPTS_DIR`）无 FAIL；真实截图能看到效果（processor）或动作生效；
+  `PLUGFOUNDRY_SCRIPTS_DIR`）无 FAIL；真实截图能看到效果（processor）或动作生效；
   交付说明含安装（拷目录）、验证、卸载（删目录）、限制。
 - 原生：编译 exit 0；`--test-plugin` 无 FAIL；DLL 只导出 `shot_module_entry`；
-  宿主冒烟 exit 0 且能看到插件效果（`Plugin-shot.exe --publish capture.request --expect capture.done
+  宿主冒烟 exit 0 且能看到插件效果（`PlugFoundry.exe --publish capture.request --expect capture.done
   --fail capture.failed`，插件齐全时也可用 `--capture` 别名）；交付说明含安装/验证/卸载/限制。
 
 ## 1. 环境检查（不通过就停）
@@ -117,7 +117,7 @@ description: Use when the user wants to add a feature to Plugin-shot (the plugin
 
 原生路线按以下顺序选编译器（**已有就用，绝不先下载/安装**）：
 
-1. 缓存里的便携 GCC：`%LOCALAPPDATA%\plugin-shot-buildtools\w64devkit\bin\g++.exe`；
+1. 缓存里的便携 GCC：`%LOCALAPPDATA%\PlugFoundry-buildtools\w64devkit\bin\g++.exe`；
 2. PATH 上的 `g++` / `gcc`（`g++ --version`；建议 GCC 14+）；
 3. **已安装的 MSVC**（`cl` 在 PATH，或用 `vswhere.exe` 找到 VS 的 `vcvars64.bat`）；
 4. 以上都没有 → 告知用户后下载便携 GCC w64devkit v1.23.0 zip（约 77 MB，免安装、免管理员；
@@ -137,13 +137,19 @@ g++ --version            # 路线 1/2：GCC 14.x 最佳
 
 ```bash
 # 优先用环境变量指定的 SDK；其次本地缓存；最后从 GitHub Releases 下载
-# Windows: %PLUGIN_SHOT_SDK%          Linux/macOS: $PLUGIN_SHOT_SDK
-# 缓存目录: Windows %USERPROFILE%\.plugin-shot-sdk\<ver>\   Linux ~/.plugin-shot-sdk/<ver>/
-# 资产: plugin-shot-sdk-<ver>-win64.zip (+ .sha256)
-#       plugin-shot-sdk-<ver>-win64-opencv.zip (+ .sha256)      ← 只有用 OpenCV 才要
-#       plugin-shot-pipeline-sdk-<ver>-win64.zip (+ .sha256)    ← 只有写流水线插件才要
-# URL:  https://github.com/explorer-exe-bilibili/Plugin-shot/releases/download/v<ver>/plugin-shot-sdk-<ver>-win64.zip
+# Windows: %PLUGFOUNDRY_SDK_ROOT%          Linux/macOS: $PLUGFOUNDRY_SDK_ROOT
+# 缓存目录: Windows %USERPROFILE%\.plugfoundry-sdk\<ver>\   Linux ~/.plugfoundry-sdk/<ver>/
+# 资产: plugfoundry-sdk-<ver>-win64.zip (+ .sha256)
+#       plugfoundry-sdk-<ver>-win64-opencv.zip (+ .sha256)      ← 只有用 OpenCV 才要
+#       plugfoundry-pipeline-sdk-<ver>-win64.zip (+ .sha256)    ← 只有写流水线插件才要
+# URL:  https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-sdk-<ver>-win64.zip
 ```
+
+> 环境变量新名 `PLUGFOUNDRY_SDK_ROOT` / `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`；
+> 0.3.0 前的旧名 `PLUGIN_SHOT_SDK` / `PLUGIN_SHOT_SCRIPTS_DIR` / `PLUGIN_SHOT_DATA_DIR`
+> 过渡期仍被宿主识别，但新脚本、新配置一律写 `PLUGFOUNDRY_*`。
+> 资产名以 0.3.0 为界：更早 release 上的 `plugin-shot-sdk-*` 旧资产名不再使用，
+> `examples/fetch.ps1|fetch.sh` 会在新名失败时回退旧名。
 
 1. 解析版本：`manifest.json` 的 `sdk_version`，或用户指定版本；**不要猜文件名**。
 2. 下载后**先校验 sha256 再解压**（Windows `Get-FileHash -Algorithm SHA256`，Linux
@@ -152,9 +158,9 @@ g++ --version            # 路线 1/2：GCC 14.x 最佳
    `host_min_version` / `contract_sha256` 记进交付信息。SDK 根目录应含
    `include/ third_party/ cmake/ docs/ tools/ README.md manifest.json`（以及脚本示例
    `scripts/`；**脚本路线不需要 SDK**）。
-4. 需要 OpenCV 时：把 `plugin-shot-sdk-<ver>-win64-opencv.zip` **解压到核心 SDK 根**
+4. 需要 OpenCV 时：把 `plugfoundry-sdk-<ver>-win64-opencv.zip` **解压到核心 SDK 根**
    （与 `include/` 同级出现 `opencv/`），`ShotPlugin.cmake` 会自动补头/库路径。
-   需要写**流水线插件**时：把 `plugin-shot-pipeline-sdk-<ver>-win64.zip` 解压到核心 SDK 根
+   需要写**流水线插件**时：把 `plugfoundry-pipeline-sdk-<ver>-win64.zip` 解压到核心 SDK 根
    （得到 `pipeline/`：说明 + `pipeline_host` 模板），用 `-DTEMPLATE=pipeline_host` 生成工程。
 5. 解压到缓存目录，不要污染用户工程。下载/校验/离线回退的完整阶梯见
    [SDK 获取](references/sdk-acquire.md)。
@@ -210,7 +216,7 @@ UI 插件 `deinit` 前必须停线程、销毁窗口并 `UnregisterClassW`。详
 **A. 已有 gcc/g++（含缓存的 w64devkit）** —— 从 PowerShell/cmd 执行，不要用 Git Bash：
 
 ```powershell
-$kit = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools\w64devkit'
+$kit = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools\w64devkit'
 $env:PATH = (Join-Path $kit 'bin') + ';' + $env:PATH
 
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
@@ -254,7 +260,7 @@ cmake --build build -j
 ## 6. 自检（原生路线必须做）
 
 ```bash
-"<宿主安装目录>/Plugin-shot.exe" --test-plugin "build/bin/plugins/acme_timestamp.dll" \
+"<宿主安装目录>/PlugFoundry.exe" --test-plugin "build/bin/plugins/acme_timestamp.dll" \
     --json-out report.json
 # 退出码：0 = 无 FAIL；1 = 至少一条 FAIL；2 = 用法/IO 错误或超时
 ```
@@ -268,14 +274,14 @@ cmake --build build -j
 - 自检使用**隔离数据目录**，不碰用户真实配置；加 `--keep-data` 可保留目录排错。
 - **必须用与插件同配置的宿主**自检（Release 插件配 Release 宿主；Debug 插件只能配 Debug
   宿主，见 AGENTS §7.22）。
-- 选项与检查含义见 SDK `docs/AUTHORING.md`「自检」一节；`Plugin-shot.exe --test-plugin --help`
+- 选项与检查含义见 SDK `docs/AUTHORING.md`「自检」一节；`PlugFoundry.exe --test-plugin --help`
   可看完整用法。
 
 **Lua 脚本**没有 DLL，自检命令不同（详见 [lua-scripts.md](references/lua-scripts.md) §8.2）：
 
 ```bat
-set PLUGIN_SHOT_SCRIPTS_DIR=D:\work\my-scripts
-Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-report.json --keep-data
+set PLUGFOUNDRY_SCRIPTS_DIR=D:\work\my-scripts
+PlugFoundry.exe --test-plugin plugins\script_host.dll --json-out script_host-report.json --keep-data
 ```
 
 ## 7. 迭代修错
@@ -300,8 +306,8 @@ Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-rep
 **Lua 脚本**（不需要 DLL，也不需要 SDK）：
 
 1. 把整个 `<脚本 id>/` 目录拷进宿主的脚本根：便携包 `<宿主目录>/scripts/`，
-   源码构建 `build/Windows/bin/scripts/`（开发期用 `PLUGIN_SHOT_SCRIPTS_DIR`）；
-2. 重启宿主或发 `Plugin-shot.exe --publish script_host.reload`；设置页「插件」页签的
+   源码构建 `build/Windows/bin/scripts/`（开发期用 `PLUGFOUNDRY_SCRIPTS_DIR`）；
+2. 重启宿主或发 `PlugFoundry.exe --publish script_host.reload`；设置页「插件」页签的
    `script.host` 子组可即时启停；
 3. 验证：截一张图看效果/日志；4. 卸载：关宿主 → 删目录 → 重启。
 
@@ -310,10 +316,10 @@ Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-rep
 1. 备份目标 `plugins/`（只新增；必须覆盖同名 DLL 时先备份原文件）。
 2. 复制 DLL 到**宿主 exe 所在目录的 `plugins/`**（不是 `bin/`；不要带任何 `opencv_*.dll`
    等基础依赖 DLL）。
-3. 从宿主目录启动并冒烟：`Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+3. 从宿主目录启动并冒烟：`PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`
    → exit 0，stdout 打印 `capture.done` JSON（`path`/`width`/`height`），日志有
    `[capture.pipeline] 已保存`（插件齐全时 `--capture` 别名等价）。
-4. 验收：`%LOCALAPPDATA%\plugin-shot\logs\host.log` 出现插件 id 与效果；`--settings` 能看到
+4. 验收：`%LOCALAPPDATA%\PlugFoundry\logs\host.log` 出现插件 id 与效果；`--settings` 能看到
    插件与配置项；新插件默认启用（只有 `plugins.disabled` 里的才禁用）。
 5. 卸载：关闭宿主 → 删除该 DLL → 重启（必要时清理 `config.json` 里该插件的配置项）。
 
@@ -353,14 +359,14 @@ Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-rep
   原生示例看 SDK `examples/index.json` 与 `docs/PLUGIN_TYPES.md`（需求→类型→示例、能力矩阵、
   fetch 与 raw/codeload 三段式）；`examples/` 里有 action_archive / action_tray_hotkey /
   processor_mosaic / saver_custom / capture_gdi / pipeline_lite 六个完整工程。
-- **流水线插件（0.2.0+）**：SDK 叠加包 `plugin-shot-pipeline-sdk-<ver>-win64.zip` 的
+- **流水线插件（0.2.0+）**：SDK 叠加包 `plugfoundry-pipeline-sdk-<ver>-win64.zip` 的
   `pipeline/README.md` 与模板 `pipeline/templates/pipeline_host/`；宿主侧完整说明见 SDK
   `docs/PIPELINE.md`（能力代理 `shot.host.capabilities`、`role`/`consumes`、录屏伪代码、常见错误）。
 
-技能来源与安装：本文件随 Plugin-shot 仓库与离线 SDK 分发（仓库 `skills/plugin-shot-dev/`，SDK
-`skill/plugin-shot-dev/`）。推荐安装方式是装仓库里的 DSH 插件 bundle **`dsh-plugin-shot-dev/`**
+技能来源与安装：本文件随 PlugFoundry 仓库与离线 SDK 分发（仓库 `skills/plugfoundry-dev/`，SDK
+`skill/plugfoundry-dev/`）。推荐安装方式是装仓库里的 DSH 插件 bundle **`dsh-plugin-plugfoundry-dev/`**
 （设置 → 插件 → 添加插件 → 选择该目录，或按 DSH 的插件安装入口），它在
-`skills/plugin-shot-dev/` 里带有同一份正文并注册技能 `plugin-shot-dev`；禁用/卸载插件即移除技能。
-若你的 DSH 版本支持用户级技能目录，也可把整个 `plugin-shot-dev/` 目录放进去
+`skills/plugfoundry-dev/` 里带有同一份正文并注册技能 `plugfoundry-dev`；禁用/卸载插件即移除技能。
+若你的 DSH 版本支持用户级技能目录，也可把整个 `plugfoundry-dev/` 目录放进去
 （`%USERPROFILE%\.dsh\skills\`、`~/.dsh/skills/` 或工作区 `<workspace>/.dsh/skills/`），
-重载 DSH 后技能列表出现 `plugin-shot-dev`。
+重载 DSH 后技能列表出现 `plugfoundry-dev`。

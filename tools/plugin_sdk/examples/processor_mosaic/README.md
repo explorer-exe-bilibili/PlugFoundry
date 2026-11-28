@@ -76,7 +76,7 @@ cmake --build build
 ## 7. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\processor_mosaic.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\processor_mosaic.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`；自检会对合成的 BGRA8 图像调用 `process`

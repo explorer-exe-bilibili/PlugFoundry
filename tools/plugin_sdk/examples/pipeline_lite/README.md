@@ -25,7 +25,7 @@
 
 ```bat
 :: 触发一次（在宿主 bin\ 目录里；--publish 会自动等待结果并打印负载）
-Plugin-shot.exe --publish example.pipeline_lite.request ^
+PlugFoundry.exe --publish example.pipeline_lite.request ^
                 --data "{\"request_id\":\"r1\"}" ^
                 --expect example.pipeline_lite.done ^
                 --fail example.pipeline_lite.failed ^
@@ -81,7 +81,7 @@ cmake --build build
 ## 5. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\pipeline_lite.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\pipeline_lite.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`（流水线插件按 Generic 加载；自检不启动真实
@@ -90,7 +90,7 @@ cmake --build build
 真正跑通要装进宿主 + 有采集/保存提供者（内置插件默认就有）：
 
 ```bat
-Plugin-shot.exe --publish example.pipeline_lite.request --expect example.pipeline_lite.done ^
+PlugFoundry.exe --publish example.pipeline_lite.request --expect example.pipeline_lite.done ^
                 --fail example.pipeline_lite.failed --timeout-ms 20000
 ```
 

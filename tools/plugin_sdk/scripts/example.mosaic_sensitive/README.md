@@ -38,7 +38,7 @@
 <宿主 exe 目录>/scripts/example.mosaic_sensitive/
 ```
 
-装好后重启宿主，或对运行中的宿主发 `Plugin-shot.exe --publish script_host.reload`。
+装好后重启宿主，或对运行中的宿主发 `PlugFoundry.exe --publish script_host.reload`。
 设置页「插件」页签的「脚本插件（script.host）」子组勾选启用，配置在「常规」页签的
 `script.host` 分区。
 
@@ -47,16 +47,16 @@
 **A. 加载/配置自检**
 
 ```bash
-PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --test-plugin <宿主目录>/plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --test-plugin <宿主目录>/plugins/script_host.dll \
                   --json-out build/verify/lua-examples/mosaic_sensitive.json --keep-data
 ```
 
 **B. 真实截图**
 
 ```bash
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed \
                   --timeout-ms 60000
 ```
 

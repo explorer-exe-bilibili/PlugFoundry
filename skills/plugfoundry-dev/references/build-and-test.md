@@ -1,8 +1,8 @@
 # 构建、自检与宿主冒烟
 
-> 本文件随 Plugin-shot 离线 SDK 分发。命令按 SDK 模板工程（Ninja / MinGW Makefiles）验证。
+> 本文件随 PlugFoundry 离线 SDK 分发。命令按 SDK 模板工程（Ninja / MinGW Makefiles）验证。
 > **Lua 脚本插件不需要本文件**：脚本零编译，直接看 [lua-scripts.md](lua-scripts.md)，
-> 用 `--test-plugin plugins/script_host.dll` + `PLUGIN_SHOT_SCRIPTS_DIR` 验证。
+> 用 `--test-plugin plugins/script_host.dll` + `PLUGFOUNDRY_SCRIPTS_DIR` 验证。
 
 ## 1. 前提
 
@@ -30,7 +30,7 @@ cmake --build build
 
 ```powershell
 # Windows + 已有 gcc（含缓存的 w64devkit）；从 PowerShell/cmd 执行
-$kit = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools\w64devkit'
+$kit = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools\w64devkit'
 $env:PATH = (Join-Path $kit 'bin') + ';' + $env:PATH
 cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release `
     -DSHOT_SDK_ROOT="<SDK>" `
@@ -57,7 +57,7 @@ cmake --build build -j
 - LNK1104 / 文件被占用：宿主正在运行或杀毒在扫；确认并关闭宿主后重试一次，不要删别人目录。
 - 确认走的是 SDK 模式：configure 日志应有 `ShotPlugin: SDK 模式（根 ...）`。
 - gcc 专有参数（`-DCMAKE_MAKE_PROGRAM`、静态链接、导入表检查）与下载/回退见
-  [toolchain.md](toolchain.md) §6/§7；**gcc 路径未在 Plugin-shot 仓库实测**，
+  [toolchain.md](toolchain.md) §6/§7；**gcc 路径未在 PlugFoundry 仓库实测**，
   必须用 `--test-plugin` + 真实截图验收，失败就回退 MSVC。
 
 ## 3. 构建失败分类
@@ -86,7 +86,7 @@ cmake --build build -j
 ## 4. 自检：`--test-plugin`
 
 ```bash
-"<宿主安装目录>/Plugin-shot.exe" --test-plugin "build/bin/plugins/<target>.dll" \
+"<宿主安装目录>/PlugFoundry.exe" --test-plugin "build/bin/plugins/<target>.dll" \
     --json-out report.json
 ```
 
@@ -96,7 +96,7 @@ cmake --build build -j
 
 退出码：**0 = 没有 FAIL；1 = 至少一条 FAIL；2 = 用法/IO 错误或超时**。
 
-自检以真实宿主运行时加载被测 DLL：拷贝到隔离插件目录 → `PLUGIN_SHOT_DATA_DIR` 指向临时
+自检以真实宿主运行时加载被测 DLL：拷贝到隔离插件目录 → `PLUGFOUNDRY_DATA_DIR` 指向临时
 目录 → 真实 HostRuntime 扫描/校验/依赖/加载 → 逐插件检查能力、配置项回写、列表、i18n、
 事件 → 真实卸载并重载一次。**不读写用户真实配置/日志。**
 
@@ -107,8 +107,8 @@ cmake --build build -j
 **Lua 脚本**没有 DLL，用脚本宿主自检（详见 [lua-scripts.md](lua-scripts.md) §8.2）：
 
 ```bat
-set PLUGIN_SHOT_SCRIPTS_DIR=D:\work\my-scripts
-Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-report.json --keep-data
+set PLUGFOUNDRY_SCRIPTS_DIR=D:\work\my-scripts
+PlugFoundry.exe --test-plugin plugins\script_host.dll --json-out script_host-report.json --keep-data
 ```
 
 ### 4.1 读 JSON
@@ -157,17 +157,17 @@ Plugin-shot.exe --test-plugin plugins\script_host.dll --json-out script_host-rep
 ```bat
 cd /d "<宿主目录>"
 :: 0.2.0 通用 CLI：发布采集事件并等待结果，命中后把 capture.done 的 JSON 打到 stdout
-Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 :: 等价别名（capture.pipeline 已加载时；被禁用则变成未知参数 exit 2）
-Plugin-shot.exe --capture
+PlugFoundry.exe --capture
 ```
 
-验收：exit 0；stdout 有 `{"path":...}`；日志出现 `[capture.pipeline] 已保存 <路径>`；`%LOCALAPPDATA%\plugin-shot\logs\host.log`
+验收：exit 0；stdout 有 `{"path":...}`；日志出现 `[capture.pipeline] 已保存 <路径>`；`%LOCALAPPDATA%\PlugFoundry\logs\host.log`
 里出现插件 id、没有 `error`；`--settings` 能看到插件行与配置项。也可用宿主自带
 `--test-plugin` 在安装前验收（推荐先自检再安装）。
 
 Lua 脚本的"安装后冒烟"不同：脚本目录放进 `<宿主目录>/scripts/`（或设
-`PLUGIN_SHOT_SCRIPTS_DIR`）→ 发 `Plugin-shot.exe --publish script_host.reload` →
+`PLUGFOUNDRY_SCRIPTS_DIR`）→ 发 `PlugFoundry.exe --publish script_host.reload` →
 真实截一张图看效果 → `--settings` 的「插件」页签能看到 `script.host` 脚本子组。
 不需要 DLL、不需要构建；详见 [lua-scripts.md](lua-scripts.md) §8。
 

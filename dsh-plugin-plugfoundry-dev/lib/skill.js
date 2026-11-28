@@ -1,5 +1,5 @@
 /**
- * Plugin-shot 插件开发技能：把仓库里的 skills/plugin-shot-dev 注册给 DSH 技能目录。
+ * PlugFoundry 插件开发技能：把仓库里的 skills/plugfoundry-dev 注册给 DSH 技能目录。
  *
  * 只做一件事：读 SKILL.md 的 frontmatter（name/description）构造一条
  * `bundled` 来源、rank 600 的技能目录项，再通过 `ctx.skills.registerProvider()`
@@ -8,29 +8,29 @@
  * 不引入任何 DSH 包依赖：只用 Node 内置模块，接口形状对齐
  * `@deepseek-ai/dsh-skill` 的 SkillProvider（list/get），与宿主内置技能同一路径。
  *
- * @module dsh-plugin-shot-dev/skill
+ * @module dsh-plugin-plugfoundry-dev/skill
  */
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 /** 技能行名（bundle 内唯一，与 cordis.patch.yml 的 id 对应）。 */
-export const name = 'dsh-plugin-shot-dev-skill'
+export const name = 'dsh-plugin-plugfoundry-dev-skill'
 
 /** 行依赖：技能注册表由宿主注入，没有它就装不上技能。 */
 export const inject = ['skills']
 
 /** 技能名：与 SKILL.md frontmatter 的 name 必须完全一致。 */
-const SKILL_NAME = 'plugin-shot-dev'
+const SKILL_NAME = 'plugfoundry-dev'
 
 /** SKILL.md 路径（本模块位于包内 lib/ 下）。 */
-const SKILL_FILE = fileURLToPath(new URL('../skills/plugin-shot-dev/SKILL.md', import.meta.url))
+const SKILL_FILE = fileURLToPath(new URL('../skills/plugfoundry-dev/SKILL.md', import.meta.url))
 
 /** 技能资源目录（SKILL.md 里引用的 references/ 相对它解析）。 */
-const SKILL_DIRECTORY = fileURLToPath(new URL('../skills/plugin-shot-dev/', import.meta.url))
+const SKILL_DIRECTORY = fileURLToPath(new URL('../skills/plugfoundry-dev/', import.meta.url))
 
 /** 技能提供者名：与包名一致，便于在技能列表里定位。 */
-const SKILL_PROVIDER = 'dsh-plugin-shot-dev'
+const SKILL_PROVIDER = 'dsh-plugin-plugfoundry-dev'
 
 /** 与宿主内置 bundle 技能同级的排序权重；用户自己同名技能仍然优先。 */
 const BUNDLED_SKILL_RANK = 600
@@ -80,16 +80,16 @@ function readCandidate() {
     try {
         raw = readFileSync(SKILL_FILE, 'utf8')
     } catch {
-        console.warn(`dsh-plugin-shot-dev: 无法读取技能文件 ${SKILL_FILE}`)
+        console.warn(`dsh-plugin-plugfoundry-dev: 无法读取技能文件 ${SKILL_FILE}`)
         return undefined
     }
     const parsed = parseSkill(raw)
     if (parsed === undefined) {
-        console.warn(`dsh-plugin-shot-dev: ${SKILL_FILE} 缺少 name/description frontmatter`)
+        console.warn(`dsh-plugin-plugfoundry-dev: ${SKILL_FILE} 缺少 name/description frontmatter`)
         return undefined
     }
     if (parsed.name !== SKILL_NAME) {
-        console.warn(`dsh-plugin-shot-dev: 技能名是 "${parsed.name}"，应为 "${SKILL_NAME}"`)
+        console.warn(`dsh-plugin-plugfoundry-dev: 技能名是 "${parsed.name}"，应为 "${SKILL_NAME}"`)
         return undefined
     }
     return {

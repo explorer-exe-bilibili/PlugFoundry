@@ -76,10 +76,10 @@ cmake --build build-debug
 ## 7. 自检
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\watermark.dll --json-out watermark.json
+build\Windows\bin\PlugFoundry.exe --test-plugin build\bin\plugins\watermark.dll --json-out watermark.json
 ```
 
-本机实测（2026-11-14，SDK `dist/plugin-shot-sdk-0.1.0-win64.zip` + MSVC 19.51）：
+本机实测（2026-11-14，SDK 核心包 `dist/plugfoundry-sdk-<ver>-win64.zip` + MSVC 19.51）：
 
 ```text
 [PASS] demo.watermark  state=loaded type=image_processor  pass=15 fail=0 skip=2 warn=0

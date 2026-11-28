@@ -4,7 +4,7 @@
 > 的内容源，会被 `cmake/export_sdk.cmake` 原样导出到 `<SDK>/templates/`、`<SDK>/demos/`、
 > `<SDK>/examples/` 与 `<SDK>/tools/new_plugin.cmake`；其中 `pipeline/` 单独导出成
 > **Pipeline SDK 叠加包**
-> （`<SDK>/pipeline/`，再打成 `plugin-shot-pipeline-sdk-<版本>-win64.zip`）。
+> （`<SDK>/pipeline/`，再打成 `plugfoundry-pipeline-sdk-<版本>-win64.zip`）。
 > 插件作者看的是导出后的 `<SDK>/README.md` 与 `<SDK>/docs/AUTHORING.md`，**不是**本文件。
 
 ## 1. 目录
@@ -138,7 +138,7 @@ cmake --build D:\work\acme_foo\build-debug
 
 ### 3.2 Linux
 
-当前发布的 SDK 包是 **win64**（`plugin-shot-sdk-<ver>-win64.zip`），Linux 版 SDK
+当前发布的 SDK 包是 **win64**（`plugfoundry-sdk-<ver>-win64.zip`），Linux 版 SDK
 尚未导出。模板的 CMakeLists 本身是跨平台的（不需要 vcpkg），拿到 Linux SDK 后
 命令相同（GCC ≥ 13 / Clang ≥ 16，`-G Ninja`）：
 
@@ -167,7 +167,7 @@ cmake --build acme_foo/build
 （隔离数据目录在临时目录里）：
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugins\acme_foo.dll ^
+build\Windows\bin\PlugFoundry.exe --test-plugin D:\work\acme_foo\build\bin\plugins\acme_foo.dll ^
                                   --json-out D:\work\acme_foo\selfcheck.json
 ```
 
@@ -184,7 +184,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 2. 把 `<build>/bin/plugins/<target>.dll` 复制到宿主的插件目录
    （开发机是 `build\Windows\bin\plugins\`，发布包是 `bin\plugins\`）；
 3. 重新启动宿主，插件会出现在设置页的插件列表里；
-4. 配置项落盘在 `%LOCALAPPDATA%\plugin-shot\config.json` 的 `<plugin-id>/<key>`。
+4. 配置项落盘在 `%LOCALAPPDATA%\PlugFoundry\config.json` 的 `<plugin-id>/<key>`。
 
 不要把插件依赖的库 DLL 放进 `plugins/`：那个目录只放插件自己的动态库，基础依赖
 属于宿主运行环境（详见 SDK `docs/PLATFORMS.md`）。
@@ -215,7 +215,12 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 
 ## 8. 验证现状（2026-11-14，Windows 开发机）
 
-用 `dist/plugin-shot-sdk-0.1.0-win64.zip` 解压出的 SDK、MSVC 19.51 + CMake 4.4.0-rc1
+> **历史记录说明**：本节是改名（Plugin-shot → PlugFoundry，0.3.0）前后陆续做的验证。
+> 0.3.0 前的构建产物在 release/本地叫 `plugin-shot-sdk-*` / `plugin-shot-pipeline-sdk-*`；
+> 为与现状一致，下文资产名统一按新名 `plugfoundry-*` 书写，版本号保留当时的。
+> 0.3.0 起的正式资产名见 `skills/` 里的 sdk-acquire 与 `examples/fetch.ps1|fetch.sh`。
+
+用 `dist/plugfoundry-sdk-0.1.0-win64.zip` 解压出的 SDK、MSVC 19.51 + CMake 4.4.0-rc1
 + Ninja 实测：
 
 | 工程 | Release | Debug | `--test-plugin` |
@@ -231,9 +236,9 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 `AppendPluginMeta: 已贴元数据`）。
 
 2026-11-17 追加 **Pipeline SDK 叠加包**验证（最终资产是
-`dist/plugin-shot-pipeline-sdk-0.2.0-win64.zip`）：
+`dist/plugfoundry-pipeline-sdk-0.2.0-win64.zip`）：
 
-- 解压核心包 `plugin-shot-sdk-0.2.0-win64.zip` + 把 pipeline zip 里的 `pipeline/`
+- 解压核心包 `plugfoundry-sdk-0.2.0-win64.zip` + 把 pipeline zip 里的 `pipeline/`
   放进 SDK 根，用 `new_plugin.cmake -DTEMPLATE=pipeline_host
   -DTEMPLATES_DIR=<SDK>/pipeline/templates` 生成 `acme_pipeline`；
 - MSVC 19.51 + CMake 4.4.0-rc1 + Ninja Release 构建 **exit 0**（`BUILD_OK`）；
@@ -244,7 +249,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
   Lead 在 0.2.0 宿主集成后统一跑。
 
 2026-11-22 追加 **示例库（`examples/`）**验证（最终资产是本次重建的
-`dist/plugin-shot-sdk-0.2.0-win64.zip`）：
+`dist/plugfoundry-sdk-0.2.0-win64.zip`）：
 
 - `export_sdk` / `package_sdk` exit 0；核心包 273 个文件，`examples/index.json` +
   6 个示例目录 + `fetch.ps1`（UTF-8+BOM+CRLF）/ `fetch.sh`（LF）都在 zip 里，
@@ -253,7 +258,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
   `processor_mosaic` / `pipeline_lite`：三工程 Release 构建 exit 0，产物
   `<build>/bin/plugins/<target>.dll`；
 - 同一批 DLL 用 Release 宿主
-  `build/Windows/bin/Plugin-shot.exe --test-plugin` 自检：三个都 exit 0
+  `build/Windows/bin/PlugFoundry.exe --test-plugin` 自检：三个都 exit 0
   （`result=pass`，`summary.fail=0`；action_archive 15 pass / processor_mosaic 20 pass /
   pipeline_lite 9 pass）；
 - 其余三个示例（`action_tray_hotkey` / `saver_custom` / `capture_gdi`）也在同一份
@@ -273,7 +278,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin D:\work\acme_foo\build\bin\plugi
   `archive_by_date` / `event_logger`），`examples/index.json` 新增
   `script_processor` / `script_action` 两类条目并指向 `scripts/<name>`；
 - 真实宿主（Release，隔离数据目录）`--test-plugin <宿主>/plugins/script_host.dll`
-  + `PLUGIN_SHOT_SCRIPTS_DIR=<scripts 根>`：5 个脚本全部 `enabled`，PASS；
+  + `PLUGFOUNDRY_SCRIPTS_DIR=<scripts 根>`：5 个脚本全部 `enabled`，PASS；
 - 真实截图 `--publish capture.request --expect capture.done`：日志出现
   `timestamp_watermark: process #1 2560x1600 ... text=2026-11-23 01:30:03` 与
   `mosaic_sensitive: process #1 ... rect=2140,1440 420x160`；图片右下角马赛克块内

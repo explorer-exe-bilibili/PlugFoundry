@@ -63,7 +63,7 @@ cmake --build build
 ## 4. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\capture_gdi.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\capture_gdi.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`。自检会真实调用 `describe`（尺寸 = 物理虚拟
@@ -75,7 +75,7 @@ cmake --build build
 1. 关闭宿主，把 DLL 复制到宿主 `bin/plugins/`；
 2. 在设置页临时禁用内置采集插件（`screen_capture.main`，禁用入口 `capture.pipeline`
    时会先确认并级联禁用采集/保存子插件）；
-3. 用 `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+3. 用 `PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`
    截一张图，确认落盘 PNG 尺寸 = 物理虚拟桌面；
 4. 在多显示器（最好混合 DPI）机器上重复一次，确认截图完整、没有黑边/错位。
 

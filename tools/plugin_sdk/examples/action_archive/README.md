@@ -85,7 +85,7 @@ cmake --build build
 ## 7. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\action_archive.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\action_archive.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`，插件类型 `generic`。自检会真实发布一条

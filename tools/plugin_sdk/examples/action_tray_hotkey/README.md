@@ -62,7 +62,7 @@ cmake --build build
 ## 5. 自检
 
 ```bat
-<宿主安装目录>\Plugin-shot.exe --test-plugin build\bin\plugins\action_tray_hotkey.dll --json-out selfcheck.json
+<宿主安装目录>\PlugFoundry.exe --test-plugin build\bin\plugins\action_tray_hotkey.dll --json-out selfcheck.json
 ```
 
 期望 `result = pass`、`summary.fail = 0`；报告里能看到 `metadata.type=generic`、
@@ -78,7 +78,7 @@ cmake --build build
 5. 在宿主 `bin/` 里执行：
 
    ```bat
-   Plugin-shot.exe --examples-ping
+   PlugFoundry.exe --examples-ping
    ```
 
    → stdout 打印 `{"from":"cli",...}` 的 pong 负载并 exit 0

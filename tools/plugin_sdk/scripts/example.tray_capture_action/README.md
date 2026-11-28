@@ -57,7 +57,7 @@ on_load()
 <宿主 exe 目录>/scripts/example.tray_capture_action/
 ```
 
-装好后重启宿主，或 `Plugin-shot.exe --publish script_host.reload`。托盘菜单里会出现
+装好后重启宿主，或 `PlugFoundry.exe --publish script_host.reload`。托盘菜单里会出现
 「截图（脚本示例）」；设置页热键分区出现「脚本截图热键」。脚本 id 不会被宿主当 DLL
 扫描——`scripts/` 是独立目录，不要放进 `plugins/`。
 
@@ -66,8 +66,8 @@ on_load()
 **A. 加载/列表贡献自检**
 
 ```bash
-PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --test-plugin <宿主目录>/plugins/script_host.dll \
+PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --test-plugin <宿主目录>/plugins/script_host.dll \
                   --json-out build/verify/lua-examples/tray_capture_action.json --keep-data
 ```
 
@@ -77,8 +77,8 @@ PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
 **B. 模拟点击/按键 → 真实截图（同一进程内验证事件链路）**
 
 ```bash
-PLUGIN_SHOT_DATA_DIR=<隔离数据目录> PLUGIN_SHOT_SCRIPTS_DIR="<脚本根>" \
-  Plugin-shot.exe --publish example.tray_capture_action.capture \
+PLUGFOUNDRY_DATA_DIR=<隔离数据目录> PLUGFOUNDRY_SCRIPTS_DIR="<脚本根>" \
+  PlugFoundry.exe --publish example.tray_capture_action.capture \
                   --expect capture.done --fail capture.failed --timeout-ms 60000
 ```
 

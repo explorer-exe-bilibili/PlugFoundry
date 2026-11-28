@@ -5,13 +5,13 @@
 
 ## 0. 适用范围与诚实声明
 
-- 目标机是**使用 DSH 技能的那台 Windows 机器**，不是 Plugin-shot 仓库开发机；下载/解压/构建
+- 目标机是**使用 DSH 技能的那台 Windows 机器**，不是 PlugFoundry 仓库开发机；下载/解压/构建
   都在目标机由 DSH 执行。
 - 检测顺序：**① 缓存里的便携 GCC → ② PATH 上的 gcc/g++ → ③ 已安装的 MSVC → ④ 都没有才下载**。
 - **已有编译器就直接用，不下载、不安装任何东西**（尤其不要为了插件重装/升级 VS）。
-- **MSVC 构建路径**：Plugin-shot 仓库的构建与 `--test-plugin` 自检按 MSVC + Ninja 实测
+- **MSVC 构建路径**：PlugFoundry 仓库的构建与 `--test-plugin` 自检按 MSVC + Ninja 实测
   （见仓库 `AGENTS.md` §6.1）；本文的 MSVC 命令与该路径一致。
-- **gcc 构建路径**：以下是"在目标机执行"的配方；Plugin-shot 仓库机器**没有安装 gcc、也没有
+- **gcc 构建路径**：以下是"在目标机执行"的配方；PlugFoundry 仓库机器**没有安装 gcc、也没有
   实际下载验证过 gcc 构建**（维护者要求不在仓库机器下载编译器）。契约是纯 C ABI，理论上
   MinGW DLL 可被 MSVC 宿主加载，但**必须**按 §6 用 `--test-plugin` + 真实截图验收；
   验收失败就回退 MSVC（§4）或让用户装 VS Build Tools（需用户同意）。
@@ -21,7 +21,7 @@
 在 PowerShell（不是 Git Bash）里执行；把结果记下来：
 
 ```powershell
-$cache = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools'
+$cache = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools'
 $kit   = Join-Path $cache 'w64devkit'
 $gxx   = Join-Path $kit 'bin\g++.exe'
 $cmake = Get-Command cmake.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source
@@ -68,7 +68,7 @@ if (Test-Path $vswhere) {
 
 ```powershell
 # 若用缓存 kit，先只把它的 bin 加到【当前会话】PATH（不写系统环境变量）
-$kit = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools\w64devkit'
+$kit = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools\w64devkit'
 if ((Test-Path (Join-Path $kit 'bin\g++.exe')) -and -not (Get-Command g++.exe -ErrorAction SilentlyContinue)) {
     $env:PATH = (Join-Path $kit 'bin') + ';' + $env:PATH
 }
@@ -135,7 +135,7 @@ cmd /c "D:\work\acme_timestamp\build-msvc.bat"; $LASTEXITCODE
 说清楚三件事即可，不要反复确认：
 
 > 目标机上没有找到可用编译器。我打算下载免安装的便携 GCC（w64devkit v1.23.0，约 **77 MB**，
-> 纯 zip），解压到 `%LOCALAPPDATA%\plugin-shot-buildtools\w64devkit\`，只对当前构建会话生效；
+> 纯 zip），解压到 `%LOCALAPPDATA%\PlugFoundry-buildtools\w64devkit\`，只对当前构建会话生效；
 > 不写注册表、不需要管理员权限，删除该目录即卸载。可以吗？
 
 用户不同意就停：改为让用户自己提供编译器/已装 VS 的机器，不要静默安装 MSVC/大包。
@@ -144,7 +144,7 @@ cmd /c "D:\work\acme_timestamp\build-msvc.bat"; $LASTEXITCODE
 
 ```powershell
 $ErrorActionPreference = 'Stop'
-$cache = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools'
+$cache = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools'
 $kit   = Join-Path $cache 'w64devkit'          # zip 解压后自带 w64devkit\ 顶层目录
 $zip   = Join-Path $cache 'w64devkit-1.23.0.zip'
 $url   = 'https://github.com/skeeto/w64devkit/releases/download/v1.23.0/w64devkit-1.23.0.zip'
@@ -178,8 +178,8 @@ make --version     # 期望 GNU Make 4.4.1
   GDB 14.2 / binutils 2.42 / Mingw-w64 11.0.1，满足 C++23，`Expand-Archive` 可自动解压）。
 - w64devkit **v2.x 起只发布 `.7z.exe`**（自解压 7-Zip：自动化解压需要 7-Zip 或可能弹 GUI），
   自动化场景**不要**选 v2.x；用户明确要新版时按 §5.4 处理。
-- 缓存目录约定：`%LOCALAPPDATA%\plugin-shot-buildtools\`，其中 `w64devkit\` 是工具链、
-  下载的 zip 可留在同级；**删除整个 `plugin-shot-buildtools\` 即卸载**。
+- 缓存目录约定：`%LOCALAPPDATA%\PlugFoundry-buildtools\`，其中 `w64devkit\` 是工具链、
+  下载的 zip 可留在同级；**删除整个 `PlugFoundry-buildtools\` 即卸载**。
 
 ### 5.3 CMake 缺失时
 
@@ -189,7 +189,7 @@ w64devkit v1.23.0 **不带 CMake**。先看 `cmake --version`：
 - 没有 → 从 CMake 官方 release 下便携 zip（约 50–60 MB，免安装）：
 
 ```powershell
-$cache = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools'
+$cache = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools'
 $ver   = '3.31.6'          # 换成 ≥3.20 的稳定版本；以 https://cmake.org/download/ 为准，别猜
 $name  = "cmake-$ver-windows-x86_64"
 $url   = "https://github.com/Kitware/CMake/releases/download/v$ver/$name.zip"
@@ -209,7 +209,7 @@ cmake --version    # 期望 ≥ 3.20
 v2.x 资产是 `w64devkit-x64-<ver>.7z.exe`（自解压 7-Zip，约 60–69 MB）：
 
 - 有 7-Zip：`7z x w64devkit-x64-2.11.0.7z.exe -o<缓存目录> -y`；
-- 没有 7-Zip：直接运行该 exe，按 GUI 解压到 `%LOCALAPPDATA%\plugin-shot-buildtools\`；
+- 没有 7-Zip：直接运行该 exe，按 GUI 解压到 `%LOCALAPPDATA%\PlugFoundry-buildtools\`；
   自解压 exe 通常也支持 `-o<目录> -y`，但行为随版本变化，**不作为自动化首选**；
 - v2.x 自带 CMake/Ninja，可以省掉 §5.3。
 
@@ -220,7 +220,7 @@ v2.x 资产是 `w64devkit-x64-<ver>.7z.exe`（自解压 7-Zip，约 60–69 MB�
 PowerShell/cmd 执行：
 
 ```powershell
-$kit   = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools\w64devkit'
+$kit   = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools\w64devkit'
 $env:PATH = (Join-Path $kit 'bin') + ';' + $env:PATH
 
 cmake -S . -B build `
@@ -255,7 +255,7 @@ cmake --build build
 ### 7.1 检查导入表：不能依赖 MinGW 运行时 DLL
 
 ```powershell
-$kit = Join-Path $env:LOCALAPPDATA 'plugin-shot-buildtools\w64devkit'
+$kit = Join-Path $env:LOCALAPPDATA 'PlugFoundry-buildtools\w64devkit'
 $dll = 'build\bin\plugins\<target>.dll'
 & (Join-Path $kit 'bin\objdump.exe') -p $dll | Select-String 'DLL Name'
 ```
@@ -275,7 +275,7 @@ $dll = 'build\bin\plugins\<target>.dll'
 
 ```powershell
 $hostDir = '<宿主目录>'          # 便携包解压目录；源码构建是 build\Windows\bin
-& (Join-Path $hostDir 'Plugin-shot.exe') --test-plugin $dll --json-out report.json
+& (Join-Path $hostDir 'PlugFoundry.exe') --test-plugin $dll --json-out report.json
 # 退出码 0 = 无 FAIL；1 = 有 FAIL；2 = 用法/IO/超时
 Get-Content report.json | Select-String '"result"|"fail"'
 ```
@@ -286,13 +286,13 @@ Get-Content report.json | Select-String '"result"|"fail"'
 
 ```powershell
 Push-Location $hostDir
-.\Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed
+.\PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 Pop-Location
 # exit 0 + stdout 的 capture.done JSON；PNG 里能看到插件效果；host.log 有其插件 id、无 error
 ```
 
 - 若宿主加载失败/崩溃：先移除该 DLL，确认宿主恢复，再按日志
-  （`%LOCALAPPDATA%\plugin-shot\logs\host.log` 的 `plugin.error.*`）定位。gcc 路径未在仓库
+  （`%LOCALAPPDATA%\PlugFoundry\logs\host.log` 的 `plugin.error.*`）定位。gcc 路径未在仓库
   实测，遇到加载问题**优先回退 MSVC 构建**并把现象告诉用户。
 
 ## 8. 下载失败 / 离线兜底
@@ -300,7 +300,7 @@ Pop-Location
 | 情况 | 处理 |
 | --- | --- |
 | GitHub 下载失败/超时 | 重试一次；换可达镜像；仍失败 → 用 WinLibs 便携 zip（下一条） |
-| 需要纯 zip 的替代工具链 | WinLibs：<https://winlibs.com/>（release 在 GitHub `brechtsanders/winlibs_mingw`），取 `x86_64`、UCRT、`posix` 线程模型的 `winlibs-x86_64-posix-seh-gcc-*.zip`，`Expand-Archive` 到 `%LOCALAPPDATA%\plugin-shot-buildtools\winlibs\`，把其 `bin` 加 PATH；版本命名随发布变化，以页面为准 |
+| 需要纯 zip 的替代工具链 | WinLibs：<https://winlibs.com/>（release 在 GitHub `brechtsanders/winlibs_mingw`），取 `x86_64`、UCRT、`posix` 线程模型的 `winlibs-x86_64-posix-seh-gcc-*.zip`，`Expand-Archive` 到 `%LOCALAPPDATA%\PlugFoundry-buildtools\winlibs\`，把其 `bin` 加 PATH；版本命名随发布变化，以页面为准 |
 | 无法联网且本机无编译器 | 告诉用户只能：① 提供已装编译器的机器；② 在有网机器按本文下载后把 `w64devkit\` 目录拷来；不要伪造构建环境 |
 | 用户同意装 VS Build Tools | 才走安装路线（VS Build Tools + C++ 桌面开发，约 2–4 GB，需管理员）；这是最后的兜底，**不要静默安装** |
 | 用户指定 Rust | 走 Rust 原生路线（`rustc`/cargo 需用户自备；导出 `shot_module_entry` C ABI）；SDK 模板不覆盖，风险自负 |
@@ -309,12 +309,12 @@ Pop-Location
 
 | 项 | 值 |
 | --- | --- |
-| 缓存根 | `%LOCALAPPDATA%\plugin-shot-buildtools\`（用户级，无管理员权限） |
-| 工具链 | `...\plugin-shot-buildtools\w64devkit\`（解压后 `bin\g++.exe`） |
-| CMake（可选） | `...\plugin-shot-buildtools\cmake-<ver>-windows-x86_64\` |
+| 缓存根 | `%LOCALAPPDATA%\PlugFoundry-buildtools\`（用户级，无管理员权限） |
+| 工具链 | `...\PlugFoundry-buildtools\w64devkit\`（解压后 `bin\g++.exe`） |
+| CMake（可选） | `...\PlugFoundry-buildtools\cmake-<ver>-windows-x86_64\` |
 | PATH | **只改当前构建会话**（`$env:PATH`），不写系统/用户环境变量 |
 | 注册表 / 服务 | 不写、不注册 |
-| 卸载 | 关闭宿主/构建 → 删除 `%LOCALAPPDATA%\plugin-shot-buildtools\` → 完成 |
+| 卸载 | 关闭宿主/构建 → 删除 `%LOCALAPPDATA%\PlugFoundry-buildtools\` → 完成 |
 | 升级 | 删除旧目录重下；不同版本不要混用（头/库版本不一致会报错） |
 
 ## 10. 常见错误

@@ -115,7 +115,7 @@ bool PipelineLite::start(const ShotHostServices* host) {
         caps = m_host->query_interface(m_host->host_context, SHOT_HOST_IFACE_CAPABILITIES, 1);
     }
     if (caps == nullptr) {
-        log.warn("[pipeline_lite] 宿主没有 shot.host.capabilities（需要 Plugin-shot 0.2.0+），"
+        log.warn("[pipeline_lite] 宿主没有 shot.host.capabilities（需要 PlugFoundry 0.2.0+），"
                  "流水线不可用");
     } else {
         m_caps = static_cast<const ShotHostCapabilitiesV1*>(caps);

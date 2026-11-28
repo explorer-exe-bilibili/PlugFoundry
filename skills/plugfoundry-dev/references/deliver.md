@@ -1,12 +1,12 @@
 # 交付：安装、验证、卸载、风险提示
 
-> 本文件随 Plugin-shot 离线 SDK 分发。安装进真实宿主前**必须征得用户同意**。
+> 本文件随 PlugFoundry 离线 SDK 分发。安装进真实宿主前**必须征得用户同意**。
 
 ## 0. 先分清交付形态（Lua 优先）
 
 | 形态 | 交付物 | 安装 | 验证 | 卸载 |
 | --- | --- | --- | --- | --- |
-| **Lua 脚本插件**（优先） | `<脚本 id>/{metadata.json,main.lua}` 目录（纯文本） | 拷进宿主 `scripts/`，重启或 `script_host.reload` | `--test-plugin plugins/script_host.dll`（设 `PLUGIN_SHOT_SCRIPTS_DIR`）+ 真实截图 | 删目录 + 重启 |
+| **Lua 脚本插件**（优先） | `<脚本 id>/{metadata.json,main.lua}` 目录（纯文本） | 拷进宿主 `scripts/`，重启或 `script_host.reload` | `--test-plugin plugins/script_host.dll`（设 `PLUGFOUNDRY_SCRIPTS_DIR`）+ 真实截图 | 删目录 + 重启 |
 | 原生 DLL 插件 | `build/bin/plugins/<target>.dll`（单文件） | 拷进宿主 `plugins/`，重启 | `--test-plugin <dll>` + 宿主采集冒烟 | 删 DLL + 重启 |
 
 能用脚本完成的需求（像素效果、截图后动作、托盘/热键/CLI、配置项）**优先交付脚本**：
@@ -35,7 +35,7 @@
 3. 启动宿主（关闭旧实例后）。需要 OpenCV 的插件要确认宿主已带对应 provider DLL
    （依赖不满足时宿主只跳过这个插件，日志有原因）。
 4. 冒烟：
-   - `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`
+   - `PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`
      → exit 0，stdout 打印 `capture.done` JSON（`path`/`width`/`height`），日志
      `[capture.pipeline] 已保存 <绝对路径>`；插件齐全时 `--capture` 别名等价；
    - 打开设置页（`--settings` 或托盘）看到插件行与配置项；
@@ -48,7 +48,7 @@
   （或 `--capture` 别名）或托盘"截屏"，看图片/目标目录/托盘/通知的变化。
 - "设置页能看到/能改我的选项"：`--settings` → 对应插件一节。
 - "禁用后行为消失"：设置页插件页取消勾选 → 应用 → 再截一张，效果不再出现。
-- "日志里能确认加载"：`%LOCALAPPDATA%\plugin-shot\logs\host.log` 搜插件 id。
+- "日志里能确认加载"：`%LOCALAPPDATA%\PlugFoundry\logs\host.log` 搜插件 id。
 
 ## 4. 卸载
 
@@ -76,11 +76,11 @@
 
 ## 6. 交付话术模板（可直接改）
 
-> 已给 Plugin-shot 写好插件 **<名称>**（id `acme.xxx`，用 SDK <ver> / ABI 2.0 构建）。
+> 已给 PlugFoundry 写好插件 **<名称>**（id `acme.xxx`，用 SDK <ver> / ABI 2.0 构建）。
 >
 > - **做了什么**：截图保存后在右下角叠加时间水印；可在设置页改格式/字号/颜色（默认开启）。
 > - **产物**：`<路径>/acme_watermark.dll`（安装到宿主 `plugins/` 即可）。
-> - **怎么验证**：宿主目录运行 `Plugin-shot.exe --publish capture.request --expect capture.done --fail capture.failed`（或 `--capture` 别名），看新截图右下角；设置页 → <插件名>
+> - **怎么验证**：宿主目录运行 `PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed`（或 `--capture` 别名），看新截图右下角；设置页 → <插件名>
 >   一节可改配置；`host.log` 搜 `acme.watermark`。
 > - **怎么卸载**：关宿主 → 删 `plugins/acme_watermark.dll` → 重启。
 > - **自检结果**：`--test-plugin` exit 0（0 fail / N skip / N warn），详见 report.json。
@@ -90,13 +90,13 @@
 
 Lua 脚本版（可直接改）：
 
-> 已给 Plugin-shot 写好**零编译脚本插件** **<名称>**（id `capture_note`，纯 Lua，不需要 SDK/编译器）。
+> 已给 PlugFoundry 写好**零编译脚本插件** **<名称>**（id `capture_note`，纯 Lua，不需要 SDK/编译器）。
 >
 > - **做了什么**：记住最近一张截图路径；托盘点「记录最近截图」时写进备注文件。
 > - **产物**：`<脚本 id>/` 目录（`metadata.json` + `main.lua` 两个文件）。
 > - **怎么安装**：关宿主 → 把整个目录拷进 `<宿主目录>/scripts/` → 重启（或运行
->   `Plugin-shot.exe --publish script_host.reload`）；设置页「插件」页签可即时启停。
-> - **怎么验证**：截一张图 → 托盘点命令 → 看 `%LOCALAPPDATA%\plugin-shot\capture_note.txt`；
+>   `PlugFoundry.exe --publish script_host.reload`）；设置页「插件」页签可即时启停。
+> - **怎么验证**：截一张图 → 托盘点命令 → 看 `%LOCALAPPDATA%\PlugFoundry\capture_note.txt`；
 >   日志搜 `capture_note`。
 > - **怎么卸载**：关宿主 → 删除该目录 → 重启。
 > - **限制**：HTTP 仅 Windows；改脚本要手动 reload；只适合区域像素处理/轻量动作。

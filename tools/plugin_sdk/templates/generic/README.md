@@ -81,7 +81,7 @@ cmake --build build
 ## 8. 自检
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
+build\Windows\bin\PlugFoundry.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
 ```
 
 期望：`结果: PASS（exit 0）`，插件检查里 `type=generic`、`pass>0 fail=0`。
@@ -91,7 +91,7 @@ build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\{{TARGET}}.dll
 
 把 `build/bin/plugins/{{TARGET}}.dll` 复制到宿主 `bin/plugins/`，重启宿主；设置页会
 出现一节配置，托盘会多一条命令（`order = 50`）。配置值存在
-`%LOCALAPPDATA%\plugin-shot\config.json` 的 `{{PLUGIN_ID}}/log_prefix` 等键下。
+`%LOCALAPPDATA%\PlugFoundry\config.json` 的 `{{PLUGIN_ID}}/log_prefix` 等键下。
 
 ## 10. 已知限制 / 刻意不做
 

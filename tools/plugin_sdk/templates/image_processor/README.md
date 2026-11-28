@@ -79,7 +79,7 @@ Debug 用独立目录：`-B build-debug -DCMAKE_BUILD_TYPE=Debug`。
 ## 8. 自检
 
 ```bat
-build\Windows\bin\Plugin-shot.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
+build\Windows\bin\PlugFoundry.exe --test-plugin build\bin\plugins\{{TARGET}}.dll --json-out selfcheck.json
 ```
 
 期望 `结果: PASS（exit 0）`，插件检查里 `type=image_processor`；宿主会构造一张测试图
