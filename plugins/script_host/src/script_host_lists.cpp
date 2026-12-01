@@ -389,7 +389,7 @@ std::string ScriptHost::resolveScriptTextLocked(const std::string& key,
 
 void ScriptHost::requestConfigListRebuildLocked() {
     // 宿主没有"请重建 config_list"的公开入口；lists.update 的处理尾巴恰好会
-    // rebuildConfigListLocked()（见 src/hostListCatalog.cpp 的 handleUpdate），
+    // rebuildConfigListLocked()（见 src/host/hostListCatalog.cpp 的 handleUpdate），
     // 用空 changes 走这条路径即可让脚本集合/状态变化立刻反映到设置页。
     // TODO: 等宿主提供显式请求（或 lists.changed 触发规则）后删掉这个绕行。
     nlohmann::json payload = {

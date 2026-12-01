@@ -3,7 +3,7 @@
 #include <string>
 #include <memory>
 
-#include "dllHandler.h"
+#include "host/dllHandler.h"
 #include "plugin_api.h"
 
 namespace Plugin {

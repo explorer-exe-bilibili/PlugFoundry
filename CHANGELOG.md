@@ -117,6 +117,12 @@
   等配置项平铺成一长串无归属的表单。脚本列表读不到时用 id 兜底；其它 provider 的配置页
   外观与行为不变（真机截图验证：5 个脚本分组/组内修改应用与恢复默认均 PASS）。
 
+### 仓库整理（0.3.0）
+
+- 宿主内部头集中到 `include/host/`（自检头在 `include/host/pluginTest/`），`include/` 根只保留契约与插件侧工具头；宿主实现移到 `src/host/`，自检实现移到 `src/pluginTest/`，`src/main.cpp` 保持入口位置。
+- SDK 导出改为显式白名单并加门禁：核心包只带 `plugin_api*` 与 `shot_plugin_helpers*`，**不包含 `include/host/`**。
+- 新增 `document/INDEX.md` 文档总索引与 `document/design/` 设计记录；新增 `tools/verify/clean.ps1` 清理 gitignored 产物；`tools/verify/build.sh` 修复 WSL/Git Bash 路径转换与参数透传。
+
 ### 验证（0.3.0 本地）
 
 - `bash tools/verify/build.sh`：Windows（静态混合 Release，根目录零 DLL）/ Linux

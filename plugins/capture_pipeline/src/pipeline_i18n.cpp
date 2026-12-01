@@ -11,7 +11,7 @@
 // ============================================================================
 //  pipeline_i18n.cpp —— 文案单一来源：语言表与日志中文都从 kMessages 生成
 //
-//  旧版宿主把失败原因放在 src/hostI18nText.cpp 的 capture.error.* 里；移植后这些
+//  旧版宿主把失败原因放在 src/host/hostI18nText.cpp 的 capture.error.* 里；移植后这些
 //  文案归插件自己所有（文案内容逐字保留，capture.failed.reason 与旧实现一致）。
 //  日志一律用中文原文（全仓约定：日志不翻译，e2e 按中文日志断言），界面语言只影响
 //  i18n_list / capture.failed.reason。

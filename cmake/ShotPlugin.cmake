@@ -19,7 +19,7 @@
 #      导入库落 build/lib，pdb 落 build/pdb/plugins
 #    · 可选 PACKAGE_SUBDIR：插件产物落到 plugins/<子目录>/（包目录插件，例如
 #      opencv_provider 把自己的 OpenCV 运行库放在同目录的 runtime/ 下；宿主加载时
-#      会把 runtime/ 加进 DLL 搜索路径，见 include/dllHandler.h）
+#      会把 runtime/ 加进 DLL 搜索路径，见 include/host/dllHandler.h）
 #    · 构建后先校验 metadata.json（id 唯一 / interfaces 已注册 / abi 与头一致），
 #      校验不过就不贴尾、直接构建失败
 #    · 构建后把 metadata.json 贴到 dll 尾部（纯 CMake，不需要 Python）

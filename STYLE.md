@@ -46,7 +46,7 @@
 | --- | --- | --- | --- |
 | **契约（跨边界）** | `include/plugin_api.h`（汇总头，只 include）+ `include/plugin_api/*.h`（按主题的子头）、`plugin_api_export.h` | 纯 C（不依赖 STL） | 只追加、定宽类型、`struct_size` + `SHOT_HAS_FIELD`、异常不过界 |
 | **插件侧辅助头（不走 ABI）** | `include/shot_plugin_helpers.h` + `include/shot_plugin_helpers/` | C++17，可用 STL | 只被插件源码包含；不跨边界、不参与宿主编译 |
-| **宿主** | `src/`、`include/`（除契约头）、`include/PluginInstances/` | C++23 | 正常 C++，但**不得 delete 插件对象** |
+| **宿主** | `src/`、`include/host/`、`include/PluginInstances/` | C++23 | 正常 C++，但**不得 delete 插件对象** |
 | **插件** | `plugins/<name>/` | C++23，但出口是纯 C | 一个 DLL = 一个包；`shot_module_entry` 是唯一导出符号 |
 
 **最重要的心智模型**：跨边界的一切都是"对方可能是别人（甚至老版本）编译的"。因此：
@@ -69,8 +69,9 @@
 | 层 | 规则 | 现状 |
 | --- | --- | --- |
 | 契约头（纯 C，跨 DLL） | snake_case | `plugin_api.h` `plugin_api_export.h` |
-| 契约相邻的共享头（C++） | snake_case | `shot_plugin_helpers.h`（汇总头）、`shot_plugin_helpers/shot_logger.h` `shot_plugin_helpers/shot_config.h`（每类一个）、`plugin_meta.h` `plugin_requirement.h` `shot_semver.h` |
-| 宿主内部头 | lowerCamelCase | `dllHandler.h` `hostServices.h` `pluginManager.h` `configItem.h` `hostRuntime.h` `hostListCatalog.h` |
+| 契约相邻的共享头（C++） | snake_case | `shot_plugin_helpers.h`（汇总头）、`shot_plugin_helpers/shot_logger.h` `shot_plugin_helpers/shot_config.h`（每类一个） |
+| 宿主内部头 | lowerCamelCase，统一放 `include/host/` | `include/host/dllHandler.h` `hostServices.h` `pluginManager.h` `configItem.h` `hostRuntime.h` `hostListCatalog.h`；`include/host/pluginTest/` 放自检头 |
+| 宿主内部头的历史例外 | snake_case（契约解析相关，保持不动） | `include/host/plugin_meta.h` `plugin_requirement.h` `shot_semver.h` |
 | 宿主包装类 | PascalCase，放 `include/PluginInstances/`；只保留 `UIProvider.h`（UI 生命周期）与 `base.h`，不要给处理器/采集/保存/库提供者再建宿主包装 | `base.h` 是唯一小写例外 |
 | 插件目录 | snake_case，**目录名 = CMake 目标名 = DLL 名 = 命名空间名** | `plugins/example_processor/` → `example_processor.dll` → `namespace example_processor` |
 | 插件源文件 | snake_case，一个能力一个文件 | `src/plugin_entry.cpp` `src/grayscale.cpp` `src/invert.cpp` |
@@ -78,6 +79,9 @@
 | 本地验证脚本（不入库产物） | snake_case；`.ps1` 一律 UTF-8 带 BOM（PowerShell 5.1 才认中文），公共函数进 `common.ps1` 不复制粘贴 | `tools/verify/build.sh` `tools/verify/common.ps1` `tools/verify/smoke_capture.ps1` |
 
 > 文件命名就按上表的层来选，不要发明第四种拼法。`include/PluginInstances/base.h` 是唯一的小写文件名例外，保留不动。
+> 宿主内部头**全部**在 `include/host/`（自检头在 `include/host/pluginTest/`），`include/` 根只留契约头
+> 与插件侧工具头；目录外的源码包含它们一律写 `#include "host/xxx.h"`，`include/host/` 内部头之间写
+> 相对同目录的短名（`#include "dllHandler.h"`）。宿主内部头**不导出进 SDK**（见 `cmake/export_sdk.cmake`）。
 > 头文件粒度按 §6.8：**一个类一个头文件**；`shot_plugin_helpers.h` 这类汇总头自身不声明类，只 include
 > `shot_plugin_helpers/` 子目录里每类一个的头文件（避免 `include/` 根目录堆太多文件）。
 
@@ -98,7 +102,7 @@ plugins/my_plugin/
 ### 2.3 编码与换行
 
 - **UTF-8 无 BOM**（注释、文档里有大量中文）；**LF**；文件末尾留一个换行。
-- CRLF 有 13 个固定成员：`.gitignore`、`.vscode/` 下 4 个 json、`CMakeLists.txt`、`CMakePresets.json`、`CMakeSettings.json`、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/PluginInstances/base.h`、`include/version.h.in`。其余文本文件是 LF。**编辑既有 CRLF 文件时保持 CRLF**；新文件一律 LF。
+- CRLF 有 13 个固定成员：`.gitignore`、`.vscode/` 下 4 个 json、`CMakeLists.txt`、`CMakePresets.json`、`CMakeSettings.json`、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/PluginInstances/base.h`、`include/host/version.h.in`。其余文本文件是 LF。**编辑既有 CRLF 文件时保持 CRLF**；新文件一律 LF。
 - 不要用会改写编码的编辑器/工具保存中文文档。**提交前确认文件里没有 U+FFFD 替换字符**（历史上 `README.md` 就被写坏过一次「依赖驱动」），`git diff` 里出现 `�` 立刻修。
 
 ---
@@ -162,7 +166,7 @@ std::int32_t grayscale_process(void* self, ShotImage* image) {  // 自由函数 
   - `}  // extern "C"`
 - **行尾不留空格**（现存 2 处，见 §11）；**不要**在文件中留下空行块（连续 3 个空行）。
 - **包含顺序**（每组之间空一行）：
-  1. 自身头文件（`src/HostServices.cpp` 的第一行是 `"hostServices.h"`）
+  1. 自身头文件（`src/host/HostServices.cpp` 的第一行是 `"host/hostServices.h"`）
   2. 标准库 `<...>`，**字母序**
   3. 项目头文件 `"..."`，**字母序**
   - 契约头永远写 `"plugin_api.h"`（靠 target include 目录找到），不写相对路径。
@@ -292,7 +296,7 @@ bool readFromFile(const std::string& dllPath, std::string& error);
 
 - **C 边界只有返回码**：`0` = 成功；`1` = 参数/索引/格式不对；`2` = 对方结构太短；配置键不认识返回**负数**。**不要发明新的码值**，现有语义见 `plugin_api.h` 各结构体注释。
 - **内部 C++ 用 `bool`**，边界处再映射：`return m_ops->process(m_instance, &image) == 0;`
-- **异常绝不跨越 DLL 边界**。边界内的 `try/catch` 只出现在必须兜底的地方（`PluginManager.cpp:215-223` 加载 DLL、`plugins/settings_ui/src/settings_window.cpp` 的 `start()` 建线程），且 `catch (...)` 后就地转成返回码/`false`。
+- **异常绝不跨越 DLL 边界**。边界内的 `try/catch` 只出现在必须兜底的地方（`src/host/PluginManager.cpp:215-223` 加载 DLL、`plugins/settings_ui/src/settings_window.cpp` 的 `start()` 建线程），且 `catch (...)` 后就地转成返回码/`false`。
 - **失败不炸整个宿主**：加载失败 = 跳过一个插件并打日志（`document/METADATA.md:105-117` 的六步策略）。
 
 ### 6.3 内存与资源
@@ -307,7 +311,7 @@ bool readFromFile(const std::string& dllPath, std::string& error);
 
 - **统一用 spdlog**（vcpkg 依赖 `spdlog`，CMake 链接 `spdlog::spdlog`）：**不要**自己写日志框架、队列或文件轮转。
   宿主用 `spdlog::info/warn/error("...{}...", args)`；启动时由 `Host::Logging::init()`
-  （`include/hostLogging.h` + `src/hostLogging.cpp`）初始化 `host` / `plugin` 两个异步 logger
+  （`include/host/hostLogging.h` + `src/host/hostLogging.cpp`）初始化 `host` / `plugin` 两个异步 logger
   （控制台 + `<dataPath>/logs/host.log`），运行期的控制台/文件开关用"过滤 sink"实现，退出时 `spdlog::shutdown()`。
 - **插件只能通过宿主日志**：`host->log(host->host_context, SHOT_LOG_INFO, msg, len)`，且调用前三重检查：
   `host != nullptr && SHOT_HAS_FIELD(host, ShotHostServices, log) && host->log != nullptr`。
@@ -340,11 +344,11 @@ if (SHOT_HAS_FIELD(image, ShotImage, pixel_format) &&
 
 **正例（现在的拆法）**：
 
-- `include/hostServices.h` + `src/HostServices.cpp`：宿主服务表、事件队列、日志/配置回调的转发；
-- `include/config.h` + `src/config.cpp`、`src/configItem.cpp`：`core::Config` / `core::ConfigItem`，只管配置读写；
-- `include/hostRuntime.h` + `src/hostRuntime.cpp`：运行期装配与生命周期锁，只做"把谁和谁装到一起、每轮做什么"；
-- `include/hostListCatalog.h` / `hostConfigurable.h` / `hostPluginRegistry.h` / `hostLogging.h`：列表目录、宿主设置、插件注册表、日志各一组文件；
-- `include/PluginManager.h` + `src/PluginManager.cpp`：只剩本职——扫描、依赖解析、加载/卸载。
+- `include/host/hostServices.h` + `src/host/HostServices.cpp`：宿主服务表、事件队列、日志/配置回调的转发；
+- `include/host/config.h` + `src/host/config.cpp`、`src/host/configItem.cpp`：`core::Config` / `core::ConfigItem`，只管配置读写；
+- `include/host/hostRuntime.h` + `src/host/hostRuntime.cpp`：运行期装配与生命周期锁，只做"把谁和谁装到一起、每轮做什么"；
+- `include/host/hostListCatalog.h` / `hostConfigurable.h` / `hostPluginRegistry.h` / `hostLogging.h`：列表目录、宿主设置、插件注册表、日志各一组文件；
+- `include/host/pluginManager.h` + `src/host/PluginManager.cpp`：只剩本职——扫描、依赖解析、加载/卸载。
 
 **新代码放哪里的三问**：
 
@@ -369,8 +373,8 @@ if (SHOT_HAS_FIELD(image, ShotImage, pixel_format) &&
   - 跨 TU 使用的具名函数 → 必须能在某个头文件里找到声明。
 - 判据：**接手的人只读 `.h` 就该知道这个类会做什么、用到哪些函数**；读 `.cpp` 时不该冒出
   "这函数从哪来的"。
-- 反例（现存，待收口）：`src/PluginManager.cpp` 的 `ShotVersion hostCoreVersion()` 没有在
-  `include/pluginManager.h` 声明 → 应改为 `PluginManager` 的
+- 反例（现存，待收口）：`src/host/PluginManager.cpp` 的 `ShotVersion hostCoreVersion()` 没有在
+  `include/host/pluginManager.h` 声明 → 应改为 `PluginManager` 的
   `private static ShotVersion hostCoreVersion();`。
 - 合法例外（必须在注释里说明为什么）：
   - 插件 DLL 的 ABI 回调（`create_instance` / `grayscale_process` …）签名由契约固定，只能是自由函数；
@@ -445,7 +449,7 @@ shot_add_plugin(my_plugin
 - **CMake 最低版本**：根文件 `cmake_minimum_required(VERSION 3.20)`，且必须是文件里**第一条** CMake 命令（`CMakeLists.txt:18`）；插件与 `cmake/*.cmake` 同为 3.20；`CMakePresets.json` 要求 3.21（preset schema `"version": 3` 本身的要求，别降低它）。
 - **SDK 说明只有一个源**：`document/README_SDK.md`；`export_sdk` 用 `configure_file(... COPYONLY)` 把它复制成 `sdk/README.md`。改 SDK 说明只改 document 那份，**不要**在 CMake 脚本里再硬编码一份（以前就是这么漂移的）。
 - **产物布局是硬约束**（`README.md`「产物布局」）：`bin/` 只有 exe 与运行时库（Windows 禁 pdb）；`bin/plugins/` 只有插件自己的动态库（禁基础依赖）；`build/<cfg>/pdb/` 放符号；`sdk/` 是导出产物、**不入库**。动态库扩展名随平台（`.dll` / `.dylib` / `.so`，由 `SHOT_DYN_EXT` 统一），非 Windows 运行库靠 RPATH 指向 vcpkg `lib/`。
-- **版本链**：`0.1.0` 来自 `CMakeLists.txt:32-34` → `version.h`（`include/version.h.in` 生成）→ `.rc`。`build_number.txt` 在**每次 configure 时自增并被写回**（`CMakeLists.txt:290-297`），所以它会一直脏，**不要**手工改它，也**不要**把它当成自己的改动提交（除非单独提交）。
+- **版本链**：`0.1.0` 来自 `CMakeLists.txt:32-34` → `version.h`（`include/host/version.h.in` 生成）→ `.rc`。`build_number.txt` 在**每次 configure 时自增并被写回**（`CMakeLists.txt:290-297`），所以它会一直脏，**不要**手工改它，也**不要**把它当成自己的改动提交（除非单独提交）。
 - **不要手改生成物**：`build/generated/version.h`、`sdk/` 全是产物。`sdk/include/plugin_api.h`（及 `sdk/include/plugin_api/`）是**旧快照**（比 `include/` 少能力），永远以仓库里的 `include/` 为准。
 
 ---
@@ -526,14 +530,14 @@ shot_add_plugin(my_plugin
 | --- | --- | --- | --- |
 | 1 | `include/PluginInstances/base.h` | `postToPlugin` 空函数体、非 void 无返回 → MSVC **C4716**，整个工程编译不过 | 返回 `0`；子类用 `override` |
 | 2 | `include/PluginInstances/UIProvider.h` | 返回 `int32_t` 却 `return false;`（= 0 = 成功）；且漏 `const`，`override` 失配（C3668） | `0` = 已入队、`-1` = 失败；签名 `const override` 与基类一致 |
-| 3 | `include/hostServices.h`、`src/HostServices.cpp` | `boardcastEvent` / `g_boardcastQueue` 拼写错误 | `broadcastEvent` / `g_broadcastQueue` |
+| 3 | `include/host/hostServices.h`、`src/host/HostServices.cpp` | `boardcastEvent` / `g_boardcastQueue` 拼写错误 | `broadcastEvent` / `g_broadcastQueue` |
 | 4 | `include/PluginInstances/dllHandler.h`（原 `dllHander.h`） | 文件名拼写错；成员区 14 行多缩进 4 空格 | 已更名 `dllHandler.h`（含 `base.h` 与两份 README）；缩进已对齐 |
 | 5 | `pluginManager.h`、`plugin_meta.h`、`hostServices.h`、`base.h` | `namespace Plugin{` 缺空格、闭括号裸 `}` 或 `} //` | `namespace Plugin {` + `}  // namespace Plugin`（Host 同理） |
 | 6 | `include/shot_semver.h` | `Compare` 用 PascalCase、`to_string()const` 缺空格 | `compare()`、`to_string() const` |
 | 7 | `src/main.cpp` | 空 `while` 忙等 + Allman 花括号（半成品死代码） | 已删除；循环用 K&R |
 | 8 | `processors.hpp`（旧窗口插件已删除） | 两个同名 `copy_config_value` 语义相反：一个溢出返回 -1（违反契约），一个只报告长度 | 现有实现统一为契约语义：`>= 0` 是长度，**负数只表示 key 不认识** |
 | 9 | `plugins/opencv_provider/src/plugin_entry.cpp` | `g_module`；手写 interface 查询 + `const_cast`；`init` 不校验 `abi_major` | `kModule`；`shot_plugin_helpers.h` + `SHOT_OPS` + `kIfaces[]`；`init` 校验 `abi_major` |
-| 10 | `src/plugin_meta.cpp`、`include/pluginManager.h` | 行尾多余空格 | 已清 |
+| 10 | `src/host/plugin_meta.cpp`、`include/host/pluginManager.h` | 行尾多余空格 | 已清 |
 | 11 | `README.md:35` | 中文被写坏成 `依���驱动` | 已修回「依赖驱动」；保存后确认无 U+FFFD |
 | 12 | `CMakeLists.txt:26,28`、`vcpkg.json:2`、`.vscode/launch.json:8,20`、`cmake/kill_running.*` | `my-project` / "My Company" 模板残留 | 改为 `PlugFoundry` + 真实描述 |
 | 13 | `CMakeLists.txt` | `ENABLE_UPGRADE` 指向不存在的 `upgrade/`，一打开就 configure 失败 | 该特性已整体删除；现有开关只剩 `ENABLE_KILL_RUNNING` |
@@ -581,8 +585,8 @@ shot_add_plugin(my_plugin
 2. `document/ABI_POLICY.md`——只追加规则与 interface 登记表。
 3. `include/plugin_api/basics.h` 开头的几段 banner——整个契约的三条纪律（版本、
    `plugin_api/plugin_info.h` 的元数据标记、`plugin_api/interfaces.h` 的 interface id 登记）。
-4. `src/PluginManager.cpp` 的 `loadPlugins()`——五个阶段的加载流程。
-5. `include/config.h`、`include/hostServices.h`、`include/hostRuntime.h`、`include/hostListCatalog.h`——宿主基础设施（配置 / 服务表 / 运行期装配 / 列表目录），每件一个类或一组文件，是 §6.6 的范本；日志直接用 spdlog，初始化在 `Host::Logging`（`src/hostLogging.cpp`）。
+4. `src/host/PluginManager.cpp` 的 `loadPlugins()`——五个阶段的加载流程。
+5. `include/host/config.h`、`include/host/hostServices.h`、`include/host/hostRuntime.h`、`include/host/hostListCatalog.h`——宿主基础设施（配置 / 服务表 / 运行期装配 / 列表目录），每件一个类或一组文件，是 §6.6 的范本；日志直接用 spdlog，初始化在 `Host::Logging`（`src/host/hostLogging.cpp`）。
 6. `plugins/example_processor/`（整个目录，尤其 `src/plugin_entry.cpp`）——最完整的插件模板。
 7. `document/METADATA.md`——元数据为什么只是"声明"。
 8. `document/SETTINGS.md`——设置页、`config_list` 与插件热卸载（宿主 + 设置插件两侧都涉及）。

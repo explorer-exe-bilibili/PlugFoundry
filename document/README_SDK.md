@@ -151,13 +151,12 @@ plugfoundry-sdk-0.3.0-win64/
 ├── THIRD_PARTY_LICENSES/         # 分发的第三方许可证全文
 │   ├── nlohmann-json.MIT.txt
 │   └── stb.LICENSE
-├── include/                      # ★ 契约头 + 插件侧工具头（导出即契约，勿手改）
+├── include/                      # ★ 契约头 + 插件侧工具头（导出即契约，勿手改；不含宿主内部头）
 │   ├── plugin_api.h              #   契约汇总头（只 include，插件只包含它）
 │   ├── plugin_api/               #   契约正文，按主题一个子头（13 个）
 │   ├── plugin_api_export.h       #   跨边界导出宏 SCREENSHOT_API
 │   ├── shot_plugin_helpers.h     #   插件侧工具汇总头
-│   ├── shot_plugin_helpers/      #   Logger / Config / EventBus / PluginLists / I18n …（7 个）
-│   └── shot_semver.h             #   语义化版本比较工具
+│   └── shot_plugin_helpers/      #   Logger / Config / EventBus / PluginLists / I18n …（7 个）
 ├── third_party/include/          # ★ SDK 内置的 header-only 依赖（§8）
 │   ├── nlohmann/                 #   nlohmann-json 3.12.0 完整多文件树
 │   └── stb_*.h                   #   stb（扁平文件名，源码写 "stb_image_write.h"）

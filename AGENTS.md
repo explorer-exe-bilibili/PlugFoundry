@@ -50,12 +50,20 @@ include/            宿主与契约头
   plugin_api.h        ★ ABI 契约汇总头（纯 C，只 include；正文在 plugin_api/）
   plugin_api/         ★ 契约正文，按主题一个子头（basics / interfaces / 各能力 / host_services /
                       module / abi_layout；不要嵌套子目录）
+  plugin_api_export.h 导出宏（契约的一部分，随 SDK 导出）
   shot_plugin_helpers/ 插件侧 C++ 封装（每类一个头，汇总头只 include）
   PluginInstances/   宿主侧插件实例基类与 UIProvider（UI 生命周期需要）；处理器/采集/保存/库提供者只记类型，自检直接查 ABI 表
-  hostRuntime.h      宿主编排（生命周期锁 + tick）
-  hostCapabilityBroker.h 通用能力代理（shot.host.capabilities：按 interface id 枚举已加载提供者）
-  hostListCatalog.h  通用列表服务实现
+  host/              宿主内部头（**不导出进 SDK**；目录外的源码写 `#include "host/xxx.h"`）
+    dllHandler.h / config.h / configItem.h / cliCommand.h / pluginManager.h / base.h
+    hostRuntime.h（宿主编排：生命周期锁 + tick）
+    hostServices.h / hostListCatalog.h / hostCapabilityBroker.h / hostConfigurable.h
+    hostI18n*.h / hostRescan*.h / hostPluginRegistry.h / hostLogging.h
+    plugin_meta.h / plugin_requirement.h / shot_semver.h / version.h.in
+    pluginTest/      --test-plugin 自检头（pluginTest.h / pluginTestChecks.h）
 src/                宿主实现 + main.cpp
+  main.cpp          CLI / 一次性模式 / --test-plugin 入口（保持原位）
+  host/             宿主实现（HostServices / PluginManager / HostRuntime …）
+  pluginTest/       --test-plugin 自检实现（pluginTest*.cpp）
 plugins/            15 个插件工程，各自独立 CMakeLists + metadata.json
   capture_pipeline   截图流水线插件（id `capture.pipeline`；Generic，role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
   script_host        脚本插件宿主（id `script.host`；Generic，role=script_host；原生 Lua 5.5 解释器，加载 scripts/ 下的零编译脚本：processor 提供 image_processor、动作脚本贡献托盘/热键/CLI/配置）
@@ -72,10 +80,11 @@ plugins/            15 个插件工程，各自独立 CMakeLists + metadata.json
   long_capture       手动滚动长截图（Windows P1；真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）
   clipboard          截图 → 剪贴板（Windows CF_DIB；Linux 走 X11 selection，已验证，Wayland 经 XWayland）
   notify             截图结果气泡（Windows Shell 通知；Linux 用 libnotify，已验证）
-document/           设计文档（改代码必须同步，见 §4）；插件作者入口是 AUTHORING.md / PLUGIN_TEST.md；
-                    脚本插件看 SCRIPTING.md，SDK 示例库看 PLUGIN_TYPES.md
+document/           设计文档与文档索引（改代码必须同步，见 §4）；入口先看 INDEX.md；
+                    插件作者入口是 AUTHORING.md / PLUGIN_TEST.md；脚本插件看 SCRIPTING.md，
+                    SDK 示例库看 PLUGIN_TYPES.md；design/ 是设计冻结稿/历史方案（状态见其 README）
 cmake/              构建规则（ShotPlugin.cmake / ValidatePluginMeta.cmake / export_sdk.cmake / package_sdk.cmake …）
-tools/verify/       真机验证脚本（带构建锁的 build 包装 + e2e 冒烟，见 tools/verify/README.md）
+tools/verify/       真机验证脚本（带构建锁的 build 包装 + clean 清理脚本 + e2e 冒烟，见 tools/verify/README.md）
 tools/plugin_sdk/   SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline/）+ 两个一句话 demo
                     （watermark/archive）+ examples/ 示例库（6 个原生示例 + index.json + fetch 脚本）
                     + scripts/ 5 个 Lua 脚本示例（时间水印/马赛克/托盘命令/按日期归档/事件日志）
@@ -317,9 +326,9 @@ join。`host.shutdown` 事件要先响应。
 
 ### 5.9 新增/修改自检检查项
 
-自检代码在 `src/pluginTest*.cpp`（`--test-plugin` 入口在 `src/main.cpp`）。检查项按
+自检代码在 `src/pluginTest/*.cpp`（`--test-plugin` 入口在 `src/main.cpp`）。检查项按
 `metadata.` / `host.` / `capability.` / `config.` / `list.` / `events.` 前缀命名，新增时：
-1. 在 `include/pluginTest.h` 的报告结构里沿用现有 `PluginTestCheck`（不要新增 ABI 结构体）；
+1. 在 `include/host/pluginTest/pluginTest.h` 的报告结构里沿用现有 `PluginTestCheck`（不要新增 ABI 结构体）；
 2. 检查要"能行动"：FAIL 的 detail 必须写清是哪个文件/哪个字段/期望什么；
 3. UI 类、需要交互桌面的检查默认 SKIP，不要在无头环境里判 FAIL；
 4. 加完用 `tools/verify/smoke_plugin_test.ps1` + 一个故意写坏的示例 DLL 回归。
@@ -384,7 +393,17 @@ powershell.exe -NoProfile -Command "& '.\tools\verify\build.bat' --target tray 2
 `tools/verify/build.sh` 只是给上面这条命令加了**构建锁**（多个 agent/终端共用同一个
 Ninja 目录时必须串行；锁目录 `build/.build-lock` 里写 PID，能自动清理过期锁）。用法：
 `bash tools/verify/build.sh [cmake --build 的参数]`，**调用时给足超时**（默认 2 分钟不够，
-建议 600000ms）。
+建议 600000ms）。脚本自己识别 WSL / Git Bash / MSYS 并把仓库根转成 Windows 路径
+（WSL 用 `wslpath -w`，Git Bash 用 sed），参数逐个透传，路径含空格/引号也能用。
+
+清理 gitignored 产物用 `tools/verify/clean.ps1`（**只删仓库内路径**；默认只清
+`build/verify/`、`build_number.txt`、仓库根 `*.obj`、`sdk/`、`dist/sdk/`，
+`dist/*.zip` 发布资产保留；加 `-All` 才删 `build/Windows`、`build/Linux`）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/clean.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/clean.ps1 -All
+```
 
 #### 6.1.1 静态混合布局（Windows 默认；宿主/普通插件全静态 + 仅 OpenCV 动态）
 
@@ -421,7 +440,7 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
   `tools/opencv-dynamic/vcpkg.json`；缺失时配置期自动 `vcpkg install --x-install-root`
   （可用 `-DSHOT_OPENCV_DYNAMIC_AUTO_INSTALL=OFF` 关掉后按提示手动装）。
 - 加载：包目录插件（`plugins/<pkg>/`）在 LoadLibrary 前把 `<pkg>/runtime` 加进 DLL 搜索路径
-  （`include/dllHandler.h` + `src/PluginManager.cpp`）；平铺插件行为不变。
+  （`include/host/dllHandler.h` + `src/host/PluginManager.cpp`）；平铺插件行为不变。
 - `--test-plugin` 支持包目录插件：被测 DLL 在包目录里时按 `<pkg>/<dll> + <pkg>/runtime/`
   结构复制进隔离目录，宿主按同一布局加载。
 - script_host（0.3.0）：vcpkg `lua` 在 `x64-windows-static-md` 下是静态库，直接链进
@@ -460,6 +479,7 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
 | 脚本 | 验证内容 |
 | --- | --- |
 | `build.sh` / `build.bat` / `run.bat` / `common.ps1` | 构建包装、脚本运行器与公共辅助函数（不是独立用例） |
+| `clean.ps1` | 清理 gitignored 产物：`build/verify/`、`build_number.txt`、仓库根 `*.obj`、`sdk/`、`dist/sdk/`（保留 `dist/*.zip`）；`-All` 才删 `build/Windows`、`build/Linux`（只删仓库内路径） |
 | `smoke_capture.ps1` | `--publish capture.request --expect capture.done --fail capture.failed`：exit 0、解析 stdout 的 `capture.done` JSON 取 `path` / `width` / `height`，再校验 PNG 落盘且尺寸 = 物理虚拟桌面 |
 | `smoke_cursor_capture.ps1` | 抓屏合成鼠标光标：光标两个位置各截一张（`--capture` 别名），比对对应区域像素差异且尺寸 = 物理虚拟桌面 |
 | `smoke_settings.ps1` | `--settings`：设置窗口出现、能截到画面、日志有"设置窗口已显示"、无 error（窗口查找语言无关） |
@@ -612,7 +632,7 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     `script_host.reload`（v1 已知限制，见 `document/SCRIPTING.md` §14）。
 32. **包目录插件的私有依赖搜索路径必须是绝对路径**：`plugins/<pkg>/<name>.dll` 的依赖在
     `<pkg>/runtime/`，宿主加载前用 `AddDllDirectory` + `LoadLibraryEx(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
-    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`（cookie 在句柄析构时移除，见 `include/dllHandler.h`）。
+    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`（cookie 在句柄析构时移除，见 `include/host/dllHandler.h`）。
     这两个 API **只接受绝对路径**——宿主以 `./plugins` 扫描时记录里是相对路径，
     `PluginManager::acquireModule` 加载前必须转绝对，否则包目录插件会加载失败
     （`Failed to load DLL`；平铺插件走 `LoadLibraryA` 不受影响，很难第一眼看出）。

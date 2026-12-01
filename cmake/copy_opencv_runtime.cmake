@@ -5,7 +5,7 @@
 #  bin/ 根目录，而是放进包目录插件自己的 runtime/：
 #      bin/plugins/opencv_provider/opencv_provider.dll
 #      bin/plugins/opencv_provider/runtime/opencv_*.dll + 编解码依赖 *.dll
-#  宿主加载该插件时把 runtime/ 加进 DLL 搜索路径（include/dllHandler.h），
+#  宿主加载该插件时把 runtime/ 加进 DLL 搜索路径（include/host/dllHandler.h），
 #  插件根目录/宿主根目录都不会出现第二份 OpenCV。
 #
 #  用法（挂成 opencv_provider 的 POST_BUILD，脚本模式）：

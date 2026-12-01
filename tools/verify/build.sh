@@ -48,6 +48,50 @@ acquire() {
 }
 
 acquire || exit 3
-# MSYS bash 的 pwd 是 /d/src/... 形式，cmd/powershell 要 D:\src\... 形式。
-ROOT_WIN=$(pwd | sed -E 's#^/([A-Za-z])/#\1:/#; s#/#\\\\#g')
-powershell.exe -NoProfile -Command "& '${ROOT_WIN}\\tools\\verify\\build.bat' $* 2>&1 | Select-Object -Last 40; exit \$LASTEXITCODE"
+
+# ---------------------------------------------------------------------------
+#  仓库根 → Windows 路径（build.bat 只认 D:\... 形式）
+#
+#  · WSL：pwd 是 /mnt/d/...，必须用 wslpath -w 转成 D:\...。用 sed 硬套会得到
+#    \mnt\d\...（历史 bug：WSL 里构建必然失败）。
+#  · MSYS / Git Bash：pwd 是 /d/...，用 sed 转成 D:/...，再统一换反斜杠。
+#  · 其它环境没有 powershell.exe，直接报错，不静默跑错壳。
+#
+#  ROOT_WIN 只作为 PowerShell 单引号字面量使用（见 ps_quote），所以路径里的
+#  空格、中文、单引号都由 ps_quote 处理，不在这里拼转义。
+# ---------------------------------------------------------------------------
+if grep -qi microsoft /proc/version 2>/dev/null || command -v wslpath >/dev/null 2>&1; then
+    if ! command -v wslpath >/dev/null 2>&1; then
+        echo "[build.sh] 检测到 WSL，但找不到 wslpath，无法把仓库路径转成 Windows 形式" >&2
+        exit 1
+    fi
+    ROOT_WIN=$(wslpath -w "$PWD")
+    case "$ROOT_WIN" in
+        '\\'*)
+            echo "[build.sh] 仓库位于 WSL 文件系统（$ROOT_WIN），UNC 路径下 cmd 无法 cd，" >&2
+            echo "           请在 /mnt/<盘符>/ 下克隆仓库后再用本脚本构建。" >&2
+            exit 1
+            ;;
+    esac
+elif command -v powershell.exe >/dev/null 2>&1; then
+    # MSYS/Git Bash：/d/src/... -> D:/src/... -> D:\src\...
+    ROOT_WIN=$(pwd | sed -E 's#^/([A-Za-z])/#\1:/#; s#/#\\#g')
+else
+    echo "[build.sh] 找不到 powershell.exe：本脚本只支持 WSL / Git Bash / MSYS。" >&2
+    exit 1
+fi
+
+# 把单个参数包成 PowerShell 单引号字符串（内部的 ' 双写转义）。
+ps_quote() {
+    local s=${1//\'/\'\'}
+    printf "'%s'" "$s"
+}
+
+BUILD_BAT="$ROOT_WIN\\tools\\verify\\build.bat"
+PS_ARGS=""
+for arg in "$@"; do
+    PS_ARGS="$PS_ARGS $(ps_quote "$arg")"
+done
+
+# 参数逐个透传（"$@" 语义），保留空格；构建锁已在上面持有，子进程退出后 trap 释放。
+powershell.exe -NoProfile -Command "& $(ps_quote "$BUILD_BAT")${PS_ARGS} 2>&1 | Select-Object -Last 40; exit \$LASTEXITCODE"

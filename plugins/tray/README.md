@@ -162,7 +162,7 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugfoundry"`、`Title`（i18
 条目带 `"data": {"mode":"region"}`，点击后订阅者收到的负载就是 JSON 文本
 `{"mode":"region"}`；字符串负载则按原字节发出（可以直接是 JSON 字符串，消费方自己解析）。
 
-宿主预置的 core 两项（`src/hostListCatalog.cpp`；`id` / `order` 由宿主决定，托盘不依赖
+宿主预置的 core 两项（`src/host/hostListCatalog.cpp`；`id` / `order` 由宿主决定，托盘不依赖
 具体值）：
 
 ```json

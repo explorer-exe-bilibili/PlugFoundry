@@ -40,7 +40,7 @@ using screen_capture::PluginInstance;
 
 // 模块级宿主服务表。PluginEntry::create 的签名没有 host 参数（能力插件模板就是这样），
 // 而截图失败时要写日志，所以在 module_init 里存一份给 create 用。宿主保证 init 先于
-// create（src/PluginManager.cpp 的加载流程）；老宿主不调 init 时保持 nullptr，
+// create（src/host/PluginManager.cpp 的加载流程）；老宿主不调 init 时保持 nullptr，
 // shot::Logger 会静默降级。
 const ShotHostServices* g_hostServices = nullptr;
 

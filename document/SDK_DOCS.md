@@ -44,7 +44,9 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 
 **不导出**（对第三方无意义或含宿主内部信息）：`document/BUILD_LINUX.md`、`AGENTS.md`、
 `STYLE.md`、根 `README*.md`、`CHANGELOG.md`、`document/assets/`、`plugins/`（宿主自带插件
-源码）、`src/`、`tools/verify/`、`build/`。
+源码）、`src/`、`include/host/`（宿主内部头，含自检头 `include/host/pluginTest/`）、
+`tools/verify/`、`build/`。`export_sdk.cmake` 对 `include/` 用文件白名单（契约头 +
+`shot_plugin_helpers*`），并在导出后断言 SDK 里没有 `include/host/`。
 
 **待补齐（发布前确认）**：
 

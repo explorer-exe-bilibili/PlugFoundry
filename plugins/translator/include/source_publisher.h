@@ -3,7 +3,7 @@
 // ============================================================================
 //  plugins/translator/include/source_publisher.h —— 把语言包贡献进 i18n_source_list
 //
-//  条目协议（document/I18N.md §2.1、src/hostListCatalog.cpp 的 parseI18nSourceItem）：
+//  条目协议（document/I18N.md §2.1、src/host/hostListCatalog.cpp 的 parseI18nSourceItem）：
 //    文本条目：{"id":"<key>","target":"<owner>","priority":200|300,
 //               "texts":{"<tag>":"<文本>"}}
 //    语言声明：{"id":"@language/<tag>","texts":{"<tag>":"<显示名>"},"fallback":"..."}

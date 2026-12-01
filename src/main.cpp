@@ -11,13 +11,13 @@
 
 #include <spdlog/spdlog.h>
 
-#include "base.h"
-#include "cliCommand.h"
-#include "config.h"
-#include "hostLogging.h"
-#include "hostRuntime.h"
-#include "hostServices.h"
-#include "pluginTest.h"
+#include "host/base.h"
+#include "host/cliCommand.h"
+#include "host/config.h"
+#include "host/hostLogging.h"
+#include "host/hostRuntime.h"
+#include "host/hostServices.h"
+#include "host/pluginTest/pluginTest.h"
 
 namespace {
 

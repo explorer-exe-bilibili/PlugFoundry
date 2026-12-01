@@ -33,7 +33,7 @@ build/Windows/bin/plugins/
   拷进 `runtime/`，见 `cmake/copy_opencv_runtime.cmake`。
 - 宿主加载包目录插件时先 `AddDllDirectory(<pkg>/runtime)`，再用
   `LoadLibraryEx(LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)`
-  加载，见 `include/dllHandler.h` / `src/PluginManager.cpp`。`runtime/` 的搜索路径
+  加载，见 `include/host/dllHandler.h` / `src/host/PluginManager.cpp`。`runtime/` 的搜索路径
   只在这个模块加载期间有效（句柄析构时移除 cookie）。
 - 其他插件（例如 `example_processor`）只在 metadata 里写 `"requires": ["opencv>=4.0.0"]`，
   **不链接任何 OpenCV 库**，靠宿主按依赖顺序先加载本插件来满足依赖。

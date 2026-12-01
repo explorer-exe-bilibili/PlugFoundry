@@ -706,7 +706,7 @@ inline const std::string* I18n::pickTagged(
     if (texts.empty()) {
         return nullptr;
     }
-    // 回退链（document/I18N.md §3.2、i18n-p0 计划 §一），与宿主 src/hostI18n.cpp 的
+    // 回退链（document/I18N.md §3.2、i18n-p0 计划 §一），与宿主 src/host/hostI18n.cpp 的
     // I18n::selectText（旧名 pickFromTexts）是同一套规则；改一处必须同步另一处：
     //   1 归一化 tag 完全匹配 → 2 该语言声明的 fallback（i18n_list 的 @meta.fallback）
     //   → 3 主语言族匹配（zh-TW 落 zh-CN）→ 4 默认语言 en-US → 5 en 族 →

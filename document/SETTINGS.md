@@ -272,7 +272,7 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
 ### 3.4 插件目录热重扫（0.3.0）
 
 宿主常驻期间往 `plugins/` 里新增/删除/替换插件包，不必重启宿主（实现：
-`include/hostRescan.h` + `src/hostRescan.cpp`）：
+`include/host/hostRescan.h` + `src/host/hostRescan.cpp`）：
 
 ```
 监视线程（每 1.5s stat 一次 plugins/*.dll 的 路径+大小+mtime）
@@ -376,7 +376,7 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 | `theme_color` | STRING `#RRGGBB`，`options` 是 6 个预设色（`#4C9AFF\|#34C759\|#FF9F0A\|#FF453A\|#BF5AF2\|#8E8E93`） | `#4C9AFF` | 只保存运行期值（落盘由配置目录负责）；区域框选覆盖层每次显示时用 `shot.host.config` 读它画边框/折角，配置项本身不触发重绘 |
 
 `language` 的 ENUM 候选与显示名都来自**语言目录**（内置注册表 ∪ `@language/` 声明，
-`src/hostI18n.cpp`），不是硬编码在配置表里：
+`src/host/hostI18n.cpp`），不是硬编码在配置表里：
 
 - 候选值 = `auto` + 目录顺序（内置在前，外部按 tag 排序），存盘仍是技术 tag；
 - 每一项显示名按 `display("core", tag)` 从 `i18n_list` 取：语言包为 tag 提供的

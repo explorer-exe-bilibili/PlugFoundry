@@ -186,15 +186,22 @@
 │   ├── shot_plugin_helpers.h # 插件侧工具汇总头（只 include，不声明类）
 │   ├── shot_plugin_helpers/  # 每类一个头文件：iface_entry / logger / config /
 │   │                         # event_bus / plugin_lists / plugin_registry
-│   ├── dllHandler.h           # LoadLibrary / dlopen 封装（含不抛异常的 tryGetFunction）
-│   ├── pluginManager.h       # 插件扫描、依赖排序、加载与热卸载（含 Generic 兜底）
-│   ├── hostServices.h        # 宿主服务表：日志、配置、事件总线、列表服务、插件注册表
-│   ├── hostListCatalog.h     # 通用列表目录：config_list 生成 + lists.* 事件协议
-│   ├── hostRuntime.h         # 宿主编排：PluginManager + 列表目录 + 注册表 + 能力代理 + 生命周期锁
-│   ├── hostCapabilityBroker.h # 通用能力代理：按 interface id 枚举已加载提供者（shot.host.capabilities）
-│   ├── config.h              # core::Config：JSON 配置文件读写
-│   └── PluginInstances/      # 宿主侧插件实例基类 + UIProvider（处理器/采集/保存/库只记类型，自检直接查 ABI 表）
-├── src/                      # 宿主实现与入口
+│   ├── PluginInstances/      # 宿主侧插件实例基类 + UIProvider（处理器/采集/保存/库只记类型，自检直接查 ABI 表）
+│   └── host/                 # 宿主内部头（只被宿主 TU 包含，不导出进 SDK）
+│       ├── dllHandler.h      # LoadLibrary / dlopen 封装（含不抛异常的 tryGetFunction）
+│       ├── pluginManager.h   # 插件扫描、依赖排序、加载与热卸载（含 Generic 兜底）
+│       ├── hostServices.h    # 宿主服务表：日志、配置、事件总线、列表服务、插件注册表
+│       ├── hostRuntime.h     # 宿主编排：PluginManager + 列表目录 + 注册表 + 能力代理 + 生命周期锁
+│       ├── hostListCatalog.h # 通用列表目录：config_list 生成 + lists.* 事件协议
+│       ├── hostCapabilityBroker.h # 通用能力代理：按 interface id 枚举已加载提供者
+│       ├── hostI18n.h / hostRescan*.h / hostConfigurable.h / hostLogging.h / hostPluginRegistry.h
+│       ├── config.h / configItem.h / cliCommand.h / base.h
+│       ├── plugin_meta.h / plugin_requirement.h / shot_semver.h / version.h.in
+│       └── pluginTest/       # --test-plugin 自检头（pluginTest.h / pluginTestChecks.h）
+├── src/                      # 宿主入口与实现
+│   ├── main.cpp              # CLI / 一次性模式 / --test-plugin 入口
+│   ├── host/                 # 宿主实现（HostRuntime / PluginManager / HostServices …）
+│   └── pluginTest/           # --test-plugin 自检实现
 ├── plugins/                  # 每个子目录都是一个独立插件工程（当前 15 个）
 │   ├── capture_pipeline/     # 截图流水线插件（Generic；role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
 │   ├── script_host/          # 脚本插件宿主（Generic；role=script_host；原生 Lua 5.5 解释器，加载 scripts/ 下的零编译脚本）
@@ -212,6 +219,7 @@
 │   ├── translator/           # 外部语言包：扫描官方/用户目录，贡献 i18n_source_list（跨平台代码，Windows / Linux 已验证）
 │   └── tray/                 # 托盘入口：数据驱动菜单 + 图标（Windows 托盘 + Linux SNI；Linux 已验证）
 ├── document/
+│   ├── INDEX.md              # ★ 文档总索引：按主题列出全部文档 + 一句话用途
 │   ├── AUTHORING.md          # ★ 插件开发单一事实源：从零到安装（离线 SDK，不需要宿主源码）
 │   ├── PLUGIN_TEST.md        # `--test-plugin` 自检：检查项、JSON、退出码、局限
 │   ├── README_SDK.md         # 离线 SDK：核心包 + OpenCV/pipeline 叠加包、目录、构建、ABI、自检、故障排查
@@ -225,7 +233,8 @@
 │   ├── SCRIPTING.md          # 脚本插件（Lua）：脚本包格式、host.*/img API、状态机、示例与 DSH 指引
 │   ├── EVENT_BUS.md          # 宿主事件总线：主题约定、线程模型、生命周期
 │   ├── I18N.md               # 多语言协议：语言目录、外部语言包、两个 i18n 列表、回退链、字体与限制
-│   └── METADATA.md           # metadata.json 的字段定义、权威规则与不写什么
+│   ├── METADATA.md           # metadata.json 的字段定义、权威规则与不写什么
+│   └── design/               # 设计记录（dependency-cascade-v2.md 当前有效；其余为 0.2/0.3 已落地设计稿）
 ├── cmake/
 │   ├── ShotPlugin.cmake        # shot_add_plugin()：插件工程公共构建规则（宿主与 SDK 共用，含 SDK 模式）
 │   ├── AppendPluginMeta.cmake  # 把 metadata.json 贴到 DLL 尾部
@@ -234,7 +243,7 @@
 │   ├── package_sdk.cmake       # 把 SDK 打成 zip + sha256（0.2.0 起三个发布资产：core / opencv / pipeline）
 │   └── ...                     # 运行时依赖布局、链接前杀进程
 ├── tools/
-│   ├── verify/                 # 真机验证：带构建锁的 build 包装 + capture/settings/热键/剪贴板/自检 e2e
+│   ├── verify/                 # 真机验证：带构建锁的 build 包装 + clean 脚本 + capture/settings/热键/剪贴板/自检 e2e
 │   ├── plugin_sdk/             # SDK 模板（generic/image_processor/image_saver/lib_provider + pipeline）、
 │   │                           # 两个一句话 demo（watermark/archive）、示例库（examples/：6 个原生示例 +
 │   │                           # scripts/：5 个 Lua 脚本示例 + index.json + fetch 脚本）、new_plugin.cmake、许可证

@@ -1,4 +1,4 @@
-﻿# ============================================================================
+# ============================================================================
 #  smoke_settings_i18n.ps1 —— 多语言冒烟：设置页按 core/language 显示对应语言
 #
 #  断言（每一步都备份/恢复 config.json）：
@@ -8,7 +8,7 @@
 #       （build\verify\settings_i18n_zh.png）、日志锚点「界面语言 = zh-CN」；
 #    3. 两次运行近期日志都没有 [error。
 #
-#  语言锚点来自宿主启动日志（src/hostRuntime.cpp）：语言 tag 保持 BCP-47 写法，
+#  语言锚点来自宿主启动日志（src/host/hostRuntime.cpp）：语言 tag 保持 BCP-47 写法，
 #  日志正文仍为中文（日志不翻译，见 document/I18N.md §4）。
 #
 #  用法： powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/smoke_settings_i18n.ps1

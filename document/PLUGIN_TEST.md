@@ -3,7 +3,7 @@
 这份文档写给**插件作者与 CI/skill 维护者**：怎么用宿主自带的自检模式离线验收一个
 插件 DLL，输出长什么样、退出码怎么判、哪些问题它查不出来。**改自检逻辑、改 JSON
 字段或退出码之前先读这里**；数据结构与命令行的唯一事实来源是
-`include/pluginTest.h` / `src/pluginTest.cpp`。
+`include/host/pluginTest/pluginTest.h` / `src/pluginTest/pluginTest.cpp`。
 
 ## 1. 它是什么：真实宿主，不是假宿主
 

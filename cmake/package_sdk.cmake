@@ -136,6 +136,8 @@ set(_required_files
     "README.md"
     "LICENSE"
     "include/plugin_api.h"
+    "include/plugin_api_export.h"
+    "include/shot_plugin_helpers.h"
     "cmake/ShotPlugin.cmake"
     "third_party/include/nlohmann/json.hpp"
     "third_party/include/stb_image_write.h")
@@ -144,6 +146,11 @@ foreach(_required IN LISTS _required_files)
         message(FATAL_ERROR "package_sdk: 核心 SDK 缺少必需文件 ${_required}（导出不完整，拒绝打包）")
     endif()
 endforeach()
+
+# 宿主内部头（include/host/）不得进入核心 SDK：它们是宿主 TU 的实现细节。
+if(EXISTS "${_sdk_dir}/include/host")
+    message(FATAL_ERROR "package_sdk: 核心 SDK 里出现 include/host/（宿主内部头不得导出，拒绝打包）")
+endif()
 
 # docs 至少 3 份（README_SDK/METADATA/ABI_POLICY 是底线）
 file(GLOB _doc_files "${_sdk_dir}/docs/*.md")

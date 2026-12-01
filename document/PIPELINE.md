@@ -74,8 +74,8 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
   **旧 ABI 2.0 插件二进制仍可加载**（major 相同），只是拿不到 broker；新插件在 2.0 宿主上
   会看到 `query_interface` 返回 `NULL`，必须降级而不是崩。
 
-> 实现位置（宿主侧，仅供维护者参考）：`include/hostCapabilityBroker.h` +
-> `src/hostCapabilityBroker.cpp`，由 `HostRuntime` 持有；枚举走
+> 实现位置（宿主侧，仅供维护者参考）：`include/host/hostCapabilityBroker.h` +
+> `src/host/hostCapabilityBroker.cpp`，由 `HostRuntime` 持有；枚举走
 > `PluginManager::getAllInstances()`，对每个实例 `queryInterface(iface, min_version)`，
 > 非 `NULL` 即提供者。它**不认识任何具体能力**——新增一种可被消费的能力不需要改它。
 

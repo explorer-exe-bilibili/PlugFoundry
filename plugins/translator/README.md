@@ -198,7 +198,7 @@ tools\verify\run.bat smoke_i18n_translator.ps1
 
 - [ ] 改配置项只改 `translator_config.cpp` 的 `kConfig[]` 与 `TranslatorConfig`，没有改宿主代码？
 - [ ] 新增/修改配置项时，在 `kLangTables` 的 `zh-CN` / `en-US` 两张表里同时补 key？
-- [ ] 改条目形状前先读 `src/hostListCatalog.cpp` 的 `parseI18nSourceItem` / `handleAdd`？
+- [ ] 改条目形状前先读 `src/host/hostListCatalog.cpp` 的 `parseI18nSourceItem` / `handleAdd`？
 - [ ] 新增日志仍是中文、坏包路径仍只 WARN？
 - [ ] `metadata.json` 的 `plugins[]` 顺序仍与 `kEntries` 一致、`interfaces` 与代码一致？
 - [ ] 公共头里的类/函数有 Doxygen 注释吗？未完成项写成代码里的 `// TODO:` 了吗？

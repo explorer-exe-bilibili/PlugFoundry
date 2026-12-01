@@ -201,15 +201,22 @@ capability. Screenshots are the current main line.
 │   ├── shot_plugin_helpers.h # umbrella header only includes; one header per helper class
 │   ├── shot_plugin_helpers/  # iface_entry / logger / config / event_bus /
 │   │                         # plugin_lists / plugin_registry, one header each
-│   ├── dllHandler.h           # LoadLibrary / dlopen wrapper (with a non-throwing tryGetFunction)
-│   ├── pluginManager.h       # plugin scanning, dependency order, loading and hot unload (incl. Generic fallback)
-│   ├── hostServices.h        # host service tables: logging, config, event bus, list service, plugin registry
-│   ├── hostListCatalog.h     # generic list catalog: generates config_list + implements the lists.* protocol
-│   ├── hostRuntime.h         # host wiring: PluginManager + list catalog + registry + capability broker + lifecycle lock
-│   ├── hostCapabilityBroker.h # generic capability broker: enumerates loaded providers per interface id (shot.host.capabilities)
-│   ├── config.h              # core::Config: JSON configuration file
-│   └── PluginInstances/      # host-side instance base + UIProvider (processor/capture/saver/lib only record type; self-test queries ABI tables directly)
-├── src/                      # host implementation and entry point
+│   ├── PluginInstances/      # host-side instance base + UIProvider (processor/capture/saver/lib only record type; self-test queries ABI tables directly)
+│   └── host/                 # host-internal headers (never exported into the SDK)
+│       ├── dllHandler.h      # LoadLibrary / dlopen wrapper (with a non-throwing tryGetFunction)
+│       ├── pluginManager.h   # plugin scanning, dependency order, loading and hot unload (incl. Generic fallback)
+│       ├── hostServices.h    # host service tables: logging, config, event bus, list service, plugin registry
+│       ├── hostRuntime.h     # host wiring: PluginManager + list catalog + registry + capability broker + lifecycle lock
+│       ├── hostListCatalog.h # generic list catalog: generates config_list + implements the lists.* protocol
+│       ├── hostCapabilityBroker.h # generic capability broker: enumerates loaded providers per interface id
+│       ├── hostI18n.h / hostRescan*.h / hostConfigurable.h / hostLogging.h / hostPluginRegistry.h
+│       ├── config.h / configItem.h / cliCommand.h / base.h
+│       ├── plugin_meta.h / plugin_requirement.h / shot_semver.h / version.h.in
+│       └── pluginTest/       # --test-plugin self-test headers (pluginTest.h / pluginTestChecks.h)
+├── src/                      # host entry point and implementation
+│   ├── main.cpp              # CLI / one-shot modes / --test-plugin entry
+│   ├── host/                 # host implementation (HostRuntime / PluginManager / HostServices …)
+│   └── pluginTest/           # --test-plugin self-test implementation
 ├── plugins/                  # every subdirectory is a standalone plugin project (15 today)
 │   ├── capture_pipeline/     # screenshot pipeline plugin (Generic; role=pipeline_host, consumes capture/process/save; contributes --capture aliases and two tray commands)
 │   ├── script_host/          # script-plugin host (Generic; role=script_host; native Lua 5.5 interpreter that loads zero-compile scripts from scripts/)
@@ -227,6 +234,7 @@ capability. Screenshots are the current main line.
 │   ├── translator/           # external language packs: scans official/user dirs, contributes i18n_source_list (cross-platform code, verified on Windows / Linux)
 │   └── tray/                 # tray entry: data-driven menu + icon (Win32 tray + Linux SNI; Linux verified)
 ├── document/
+│   ├── INDEX.md              # ★ documentation index: every doc by topic with a one-line purpose
 │   ├── AUTHORING.md          # ★ single source of truth for plugin authoring: zero → installed (offline SDK, no host source)
 │   ├── PLUGIN_TEST.md        # `--test-plugin` self-test: checks, JSON, exit codes, limits
 │   ├── README_SDK.md         # offline SDK: core + OpenCV/pipeline overlays, layout, build, ABI, self-test, troubleshooting
@@ -240,7 +248,8 @@ capability. Screenshots are the current main line.
 │   ├── SCRIPTING.md          # script plugins (Lua): script package format, host.*/img APIs, state machine, examples and DSH guidance (Chinese)
 │   ├── EVENT_BUS.md          # host event bus: topics, threading, lifetime (Chinese)
 │   ├── I18N.md               # i18n protocol: language catalog, external packs, the two i18n lists, fallback chain, fonts and limits (Chinese)
-│   └── METADATA.md           # metadata.json fields, authority rules, what stays out (Chinese)
+│   ├── METADATA.md           # metadata.json fields, authority rules, what stays out (Chinese)
+│   └── design/               # design records (dependency-cascade-v2.md is current; the rest are implemented 0.2/0.3 design drafts)
 ├── cmake/
 │   ├── ShotPlugin.cmake        # shot_add_plugin(): shared plugin build rules (host + SDK mode)
 │   ├── AppendPluginMeta.cmake  # appends metadata.json to the DLL tail
@@ -249,7 +258,7 @@ capability. Screenshots are the current main line.
 │   ├── package_sdk.cmake       # zips the SDK and writes sha256 (three release assets since 0.2.0: core / opencv / pipeline)
 │   └── ...                     # runtime dependency layout, pre-link kill
 ├── tools/
-│   ├── verify/                 # on-device verification: build wrapper with a build lock + capture/settings/hotkey/clipboard/self-test e2e
+│   ├── verify/                 # on-device verification: build wrapper with a build lock + clean script + capture/settings/hotkey/clipboard/self-test e2e
 │   ├── plugin_sdk/             # SDK templates (generic/image_processor/image_saver/lib_provider + pipeline),
 │   │                           # two one-sentence demos (watermark/archive), the example library (examples/:
 │   │                           # 6 typed examples + index.json + fetch scripts), new_plugin.cmake, third-party licenses

@@ -30,7 +30,8 @@
 #    sdk/README.md                     由 document/README_SDK.md 拷贝（单一事实来源）
 #    sdk/LICENSE  sdk/NOTICE           仓库根的同名文件（NOTICE 缺失只 WARN）
 #    sdk/THIRD_PARTY_LICENSES/         nlohmann-json.MIT.txt / stb.LICENSE
-#    sdk/include/                      契约头 + 插件侧工具头（【不含】opencv4）
+#    sdk/include/                      契约头 + 插件侧工具头（【不含】opencv4 与宿主内部头
+#                                      include/host/，见下方「SDK 白名单」）
 #    sdk/third_party/include/          nlohmann/ 整树 + stb_*.h（扁平）
 #    sdk/cmake/                        插件构建模块（ShotPlugin 等 5 个）
 #    sdk/docs/                         从 document/ 抽取的插件作者文档
@@ -392,18 +393,24 @@ file(MAKE_DIRECTORY "${SDK_OUTPUT_DIR}")
 #  头；第三方头进 third_party/include（ShotPlugin 的 SDK 模式会加进 include 路径）。
 # ---------------------------------------------------------------------------
 # 契约头：plugin_api.h 是汇总头（只 include），plugin_api_export.h 是导出宏，
-# 正文在 plugin_api/ 子目录（下一段）。shot_plugin_helpers.h 是插件侧工具汇总头，
-# shot_semver.h 是版本比较工具；其余 shot_* 是 helpers 的子头（保留在子目录）。
-file(GLOB _contract_headers
-    "${CONTRACT_INCLUDE_DIR}/plugin_api*.h"
-    "${CONTRACT_INCLUDE_DIR}/shot_*.h"
+# 正文在 plugin_api/ 子目录（下一段）。shot_plugin_helpers.h 是插件侧工具汇总头；
+# 其余 shot_* 是 helpers 的子头（保留在子目录）。
+#
+# 宿主内部头（include/host/ 整棵树，含 include/host/pluginTest/）**不进 SDK**：
+# 它们只被宿主 TU 包含，导出会把宿主实现细节变成对外契约。因此这里按文件白名单
+# 显式列举，而不是 glob 整棵 include/（shot_semver.h 等已随 0.3.0 目录整理移入
+# include/host/，对插件侧不再可见；插件侧工具只用 shot_plugin_helpers.h）。
+set(_contract_headers
+    "${CONTRACT_INCLUDE_DIR}/plugin_api.h"
+    "${CONTRACT_INCLUDE_DIR}/plugin_api_export.h"
+    "${CONTRACT_INCLUDE_DIR}/shot_plugin_helpers.h"
 )
-if(_contract_headers)
-    _copy_files_flat("${SDK_OUTPUT_DIR}/include" ${_contract_headers})
-else()
-    message(FATAL_ERROR "export_sdk: ${CONTRACT_INCLUDE_DIR} 下没有 plugin_api*.h/shot_*.h，"
-        "SDK 没有契约头就没有意义，拒绝导出")
-endif()
+foreach(_contract_header IN LISTS _contract_headers)
+    if(NOT EXISTS "${_contract_header}")
+        message(FATAL_ERROR "export_sdk: 缺少契约头 ${_contract_header}，SDK 没有契约头就没有意义，拒绝导出")
+    endif()
+endforeach()
+_copy_files_flat("${SDK_OUTPUT_DIR}/include" ${_contract_headers})
 
 # plugin_api/ 子目录：汇总头里写的是 #include "plugin_api/xxx.h"，必须保留层级。
 file(GLOB _contract_parts "${CONTRACT_INCLUDE_DIR}/plugin_api/*.h")
@@ -423,6 +430,12 @@ if(_helper_headers)
     message(STATUS "export_sdk: ${_helper_count} 个插件侧工具头 -> sdk/include/shot_plugin_helpers")
 else()
     message(WARNING "export_sdk: 未找到 shot_plugin_helpers/*.h（插件侧工具头）")
+endif()
+
+# 核心包不得带宿主内部头：include/host/ 只属于宿主 TU，导出会让内部实现变成对外契约。
+if(EXISTS "${SDK_OUTPUT_DIR}/include/host")
+    message(FATAL_ERROR "export_sdk: 核心 SDK 出现了 include/host/（宿主内部头不得导出，"
+        "检查 CONTRACT_INCLUDE_DIR 的白名单）")
 endif()
 
 # 核心包不得带 opencv4：opencv 头只允许出现在可选叠加包 sdk/opencv/include 下。

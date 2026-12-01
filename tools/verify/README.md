@@ -33,7 +33,8 @@
 
 | 脚本 | 验证内容 | 依赖 |
 | --- | --- | --- |
-| `build.sh` / `build.bat` | 加构建锁后构建宿主 + 全部插件（`build.sh --target <t>` 可只构建一个） | 无 |
+| `build.sh` / `build.bat` | 加构建锁后构建宿主 + 全部插件（`build.sh --target <t>` 可只构建一个）；`build.sh` 自动识别 WSL / Git Bash / MSYS 并转换仓库路径 | 无 |
+| `clean.ps1` | 清理 gitignored 产物（默认：`build/verify/`、`build_number.txt`、仓库根 `*.obj`、`sdk/`、`dist/sdk/`；保留 `dist/*.zip`；`-All` 额外删 `build/Windows`、`build/Linux`）；只删仓库内路径 | 无 |
 | `run.bat` | 用 `-ExecutionPolicy Bypass` 运行同目录下的验证脚本（`run.bat smoke_settings.ps1`） | 无 |
 | `common.ps1` | 所有脚本共用的辅助函数（日志锚点、窗口查找、热键注入、配置备份恢复），不是独立用例 | 无 |
 | `smoke_capture.ps1` | 一次性截屏（0.2.0 通用 CLI）：`--publish capture.request --expect capture.done --fail capture.failed`，exit 0 且解析 stdout 的 `capture.done` JSON 取 `path`/`width`/`height`，再校验 PNG 落盘且尺寸 = 物理虚拟桌面 | capture.pipeline / screen_capture / image_saver |
@@ -60,6 +61,22 @@
 - 脚本用 `Check <名字> <条件>` 打 `[PASS]/[FAIL]`，结尾打印 `结果：N/M 通过`，
   有失败时 exit 1。
 - PowerShell 5.1 兼容：`.ps1` 是 **UTF-8 带 BOM**，不要用编辑器存成无 BOM。
+
+## 清理产物
+
+`clean.ps1` 用来把 gitignored 的一次性产物清掉（换任务 / 交接 / 排查"工作区为什么脏"时用）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/clean.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/clean.ps1 -All
+```
+
+- 默认清理：`build/verify/`、`build_number.txt`、仓库根 `*.obj`、`sdk/`、`dist/sdk/`；
+  `dist/*.zip`（宿主便携包 / SDK 发布资产）**保留**。
+- `-All` 额外清理 `build/Windows`、`build/Linux`（整目录；下次构建要全量重编，慎用）。
+- 每个目标路径先解析成绝对路径并确认在仓库根之下才删除；路径不存在就跳过，可反复执行。
+- `.gitignore` 已经忽略这些路径（`build/` 整体忽略、`sdk/`、`dist/`、根 `*.obj`），
+  所以清理不会改变 `git status` 里的源码改动。
 
 ## 新增一个验证脚本
 

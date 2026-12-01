@@ -35,10 +35,14 @@ set(PROJECT_VERSION_PATCH         0)
 set(PROJECT_VERSION_BUILD         0)      # 构建号，会被 build_number.txt 覆盖
 
 # --- 目录结构 ------------------------------------------------
+# 宿主实现：src/main.cpp（入口）+ src/host/（宿主实现）+ src/pluginTest/（--test-plugin 自检）。
+# include/ 根只放契约头（plugin_api.h / plugin_api/ / plugin_api_export.h）与插件侧工具头
+# （shot_plugin_helpers.h / shot_plugin_helpers/）；宿主内部头在 include/host/（含自检头
+# include/host/pluginTest/），不导出进 SDK（见 cmake/export_sdk.cmake）。
 set(SRC_DIR                       "src")
 set(INC_DIR                       "include")
 set(RESOURCE_DIR                  "files")
-set(VERSION_H_IN                  "${INC_DIR}/version.h.in")
+set(VERSION_H_IN                  "${INC_DIR}/host/version.h.in")
 
 # --- 可选特性 ------------------------------------------------
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -448,6 +452,10 @@ set(PLUGINS_OUTPUT_DIR "${APP_OUTPUT_DIR}/plugins")
 
 # ============================================================================
 #  13. 收集源文件
+#
+#  GLOB_RECURSE 覆盖 src/host/ 与 src/pluginTest/ 子目录、include/host/ 内部头；
+#  本 target 的 include 路径仍是 include/ 根，所以目录外的源码写
+#  `#include "host/xxx.h"`，include/host/ 内部的头文件写相对同目录的短名。
 # ============================================================================
 file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "${SRC_DIR}/*.cpp" "${SRC_DIR}/*.c")
 file(GLOB_RECURSE HEADERS CONFIGURE_DEPENDS "${INC_DIR}/*.hpp" "${INC_DIR}/*.h")

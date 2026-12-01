@@ -1,6 +1,6 @@
 // 语言包 → i18n_source_list 条目的合并与分块发布。
 //
-// 合并规则与宿主 mergeText 完全一致（src/hostListCatalog.cpp）：
+// 合并规则与宿主 mergeText 完全一致（src/host/hostListCatalog.cpp）：
 //   · 同一 (target, key, tag)：priority 大者胜；同 priority 时扫描顺序靠后者胜；
 //   · 语言声明（@language/<tag>）：同一 tag 取 priority/顺序更靠后的显示名与 fallback。
 // 必须在插件内先合并，原因见头文件：宿主按 (list, owner, id) 存条目，本插件只有
