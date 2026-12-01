@@ -12,7 +12,7 @@
 #    · 产物输出到包目录 plugins/opencv_provider/：opencv_provider.dll 旁边有
 #      runtime/（根 CMake 的 POST_BUILD 把 OpenCV + 编解码依赖 DLL 拷进来，
 #      Debug 用 *d.dll 变体）。宿主加载时把 runtime/ 加进 DLL 搜索路径，
-#      见 include/host/dllHandler.h 与 src/host/PluginManager.cpp。
+#      见 include/host/dllHandler.h 与 src/host/pluginManager.cpp。
 #    · 插件根目录（bin/plugins/）不放任何 OpenCV 运行库，避免在插件目录/宿主
 #      exe 旁边造出第二份 OpenCV。
 #

@@ -102,7 +102,7 @@ plugins/my_plugin/
 ### 2.3 编码与换行
 
 - **UTF-8 无 BOM**（注释、文档里有大量中文）；**LF**；文件末尾留一个换行。
-- CRLF 有 13 个固定成员：`.gitignore`、`.vscode/` 下 4 个 json、`CMakeLists.txt`、`CMakePresets.json`、`CMakeSettings.json`、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/PluginInstances/base.h`、`include/host/version.h.in`。其余文本文件是 LF。**编辑既有 CRLF 文件时保持 CRLF**；新文件一律 LF。
+- 仓库是**混合行尾**（历史原因）：`.gitignore`、`.vscode/` 下的 json、根 CMake/CMakePresets/CMakeSettings、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/host/version.h.in`、部分 `tools/verify/*.ps1`、`tools/package/*.ps1`、`plugins/long_capture/**`、`plugins/region_selector/**` 等是 CRLF；编辑既有文件时保持其现有行尾（用 `git ls-files --eol <path>` 确认），新文件一律 LF。
 - 不要用会改写编码的编辑器/工具保存中文文档。**提交前确认文件里没有 U+FFFD 替换字符**（历史上 `README.md` 就被写坏过一次「依赖驱动」），`git diff` 里出现 `�` 立刻修。
 
 ---
@@ -166,7 +166,7 @@ std::int32_t grayscale_process(void* self, ShotImage* image) {  // 自由函数 
   - `}  // extern "C"`
 - **行尾不留空格**（现存 2 处，见 §11）；**不要**在文件中留下空行块（连续 3 个空行）。
 - **包含顺序**（每组之间空一行）：
-  1. 自身头文件（`src/host/HostServices.cpp` 的第一行是 `"host/hostServices.h"`）
+  1. 自身头文件（`src/host/hostServices.cpp` 的第一行是 `"host/hostServices.h"`）
   2. 标准库 `<...>`，**字母序**
   3. 项目头文件 `"..."`，**字母序**
   - 契约头永远写 `"plugin_api.h"`（靠 target include 目录找到），不写相对路径。
@@ -296,7 +296,7 @@ bool readFromFile(const std::string& dllPath, std::string& error);
 
 - **C 边界只有返回码**：`0` = 成功；`1` = 参数/索引/格式不对；`2` = 对方结构太短；配置键不认识返回**负数**。**不要发明新的码值**，现有语义见 `plugin_api.h` 各结构体注释。
 - **内部 C++ 用 `bool`**，边界处再映射：`return m_ops->process(m_instance, &image) == 0;`
-- **异常绝不跨越 DLL 边界**。边界内的 `try/catch` 只出现在必须兜底的地方（`src/host/PluginManager.cpp:215-223` 加载 DLL、`plugins/settings_ui/src/settings_window.cpp` 的 `start()` 建线程），且 `catch (...)` 后就地转成返回码/`false`。
+- **异常绝不跨越 DLL 边界**。边界内的 `try/catch` 只出现在必须兜底的地方（`src/host/pluginManager.cpp:215-223` 加载 DLL、`plugins/settings_ui/src/settings_window.cpp` 的 `start()` 建线程），且 `catch (...)` 后就地转成返回码/`false`。
 - **失败不炸整个宿主**：加载失败 = 跳过一个插件并打日志（`document/METADATA.md:105-117` 的六步策略）。
 
 ### 6.3 内存与资源
@@ -344,11 +344,11 @@ if (SHOT_HAS_FIELD(image, ShotImage, pixel_format) &&
 
 **正例（现在的拆法）**：
 
-- `include/host/hostServices.h` + `src/host/HostServices.cpp`：宿主服务表、事件队列、日志/配置回调的转发；
+- `include/host/hostServices.h` + `src/host/hostServices.cpp`：宿主服务表、事件队列、日志/配置回调的转发；
 - `include/host/config.h` + `src/host/config.cpp`、`src/host/configItem.cpp`：`core::Config` / `core::ConfigItem`，只管配置读写；
 - `include/host/hostRuntime.h` + `src/host/hostRuntime.cpp`：运行期装配与生命周期锁，只做"把谁和谁装到一起、每轮做什么"；
 - `include/host/hostListCatalog.h` / `hostConfigurable.h` / `hostPluginRegistry.h` / `hostLogging.h`：列表目录、宿主设置、插件注册表、日志各一组文件；
-- `include/host/pluginManager.h` + `src/host/PluginManager.cpp`：只剩本职——扫描、依赖解析、加载/卸载。
+- `include/host/pluginManager.h` + `src/host/pluginManager.cpp`：只剩本职——扫描、依赖解析、加载/卸载。
 
 **新代码放哪里的三问**：
 
@@ -373,7 +373,7 @@ if (SHOT_HAS_FIELD(image, ShotImage, pixel_format) &&
   - 跨 TU 使用的具名函数 → 必须能在某个头文件里找到声明。
 - 判据：**接手的人只读 `.h` 就该知道这个类会做什么、用到哪些函数**；读 `.cpp` 时不该冒出
   "这函数从哪来的"。
-- 反例（现存，待收口）：`src/host/PluginManager.cpp` 的 `ShotVersion hostCoreVersion()` 没有在
+- 反例（现存，待收口）：`src/host/pluginManager.cpp` 的 `ShotVersion hostCoreVersion()` 没有在
   `include/host/pluginManager.h` 声明 → 应改为 `PluginManager` 的
   `private static ShotVersion hostCoreVersion();`。
 - 合法例外（必须在注释里说明为什么）：
@@ -530,7 +530,7 @@ shot_add_plugin(my_plugin
 | --- | --- | --- | --- |
 | 1 | `include/PluginInstances/base.h` | `postToPlugin` 空函数体、非 void 无返回 → MSVC **C4716**，整个工程编译不过 | 返回 `0`；子类用 `override` |
 | 2 | `include/PluginInstances/UIProvider.h` | 返回 `int32_t` 却 `return false;`（= 0 = 成功）；且漏 `const`，`override` 失配（C3668） | `0` = 已入队、`-1` = 失败；签名 `const override` 与基类一致 |
-| 3 | `include/host/hostServices.h`、`src/host/HostServices.cpp` | `boardcastEvent` / `g_boardcastQueue` 拼写错误 | `broadcastEvent` / `g_broadcastQueue` |
+| 3 | `include/host/hostServices.h`、`src/host/hostServices.cpp` | `boardcastEvent` / `g_boardcastQueue` 拼写错误 | `broadcastEvent` / `g_broadcastQueue` |
 | 4 | `include/PluginInstances/dllHandler.h`（原 `dllHander.h`） | 文件名拼写错；成员区 14 行多缩进 4 空格 | 已更名 `dllHandler.h`（含 `base.h` 与两份 README）；缩进已对齐 |
 | 5 | `pluginManager.h`、`plugin_meta.h`、`hostServices.h`、`base.h` | `namespace Plugin{` 缺空格、闭括号裸 `}` 或 `} //` | `namespace Plugin {` + `}  // namespace Plugin`（Host 同理） |
 | 6 | `include/shot_semver.h` | `Compare` 用 PascalCase、`to_string()const` 缺空格 | `compare()`、`to_string() const` |
@@ -585,7 +585,7 @@ shot_add_plugin(my_plugin
 2. `document/ABI_POLICY.md`——只追加规则与 interface 登记表。
 3. `include/plugin_api/basics.h` 开头的几段 banner——整个契约的三条纪律（版本、
    `plugin_api/plugin_info.h` 的元数据标记、`plugin_api/interfaces.h` 的 interface id 登记）。
-4. `src/host/PluginManager.cpp` 的 `loadPlugins()`——五个阶段的加载流程。
+4. `src/host/pluginManager.cpp` 的 `loadPlugins()`——五个阶段的加载流程。
 5. `include/host/config.h`、`include/host/hostServices.h`、`include/host/hostRuntime.h`、`include/host/hostListCatalog.h`——宿主基础设施（配置 / 服务表 / 运行期装配 / 列表目录），每件一个类或一组文件，是 §6.6 的范本；日志直接用 spdlog，初始化在 `Host::Logging`（`src/host/hostLogging.cpp`）。
 6. `plugins/example_processor/`（整个目录，尤其 `src/plugin_entry.cpp`）——最完整的插件模板。
 7. `document/METADATA.md`——元数据为什么只是"声明"。

@@ -40,7 +40,7 @@ v1 实现（禁用提供者时级联禁用消费者）方向搞反了，本轮�
 
 ## 2. 宿主改动（子代理 H2）
 
-范围：`src/PluginManager.cpp`、`include/pluginManager.h`、`src/hostListCatalog.cpp`、
+范围：`src/host/pluginManager.cpp`、`include/pluginManager.h`、`src/hostListCatalog.cpp`、
 `src/hostI18nText.cpp`（只删键）、`include/hostI18n.h` 如需。**不要**改 settings_ui、
 文档、其它插件。
 

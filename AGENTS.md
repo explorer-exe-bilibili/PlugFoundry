@@ -440,7 +440,7 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
   `tools/opencv-dynamic/vcpkg.json`；缺失时配置期自动 `vcpkg install --x-install-root`
   （可用 `-DSHOT_OPENCV_DYNAMIC_AUTO_INSTALL=OFF` 关掉后按提示手动装）。
 - 加载：包目录插件（`plugins/<pkg>/`）在 LoadLibrary 前把 `<pkg>/runtime` 加进 DLL 搜索路径
-  （`include/host/dllHandler.h` + `src/host/PluginManager.cpp`）；平铺插件行为不变。
+  （`include/host/dllHandler.h` + `src/host/pluginManager.cpp`）；平铺插件行为不变。
 - `--test-plugin` 支持包目录插件：被测 DLL 在包目录里时按 `<pkg>/<dll> + <pkg>/runtime/`
   结构复制进隔离目录，宿主按同一布局加载。
 - script_host（0.3.0）：vcpkg `lua` 在 `x64-windows-static-md` 下是静态库，直接链进
