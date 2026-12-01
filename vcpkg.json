@@ -1,7 +1,7 @@
 {
-  "name": "plugin-shot",
-  "version-string": "0.1.0",
-  "description": "Plugin-based screenshot tool with a stable C plugin ABI",
+  "name": "plugfoundry",
+  "version-string": "0.3.0",
+  "description": "PlugFoundry: plugin-based capture/automation tool with a stable C plugin ABI",
   "dependencies": [
     "nlohmann-json",
     {

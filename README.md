@@ -193,7 +193,7 @@
 │   ├── hostRuntime.h         # 宿主编排：PluginManager + 列表目录 + 注册表 + 能力代理 + 生命周期锁
 │   ├── hostCapabilityBroker.h # 通用能力代理：按 interface id 枚举已加载提供者（shot.host.capabilities）
 │   ├── config.h              # core::Config：JSON 配置文件读写
-│   └── PluginInstances/      # 宿主侧插件包装（base / ImageProcessor / LibProvider / ScreenCapture / ImageSaver；Generic 用 base）
+│   └── PluginInstances/      # 宿主侧插件实例基类 + UIProvider（处理器/采集/保存/库只记类型，自检直接查 ABI 表）
 ├── src/                      # 宿主实现与入口
 ├── plugins/                  # 每个子目录都是一个独立插件工程（当前 15 个）
 │   ├── capture_pipeline/     # 截图流水线插件（Generic；role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）

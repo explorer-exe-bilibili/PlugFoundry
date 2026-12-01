@@ -51,7 +51,7 @@ include/            宿主与契约头
   plugin_api/         ★ 契约正文，按主题一个子头（basics / interfaces / 各能力 / host_services /
                       module / abi_layout；不要嵌套子目录）
   shot_plugin_helpers/ 插件侧 C++ 封装（每类一个头，汇总头只 include）
-  PluginInstances/   宿主侧插件包装（ImageProcessor / ScreenCapture / ImageSaver / UIProvider / LibProvider）
+  PluginInstances/   宿主侧插件实例基类与 UIProvider（UI 生命周期需要）；处理器/采集/保存/库提供者只记类型，自检直接查 ABI 表
   hostRuntime.h      宿主编排（生命周期锁 + tick）
   hostCapabilityBroker.h 通用能力代理（shot.host.capabilities：按 interface id 枚举已加载提供者）
   hostListCatalog.h  通用列表服务实现
@@ -285,7 +285,7 @@ plugins/<name>/{CMakeLists.txt, metadata.json, README.md, include/, src/}
    `plugin_api/abi_layout.h`；汇总头 `plugin_api.h` 只 include，不用动；
 2. `SHOT_ABI_MINOR` +1；所有插件 `metadata.json` 的 `abi.minor` 可以不跟（校验只要求 ≤）；
 3. `document/ABI_POLICY.md` §4/§6 登记；
-4. 宿主 `PluginInstances/` 加包装 + `PluginManager::createPlugin` 识别 + `PluginType` 枚举；
+4. 宿主 `PluginManager::createPlugin` 识别能力并记 `PluginType`；只有 UI 能力需要 `UIProvider` 包装（init/deinit），处理器/采集/保存/库提供者不建包装，自检时直接查 ABI 表；
 5. 新插件实现它并在 README 写清线程/返回码语义。
 
 ### 5.7 UI 插件的热卸载要求（硬要求）

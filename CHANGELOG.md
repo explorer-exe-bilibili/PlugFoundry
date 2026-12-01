@@ -111,6 +111,7 @@
 - **设置页窄窗口文本**：插件表在 760×620@150% 下名称(id)/状态/脚本计数/版本/阶段数/
   失败原因用 UTF-8 安全截断 + 省略号，悬停显示全文 tooltip；描述/失败原因最多 3/2 行；
   列宽微调、无横向滚动条，宽窗口行为不变。
+- **宿主自检清理**：`--test-plugin` 不再依赖 `include/PluginInstances/` 里的 `ImageProcessor` / `ScreenCapture` / `ImageSaver` / `LibProvider` 实例包装类（它们是 0.2.0 流水线插件化后遗留的宿主侧包装）。宿主现在只记录 `PluginType`、为 UI 生命周期保留 `UIProvider` 包装；处理器/采集/保存/库提供者的能力检查改为在自检代码里直接 `query_interface` 查 ABI 表。`include/PluginInstances/` 只剩 `base.h` 与 `UIProvider.h`，`include/` 不再暴露流水线阶段相关的包装类。
 - **配置页脚本配置按脚本分组**：`script.host` 的配置项 key 是 `<脚本 id>/<配置键>`，
   现在按前缀分组渲染，每组标题显示脚本显示名 + 灰字脚本 id；不再把多个脚本的「启用」
   等配置项平铺成一长串无归属的表单。脚本列表读不到时用 id 兜底；其它 provider 的配置页

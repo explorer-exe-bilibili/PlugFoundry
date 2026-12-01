@@ -26,11 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "PluginInstances/ImageProcessor.h"
-#include "PluginInstances/ImageSaver.h"
-#include "PluginInstances/LibProvider.h"
-#include "PluginInstances/ScreenCapture.h"
-#include "PluginInstances/UIProvider.h"
+#include "PluginInstances/base.h"
 #include "pluginTest.h"
 #include "pluginTestChecks.h"
 #include "shot_semver.h"
@@ -92,7 +88,7 @@ bool imageLayoutUnchanged(const ShotImage& image, const std::vector<std::uint8_t
 }
 
 /** @brief image_processor：process 成功性、结构体字段不被篡改、行尾填充不被踩、1x1 不崩。 */
-void checkImageProcessor(const std::shared_ptr<Plugin::ImageProcessorInstance>& instance,
+void checkImageProcessor(const ShotImageProcessorV1* ops, void* self,
                          std::vector<PluginTestCheck>& checks) {
     std::vector<std::uint8_t> buffer;
     ShotImage image{};
@@ -102,7 +98,7 @@ void checkImageProcessor(const std::shared_ptr<Plugin::ImageProcessorInstance>& 
     bool processed = false;
     bool threw = false;
     try {
-        processed = instance->process(image);
+        processed = ops->process(self, &image) == 0;
     } catch (...) {
         threw = true;
     }
@@ -149,7 +145,7 @@ void checkImageProcessor(const std::shared_ptr<Plugin::ImageProcessorInstance>& 
     bool tinyOk = false;
     bool tinyThrew = false;
     try {
-        tinyOk = instance->process(tinyImage);
+        tinyOk = ops->process(self, &tinyImage) == 0;
     } catch (...) {
         tinyThrew = true;
     }
@@ -207,8 +203,8 @@ const char* savedFormatName(SavedFormat format) {
 }
 
 /** @brief image_saver：真落盘一张小图，检查存在/大小/魔数后清理。 */
-void checkImageSaver(const std::shared_ptr<Plugin::ImageSaverInstance>& instance,
-                     const fs::path& workDir, std::vector<PluginTestCheck>& checks) {
+void checkImageSaver(const ShotImageSaverV1* ops, void* self, const fs::path& workDir,
+                     std::vector<PluginTestCheck>& checks) {
     std::error_code ec;
     fs::create_directories(workDir, ec);
     if (ec) {
@@ -224,8 +220,8 @@ void checkImageSaver(const std::shared_ptr<Plugin::ImageSaverInstance>& instance
     std::int32_t saveResult = -1;
     bool threw = false;
     try {
-        saveResult = instance->save(image, workDir.string().c_str(), "plugin_test_shot", pathBuffer,
-                                    static_cast<std::uint32_t>(sizeof(pathBuffer)));
+        saveResult = ops->save(self, &image, workDir.string().c_str(), "plugin_test_shot",
+                               pathBuffer, static_cast<std::uint32_t>(sizeof(pathBuffer)));
     } catch (...) {
         threw = true;
     }
@@ -271,13 +267,14 @@ void checkImageSaver(const std::shared_ptr<Plugin::ImageSaverInstance>& instance
 }
 
 /** @brief screen_capture：describe 合理性 + 真抓一张（无显示环境返回 1 记 SKIP）。 */
-void checkScreenCapture(const std::shared_ptr<Plugin::ScreenCaptureInstance>& instance,
+void checkScreenCapture(const ShotScreenCaptureV1* ops, void* self,
                         std::vector<PluginTestCheck>& checks) {
     ShotCaptureInfo info{};
+    info.struct_size = sizeof(ShotCaptureInfo);
     std::int32_t describeResult = 2;
     bool threw = false;
     try {
-        describeResult = instance->describe(info);
+        describeResult = ops->describe(self, &info);
     } catch (...) {
         threw = true;
     }
@@ -338,7 +335,7 @@ void checkScreenCapture(const std::shared_ptr<Plugin::ScreenCaptureInstance>& in
     std::int32_t captureResult = 2;
     threw = false;
     try {
-        captureResult = instance->capture(image);
+        captureResult = ops->capture(self, &image);
     } catch (...) {
         threw = true;
     }
@@ -375,18 +372,18 @@ void checkScreenCapture(const std::shared_ptr<Plugin::ScreenCaptureInstance>& in
 }
 
 /** @brief lib_provider：库名与版本非空；版本不可解析只 WARN。 */
-void checkLibProvider(const std::shared_ptr<Plugin::LibProvider>& instance,
+void checkLibProvider(const ShotLibProviderV1* ops, void* self,
                       std::vector<PluginTestCheck>& checks) {
-    const ShotLibProviderV1* ops = instance->getLibOps();
-    if (ops == nullptr || ops->get_library_name == nullptr) {
+    if (ops == nullptr || !SHOT_HAS_FIELD(ops, ShotLibProviderV1, get_library_name) ||
+        ops->get_library_name == nullptr) {
         addPluginTestCheck(checks, "capability.lib_provider.name", PluginTestStatus::Fail,
-                           "实例被包装成 lib_provider，但函数表缺少 get_library_name");
+                           "类型标记是 lib_provider，但函数表缺少 get_library_name");
         return;
     }
     const char* libraryName = nullptr;
     bool threw = false;
     try {
-        libraryName = ops->get_library_name(instance->nativeHandle());
+        libraryName = ops->get_library_name(self);
     } catch (...) {
         threw = true;
     }
@@ -401,7 +398,20 @@ void checkLibProvider(const std::shared_ptr<Plugin::LibProvider>& instance,
                        nameOk ? std::string("库名：") + libraryName
                               : "get_library_name 返回空（依赖提供者必须报告库名）");
 
-    const std::string version = instance->getLibraryVersion();
+    std::string version;
+    if (SHOT_HAS_FIELD(ops, ShotLibProviderV1, get_library_version) &&
+        ops->get_library_version != nullptr) {
+        try {
+            const char* text = ops->get_library_version(self);
+            if (text != nullptr) {
+                version = text;
+            }
+        } catch (...) {
+            addPluginTestCheck(checks, "capability.lib_provider.version", PluginTestStatus::Fail,
+                               "get_library_version 抛出 C++ 异常（契约要求异常不得跨 DLL 边界）");
+            return;
+        }
+    }
     if (version.empty()) {
         addPluginTestCheck(checks, "capability.lib_provider.version", PluginTestStatus::Fail,
                            "get_library_version 返回空（依赖版本校验需要它）");
@@ -426,44 +436,54 @@ void runCapabilityChecks(const std::shared_ptr<Plugin::PluginBase>& instance,
     }
     switch (instance->getType()) {
         case PluginType::ImageProcessor: {
-            const auto typed = std::dynamic_pointer_cast<Plugin::ImageProcessorInstance>(instance);
-            if (typed == nullptr) {
-                addPluginTestCheck(checks, "capability.image_processor",
-                                   PluginTestStatus::Fail,
-                                   "类型标记是 image_processor，但实例无法转换成对应包装类");
+            const auto* ops = static_cast<const ShotImageProcessorV1*>(
+                instance->queryInterface(SHOT_IFACE_IMAGE_PROCESSOR, 1));
+            if (ops == nullptr || !SHOT_HAS_FIELD(ops, ShotImageProcessorV1, process) ||
+                ops->process == nullptr) {
+                addPluginTestCheck(checks, "capability.image_processor", PluginTestStatus::Fail,
+                                   "类型标记是 image_processor，但 query_interface 拿不到完整的 "
+                                   "shot.image_processor 表（缺 process）");
                 return;
             }
-            checkImageProcessor(typed, checks);
+            checkImageProcessor(ops, instance->nativeHandle(), checks);
             return;
         }
         case PluginType::ImageSaver: {
-            const auto typed = std::dynamic_pointer_cast<Plugin::ImageSaverInstance>(instance);
-            if (typed == nullptr) {
+            const auto* ops = static_cast<const ShotImageSaverV1*>(
+                instance->queryInterface(SHOT_IFACE_IMAGE_SAVER, 1));
+            if (ops == nullptr || !SHOT_HAS_FIELD(ops, ShotImageSaverV1, save) ||
+                ops->save == nullptr) {
                 addPluginTestCheck(checks, "capability.image_saver", PluginTestStatus::Fail,
-                                   "类型标记是 image_saver，但实例无法转换成对应包装类");
+                                   "类型标记是 image_saver，但 query_interface 拿不到完整的 "
+                                   "shot.image_saver 表（缺 save）");
                 return;
             }
-            checkImageSaver(typed, fs::path(workDir) / "saver", checks);
+            checkImageSaver(ops, instance->nativeHandle(), fs::path(workDir) / "saver", checks);
             return;
         }
         case PluginType::ScreenCapture: {
-            const auto typed = std::dynamic_pointer_cast<Plugin::ScreenCaptureInstance>(instance);
-            if (typed == nullptr) {
+            const auto* ops = static_cast<const ShotScreenCaptureV1*>(
+                instance->queryInterface(SHOT_IFACE_SCREEN_CAPTURE, 1));
+            if (ops == nullptr || !SHOT_HAS_FIELD(ops, ShotScreenCaptureV1, capture) ||
+                ops->describe == nullptr || ops->capture == nullptr) {
                 addPluginTestCheck(checks, "capability.screen_capture", PluginTestStatus::Fail,
-                                   "类型标记是 screen_capture，但实例无法转换成对应包装类");
+                                   "类型标记是 screen_capture，但 query_interface 拿不到完整的 "
+                                   "shot.screen_capture 表（缺 describe/capture）");
                 return;
             }
-            checkScreenCapture(typed, checks);
+            checkScreenCapture(ops, instance->nativeHandle(), checks);
             return;
         }
         case PluginType::Lib: {
-            const auto typed = std::dynamic_pointer_cast<Plugin::LibProvider>(instance);
-            if (typed == nullptr) {
+            const auto* ops = static_cast<const ShotLibProviderV1*>(
+                instance->queryInterface(SHOT_IFACE_LIB_PROVIDER, 1));
+            if (ops == nullptr) {
                 addPluginTestCheck(checks, "capability.lib_provider", PluginTestStatus::Fail,
-                                   "类型标记是 lib_provider，但实例无法转换成对应包装类");
+                                   "类型标记是 lib_provider，但 query_interface 拿不到 "
+                                   "shot.lib_provider 表");
                 return;
             }
-            checkLibProvider(typed, checks);
+            checkLibProvider(ops, instance->nativeHandle(), checks);
             return;
         }
         case PluginType::UIProvider:

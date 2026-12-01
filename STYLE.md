@@ -71,7 +71,7 @@
 | 契约头（纯 C，跨 DLL） | snake_case | `plugin_api.h` `plugin_api_export.h` |
 | 契约相邻的共享头（C++） | snake_case | `shot_plugin_helpers.h`（汇总头）、`shot_plugin_helpers/shot_logger.h` `shot_plugin_helpers/shot_config.h`（每类一个）、`plugin_meta.h` `plugin_requirement.h` `shot_semver.h` |
 | 宿主内部头 | lowerCamelCase | `dllHandler.h` `hostServices.h` `pluginManager.h` `configItem.h` `hostRuntime.h` `hostListCatalog.h` |
-| 宿主包装类 | PascalCase，放 `include/PluginInstances/` | `ImageProcessor.h` `LibProvider.h` `UIProvider.h`（`base.h` 是唯一例外，保留） |
+| 宿主包装类 | PascalCase，放 `include/PluginInstances/`；只保留 `UIProvider.h`（UI 生命周期）与 `base.h`，不要给处理器/采集/保存/库提供者再建宿主包装 | `base.h` 是唯一小写例外 |
 | 插件目录 | snake_case，**目录名 = CMake 目标名 = DLL 名 = 命名空间名** | `plugins/example_processor/` → `example_processor.dll` → `namespace example_processor` |
 | 插件源文件 | snake_case，一个能力一个文件 | `src/plugin_entry.cpp` `src/grayscale.cpp` `src/invert.cpp` |
 | CMake 模块 | 新文件用 snake_case | `cmake/copy_runtime_deps.cmake` `cmake/ShotPlugin.cmake`（既有 PascalCase 保持不动） |

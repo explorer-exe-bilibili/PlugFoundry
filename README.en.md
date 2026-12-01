@@ -208,7 +208,7 @@ capability. Screenshots are the current main line.
 │   ├── hostRuntime.h         # host wiring: PluginManager + list catalog + registry + capability broker + lifecycle lock
 │   ├── hostCapabilityBroker.h # generic capability broker: enumerates loaded providers per interface id (shot.host.capabilities)
 │   ├── config.h              # core::Config: JSON configuration file
-│   └── PluginInstances/      # host-side wrappers (base / ImageProcessor / LibProvider / ScreenCapture / ImageSaver; Generic uses base)
+│   └── PluginInstances/      # host-side instance base + UIProvider (processor/capture/saver/lib only record type; self-test queries ABI tables directly)
 ├── src/                      # host implementation and entry point
 ├── plugins/                  # every subdirectory is a standalone plugin project (15 today)
 │   ├── capture_pipeline/     # screenshot pipeline plugin (Generic; role=pipeline_host, consumes capture/process/save; contributes --capture aliases and two tray commands)

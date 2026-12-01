@@ -14,11 +14,8 @@
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
-#include "PluginInstances/ImageProcessor.h"
-#include "PluginInstances/ImageSaver.h"
-#include "PluginInstances/LibProvider.h"
-#include "PluginInstances/ScreenCapture.h"
 #include "PluginInstances/UIProvider.h"
+#include "PluginInstances/base.h"
 #include "config.h"
 #include "hostI18n.h"
 #include "hostServices.h"
@@ -437,8 +434,10 @@ PluginManager::CreatedPlugin PluginManager::createPlugin(const std::shared_ptr<D
     if (imageProcessorOps != nullptr &&
         SHOT_HAS_FIELD(imageProcessorOps, ShotImageProcessorV1, process) &&
         imageProcessorOps->process != nullptr) {
-        created.instance = std::make_shared<ImageProcessorInstance>(
-            dll, module, instance, id, displayName, version, imageProcessorOps);
+        // 处理器不需要宿主侧包装：PluginManager 只记录"它是什么类型"，
+        // 具体能力调用由 broker / 自检直接查 ABI 表（见 pluginTestCapabilities.cpp）。
+        created.instance = std::make_shared<PluginBase>(dll, module, instance, id, displayName,
+                                                        version, PluginType::ImageProcessor);
         return created;
     }
 
@@ -457,8 +456,8 @@ PluginManager::CreatedPlugin PluginManager::createPlugin(const std::shared_ptr<D
                     created.libVersion = libVersion;
                 }
             }
-            created.instance = std::make_shared<LibProvider>(
-                dll, module, instance, id, displayName, version, libOps);
+            created.instance = std::make_shared<PluginBase>(dll, module, instance, id, displayName,
+                                                            version, PluginType::Lib);
             return created;
         }
     }
@@ -485,8 +484,8 @@ PluginManager::CreatedPlugin PluginManager::createPlugin(const std::shared_ptr<D
     if (screenCaptureOps != nullptr &&
         SHOT_HAS_FIELD(screenCaptureOps, ShotScreenCaptureV1, capture) &&
         screenCaptureOps->describe != nullptr && screenCaptureOps->capture != nullptr) {
-        created.instance = std::make_shared<ScreenCaptureInstance>(
-            dll, module, instance, id, displayName, version, screenCaptureOps);
+        created.instance = std::make_shared<PluginBase>(dll, module, instance, id, displayName,
+                                                        version, PluginType::ScreenCapture);
         return created;
     }
 
@@ -495,8 +494,8 @@ PluginManager::CreatedPlugin PluginManager::createPlugin(const std::shared_ptr<D
         : static_cast<const ShotImageSaverV1*>(query(instance, SHOT_IFACE_IMAGE_SAVER, 1));
     if (imageSaverOps != nullptr && SHOT_HAS_FIELD(imageSaverOps, ShotImageSaverV1, save) &&
         imageSaverOps->save != nullptr) {
-        created.instance = std::make_shared<ImageSaverInstance>(
-            dll, module, instance, id, displayName, version, imageSaverOps);
+        created.instance = std::make_shared<PluginBase>(dll, module, instance, id, displayName,
+                                                        version, PluginType::ImageSaver);
         return created;
     }
 
