@@ -68,7 +68,7 @@ sha256sum -c plugfoundry-sdk-<ver>-win64.zip.sha256
 ```json
 {
   "schema": 1, "kind": "core", "sdk_version": "0.3.0",
-  "host_min_version": "0.3.0",
+  "host_min_version": "0.2.0",
   "abi": { "major": 2, "minor": 1 },
   "contract_sha256": "…", "platform": "win64", "arch": "x64",
   "opencv_overlay": true, "files": [ { "path": "include/plugin_api.h", "sha256": "…" } ]

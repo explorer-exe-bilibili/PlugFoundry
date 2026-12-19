@@ -315,7 +315,7 @@ Ubuntu 26（Wayland）上都已跑通核心链路——整屏截图、区域框�
 热键（X11 `XGrabKey`）、D-Bus 触发（Wayland）、剪贴板、通知、设置页、语言包与托盘；均为单显示器
 环境，X11 多显示器 / 多 X screen / 负坐标尚未验证。`SHOT_ENABLE_OPENCV=OFF` 也实测通过。
 macOS **未在真机验证**（只做过代码审计）。Windows 是主要开发与验证平台，全量构建 exit 0，
-8 个 e2e/冒烟脚本全绿（见「平台」）。
+e2e/冒烟脚本全绿（见「平台」）。
 
 **Linux 产物需按目标发行版构建（glibc 版本约束）**：`.so` 链接的是构建机上的 glibc 与系统库，
 不能跨发行版共用。本仓库 `build/Linux` 当前由 WSL Ubuntu 24.04（glibc 2.39）构建，产物最高只
@@ -805,7 +805,7 @@ macOS 全部（CI 的 macOS job 已能通过 configure/build，但没有真机�
 
 | 平台 | 状态 |
 | --- | --- |
-| Windows（MSVC x64） | ✅ 主要开发与验证平台（含双屏混合 DPI、插件启停、采集/保存/通知/剪贴板/热键/区域框选；本轮 8 个 e2e/冒烟脚本全绿）；本轮新增确认区域截图悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸、长截图完整交互（选窗口 → 滚动 → HUD → 保存）、通知点击行为与应用名短名、官方 zh-TW 语言包加载；0.2.0 把采集编排搬进 `plugins/capture_pipeline` 插件，CLI 改为通用 `--publish` + 插件别名；长截图随包分发但默认在插件列表里禁用（实验特性） |
+| Windows（MSVC x64） | ✅ 主要开发与验证平台（含双屏混合 DPI、插件启停、采集/保存/通知/剪贴板/热键/区域框选；本轮 e2e/冒烟脚本全绿）；本轮新增确认区域截图悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸、长截图完整交互（选窗口 → 滚动 → HUD → 保存）、通知点击行为与应用名短名、官方 zh-TW 语言包加载；0.2.0 把采集编排搬进 `plugins/capture_pipeline` 插件，CLI 改为通用 `--publish` + 插件别名；长截图随包分发但默认在插件列表里禁用（实验特性） |
 | Linux（WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`） | ✅ 编译通过（构建环境）：configure + build 通过（0 warning），产出 `PlugFoundry` 与 14 个 `.so`（`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray`（SNI）/ `hotkey`（含 X11 分支）/ `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator` / `script_host` / `capture_pipeline`）；`--help` 退出 0；真机功能验证见下面两行。`SHOT_ENABLE_OPENCV=OFF` 也通过；产物 glibc 上限见上文 |
 | Linux（Wayland，默认目标） | ✅ 已验证（Ubuntu 26 真机，单显示器）：portal ScreenCast 整屏截图（含系统授权弹窗）；门户定格图 + 自有窗口拖选的 B 方案框选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板；隐藏后先 `glfwPollEvents`、编码在工作线程）；`session_control` 的 D-Bus 触发；剪贴板（经 XWayland 桥接）；libnotify 通知；设置页（页签/插件页/枚举多语言）；语言包切换；托盘（SNI + dbusmenu，顶栏图标/菜单正常）。剩余：窗口悬停吸附属协议限制（不提供）、多屏 / HiDPI 拼接未实现。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux（X11，第二优先） | ✅ 已验证（Ubuntu 24.04 真机，单显示器/单 X screen）：整屏采集（Ctrl+Alt+S / D-Bus）；`XGrabKey` 热键（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O）；框选覆盖层（XComposite 背景快照，不再灰遮罩、覆盖层高于顶栏/dock、悬停窗口吸附、顶栏/dock 与四角吸附=全屏、单击截窗、拖框、Esc 取消、确认后保存+剪贴板）；libnotify 通知（标题/正文、应用名正确、点击打开）；剪贴板；设置页；语言包；D-Bus 触发；托盘（顶栏图标/菜单）。剩余：多显示器 / 多 X screen / 负坐标未验证。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
