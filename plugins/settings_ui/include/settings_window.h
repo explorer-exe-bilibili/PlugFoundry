@@ -23,7 +23,9 @@ namespace settings_ui {
  *
  * @note 实现拆在 src/settings_window.cpp（生命周期/事件循环）、
  *       settings_graphics.cpp（ImGui 后端 + 字体/DPI + 渲染）、
- *       settings_geometry.cpp（窗口几何持久化）、settings_dialog.cpp（原生文件对话框）。
+ *       settings_geometry.cpp（窗口几何持久化）、settings_icon.cpp（Windows 窗口图标，
+ *       与托盘同源：`tray.main/icon` → `IDI_ICON1` → `IDI_APPLICATION`）、
+ *       settings_dialog.cpp（原生文件对话框）。
  */
 class SettingsWindow {
 public:

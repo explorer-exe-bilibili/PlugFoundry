@@ -1,6 +1,7 @@
 // settings_window —— SettingsWindow 的生命周期与窗口线程：建/停窗口、GLFW 事件循环、
 // 事件队列、显示/隐藏。窗口与 ImGui 的渲染在 settings_graphics.cpp，窗口几何在
-// settings_geometry.cpp，ABI 胶水在 plugin_entry.cpp，文件对话框在 settings_dialog.cpp。
+// settings_geometry.cpp，窗口图标在 settings_icon.cpp，ABI 胶水在 plugin_entry.cpp，
+// 文件对话框在 settings_dialog.cpp。
 //
 // 线程模型（对应 document/EVENT_BUS.md）：
 //   · 宿主只调 init / deinit / post_to_plugin，从不接触窗口句柄；
@@ -25,6 +26,7 @@
 #include "imgui.h"
 #include "plugin_entry.h"
 #include "settings_dialog.h"
+#include "settings_icon.h"
 #include "settings_window_impl.h"
 #include "shot_plugin_helpers.h"
 
@@ -467,6 +469,10 @@ bool SettingsWindow::Impl::createWindow() {
     glfwSetWindowContentScaleCallback(window, &Impl::onContentScale);
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);  // 有垂直同步就开；没有也只是多画几帧，不影响功能
+    // Windows 上 GLFW 建的窗口默认带系统默认图标：建窗后立刻按与托盘相同的来源
+    // 设置一次（此时宿主可能还没 apply_stored，已存的自定义图标等打开窗口前再复核）。
+    icon = std::make_unique<SettingsIcon>();
+    refreshWindowIcon();
     return true;
 }
 
@@ -476,6 +482,11 @@ void SettingsWindow::Impl::shutdownGlfw() {
     if (window != nullptr) {
         glfwDestroyWindow(window);
         window = nullptr;
+    }
+    if (icon != nullptr) {
+        // 窗口已经销毁：从文件加载的自有图标必须 DestroyIcon；宿主/系统共享图标不释放。
+        icon->release();
+        icon.reset();
     }
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -531,6 +542,9 @@ void SettingsWindow::Impl::drainEvents() {
             showWindow();
         } else if (event.name == kTopicConfigApplied) {
             panel.onConfigApplied();
+            // 配置已落盘（可能是别的插件触发的 config.applied）：按与托盘相同口径重读
+            // `tray.main/icon`，来源真的变了才切换窗口图标；同源时什么都不做。
+            refreshWindowIcon();
         } else if (event.name == kTopicPluginsChanged) {
             panel.onPluginsChanged(event.payload);
         } else if (event.name == kTopicListsChanged) {
@@ -595,6 +609,13 @@ void SettingsWindow::Impl::updateWindowTitle() {
     glfwSetWindowTitle(window, title.c_str());
 }
 
+void SettingsWindow::Impl::refreshWindowIcon() {
+    if (window == nullptr || icon == nullptr) {
+        return;  // 还没有窗口（init 失败 / 还没建好）：没有可设置图标的对象
+    }
+    icon->apply(host, window);
+}
+
 void SettingsWindow::Impl::showWindow() {
     if (window == nullptr || !imguiInitialized) {
         return;
@@ -606,6 +627,9 @@ void SettingsWindow::Impl::showWindow() {
         // 恢复几何可能把窗口搬到另一块显示器（150% → 100%）：按目标显示器的
         // content scale 重建 ImGui 样式/字号，再显示，第一帧就是对的缩放。
         refreshDpiScale();
+        // 打开前复核窗口图标：建隐藏窗口时宿主可能还没 apply_stored，已存的自定义图标
+        // 那一刻读不到；显示前补一次，来源没变时不会重设。
+        refreshWindowIcon();
         glfwShowWindow(window);
         visible = true;
         shot::Logger(host).info("settings_ui：设置窗口已显示");

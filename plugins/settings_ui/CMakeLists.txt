@@ -70,6 +70,7 @@ shot_add_plugin(${SHOT_PLUGIN_NAME}
                  src/settings_window.cpp
                  src/settings_graphics.cpp
                  src/settings_geometry.cpp
+                 src/settings_icon.cpp
                  src/settings_dialog.cpp
                  src/settings_panel.cpp
                  src/settings_model.cpp

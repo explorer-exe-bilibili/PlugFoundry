@@ -10,10 +10,11 @@
 //  ImGui 是跨平台库（不是平台头），这里为了保存"未缩放的默认样式" include 了
 //  imgui.h；它本来就通过 settings_panel_impl.h 进入本插件的内部头（同一依赖）。
 //
-//  定义按职责拆成三个 .cpp：
+//  定义按职责拆成四个 .cpp：
 //    settings_window.cpp   —— 生命周期 / 窗口线程 / GLFW 事件循环 / 事件队列
 //    settings_graphics.cpp —— GLFW 窗口 + ImGui 后端 + 字体与 DPI + 每帧渲染
 //    settings_geometry.cpp —— 窗口几何持久化与屏幕内 clamp
+//    settings_icon.cpp     —— Windows 窗口图标（与托盘同源；独立成类 SettingsIcon）
 //  原生文件对话框在 settings_dialog.cpp（不依赖窗口句柄，单独一个内部模块）。
 // ============================================================================
 
@@ -40,6 +41,8 @@ class I18n;  // 前置声明：多语言对象只在 .cpp 里构造/销毁，内
 }  // namespace shot
 
 namespace settings_ui {
+
+class SettingsIcon;  // 前置声明：图标模块的头只被 settings_window.cpp / settings_icon.cpp 包含
 
 /** @brief 窗口默认宽度（逻辑像素）。 */
 inline constexpr int kDefaultWindowWidth = 760;
@@ -98,6 +101,9 @@ struct SettingsWindow::Impl {
 
     // ---- 以下只在 UI 线程（GLFW 的主线程）上访问 ----
     GLFWwindow* window = nullptr;
+    // Windows 窗口图标（来源与托盘一致：tray.main/icon → IDI_ICON1 → IDI_APPLICATION）。
+    // 只在 UI 线程使用；建窗后创建，窗口销毁后 release/reset（见 settings_icon.cpp）。
+    std::unique_ptr<SettingsIcon> icon;
     bool imguiInitialized = false;
     bool visible = false;
     bool escHideRequested = false;  // 键盘回调只置位，隐藏动作在事件循环里做
@@ -120,6 +126,13 @@ struct SettingsWindow::Impl {
     void requestQuit();  // 任意线程可调：置退出标记并唤醒事件循环
     void showWindow();
     void hideWindow();
+    /**
+     * @brief 按当前托盘 `icon` 配置刷新窗口图标（只在 UI 线程调用）。
+     *
+     * 建窗后、打开窗口前与收到 config.applied 后各调一次：插件加载时宿主还没
+     * apply_stored，建窗那一刻未必读得到已存配置；来源没变时 SettingsIcon 不会重设图标。
+     */
+    void refreshWindowIcon();
 
     /**
      * @brief 按当前界面语言刷新窗口标题（任务栏/窗口管理器中可见）。

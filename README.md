@@ -139,7 +139,7 @@
 | 运行库提供者 `shot.lib_provider`（`PluginType::Lib`） | ✅ 可用（`plugins/opencv_provider` 把 OpenCV 带进进程） |
 | UI 提供者 `shot.ui_provider`（窗口/托盘/热键/覆盖层由插件自己创建） | ✅ 可用（`plugins/settings_ui`、`plugins/tray`、`plugins/hotkey`、`plugins/region_selector`） |
 | 插件配置 `shot.configurable`（插件声明，宿主聚成 `config_list`、事件驱动写值 / 存盘 / 回灌） | ✅ 可用（`document/SETTINGS.md`） |
-| 设置页插件 `plugins/settings_ui`（读 `config_list`，ImGui + GLFW + OpenGL3，描述符驱动表单；双屏 150%+100% DPI 已验证） | ✅ 可用（跨平台；Windows / Linux 已验证） |
+| 设置页插件 `plugins/settings_ui`（读 `config_list`，ImGui + GLFW + OpenGL3，描述符驱动表单；双屏 150%+100% DPI 已验证；Windows 窗口图标与托盘同源：`tray.main/icon` → 宿主 `IDI_ICON1` → 系统默认，打开前与 `config.applied` 后按需切换） | ✅ 可用（跨平台；Windows / Linux 已验证） |
 | 托盘入口 `plugins/tray`（`tray_command_list` 数据驱动菜单：core 两项（打开设置 / 退出）+ 插件贡献（截屏 / 区域截屏由 `capture.pipeline` 贡献）；Windows 用 Win32 托盘，图标默认宿主命名资源 `IDI_ICON1`、可用 `icon` 换 `.ico`；Linux 用 StatusNotifierItem + `com.canonical.dbusmenu`（GDBus / 系统 `gio-2.0`），图标取自桌面主题，已在 Ubuntu 顶栏真机验证（图标/菜单正常）） | ✅ 可用（Windows / Linux） |
 | 通知插件 `plugins/notify`（截屏成功/失败气泡，隐藏占位图标；配置 enabled / show_on_success / show_on_error / sound；Linux 用 libnotify，已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
 | 剪贴板插件 `plugins/clipboard`（订阅 `capture.done` → CF_DIB / 可选 CF_HDROP；配置 enabled / also_file_drop；Linux 走 X11 selection（X11 直连 / Wayland 经 XWayland 桥接），已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
@@ -611,6 +611,11 @@ schema**，运行期用 `lists.add` 注册、宿主用 `lists.changed` 通知；
   （BOOL / INT / FLOAT / STRING / ENUM / COLOR / PATH）；写值走 `lists.update`、落盘走
   `lists.commit`（带 `tag` 的事件往返，逐项结果回 `lists.updated` / `config.applied`）；
   窗口的 DPI / 多屏行为见「多显示器与 DPI」与 `document/SETTINGS.md` §6.1；
+- Windows 上设置窗口的标题栏 / 任务栏 / Alt-Tab 图标与托盘同源：优先托盘的 `icon` 配置
+  （`tray.main/icon` 的 `.ico`），为空或加载失败则回退宿主命名资源 `IDI_ICON1`，再退系统
+  默认 `IDI_APPLICATION`；打开窗口前与 `config.applied` 后重读配置，来源变化才切换，文件
+  图标的自有句柄在切换 / 销毁窗口时释放（见 `document/SETTINGS.md` §6、
+  `plugins/settings_ui/README.md` §3.1）；
 - 插件页是**分组树**（0.3.0）：一级组 = `role: "pipeline_host"` 的插件，组内按 `consumes`
   分能力小节（采集/处理/保存…），其它插件归「公共插件」；被多条流水线命中的共享提供者在
   每条下都显示、灰字「共享」、勾选状态同步；`script.host` 本体固定在公共插件一行，脚本子项

@@ -155,7 +155,7 @@ capability. Screenshots are the current main line.
 | Runtime provider `shot.lib_provider` (`PluginType::Lib`) | ✅ working (`plugins/opencv_provider` brings OpenCV into the process) |
 | UI provider `shot.ui_provider` (windows/tray/hotkeys/overlay owned by the plugin itself) | ✅ working (`plugins/settings_ui`, `plugins/tray`, `plugins/hotkey`, `plugins/region_selector`) |
 | Plugin configuration `shot.configurable` (plugin declares; the host aggregates into `config_list`, event-driven writes / persistence / feed-back) | ✅ working (`document/SETTINGS.md`) |
-| Settings window plugin `plugins/settings_ui` (reads `config_list`; ImGui + GLFW + OpenGL3, descriptor-driven; dual-screen 150%+100% DPI verified) | ✅ working (cross-platform; verified on Windows / Linux) |
+| Settings window plugin `plugins/settings_ui` (reads `config_list`; ImGui + GLFW + OpenGL3, descriptor-driven; dual-screen 150%+100% DPI verified; on Windows the window icon follows the tray source: `tray.main/icon` → host `IDI_ICON1` → system default, refreshed before showing and on `config.applied` when it changes) | ✅ working (cross-platform; verified on Windows / Linux) |
 | Tray entry `plugins/tray` (menu driven by `tray_command_list`: two core items + plugin contributions — `capture.pipeline` contributes capture / region capture; Windows uses the Win32 tray, icon defaults to the host's named resource `IDI_ICON1` and `icon` accepts a `.ico`; Linux uses StatusNotifierItem + `com.canonical.dbusmenu` over GDBus / system `gio-2.0`, icon comes from the desktop theme, verified on real hardware in the Ubuntu top bar (icon/menu work)) | ✅ working (Windows / Linux) |
 | Notification plugin `plugins/notify` (success/failure balloons via a hidden placeholder icon; config items `enabled` / `show_on_success` / `show_on_error` / `sound`; Linux uses libnotify, verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Clipboard plugin `plugins/clipboard` (subscribes to `capture.done` → CF_DIB / optional CF_HDROP; config items `enabled` / `also_file_drop`; Linux uses an X11 selection (direct on X11 / through XWayland on Wayland), verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
@@ -669,6 +669,12 @@ host has no main window:
   writes go through `lists.update` and persistence through `lists.commit` (tagged event round trips,
   per-item results via `lists.updated` / `config.applied`); window DPI / multi-monitor behaviour is
   described in "Multi-monitor and DPI" and `document/SETTINGS.md` §6.1;
+- on Windows the settings window's title bar / taskbar / Alt-Tab icon shares the tray source: the
+  tray `icon` config first (`tray.main/icon` `.ico`), falling back to the host's named resource
+  `IDI_ICON1` when empty or unloadable, then to the system default `IDI_APPLICATION`; the config is
+  re-read before showing the window and on `config.applied`, switching only when the source changes,
+  and the owned file-icon handle is released on switch / window destruction (`document/SETTINGS.md`
+  §6, `plugins/settings_ui/README.md` §3.1);
 - the plugin page is a **grouped tree** (0.3.0): top-level groups are `role: "pipeline_host"`
   plugins, with capability sections derived from `consumes` (capture/process/save/…), and the
   remaining plugins under "Public plugins"; a provider shared by several pipelines appears under

@@ -39,7 +39,7 @@
 | `common.ps1` | 所有脚本共用的辅助函数（日志锚点、窗口查找、热键注入、配置备份恢复），不是独立用例 | 无 |
 | `smoke_capture.ps1` | 一次性截屏（0.2.0 通用 CLI）：`--publish capture.request --expect capture.done --fail capture.failed`，exit 0 且解析 stdout 的 `capture.done` JSON 取 `path`/`width`/`height`，再校验 PNG 落盘且尺寸 = 物理虚拟桌面 | capture.pipeline / screen_capture / image_saver |
 | `smoke_cursor_capture.ps1` | 抓屏合成鼠标光标：光标在两个已知位置各截一张（`--capture` 别名，由 capture.pipeline 插件贡献），断言两次图在对应位置附近像素不同、尺寸 = 物理虚拟桌面 | screen_capture（`include_cursor`）、capture.pipeline |
-| `smoke_settings.ps1` | `--settings`：设置窗口出现、可见、能截到画面、日志无 error（窗口查找语言无关） | settings_ui |
+| `smoke_settings.ps1` | `--settings`：设置窗口出现、可见、能截到画面、Windows 窗口 big/small 图标已设置且与日志声明的来源（`tray.main/icon` 文件 / 宿主 `IDI_ICON1` / 系统默认）像素哈希一致、日志无 error（窗口查找语言无关） | settings_ui |
 | `smoke_settings_i18n.ps1` | 多语言冒烟：写 `core/language=en-US` → `--settings` 截图（英文标题/画面）+ 日志锚点 `界面语言 = en-US`；切回 `zh-CN` 再截图 + 锚点；结束恢复 config | settings_ui、宿主 i18n |
 | `smoke_i18n_translator.ps1` | 外部语言包：翻译插件扫描官方/用户目录，贡献 `@language/` 与 `target` 条目；断言语言目录出现、`i18n_list` 重建、托盘 label 用包内译文（用户包覆盖官方）、坏包只 WARN、关闭插件后回退内置文案 | translator、宿主 i18n |
 | `smoke_region_window.ps1` | 区域框选：悬停到目标窗口后选框吸附（截图像素抽检边框/折角是主题色 `#4C9AFF`）、单击截出的尺寸 = 目标窗口 DWM 扩展边界、拖动截出的尺寸 ≈ 拖动矩形；脚本自己开/关一个标题唯一的 cmd 窗口并恢复 config | region_selector、capture_pipeline、宿主 `core/theme_color` |

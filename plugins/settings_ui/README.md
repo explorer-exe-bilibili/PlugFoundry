@@ -25,12 +25,14 @@ plugins/settings_ui/
 │   ├── settings_panel.h            # SettingsPanel 公共接口（PIMPL，不含模型细节）
 │   ├── settings_window_impl.h      # 内部头：SettingsWindow::Impl 与窗口内部类型
 │   ├── settings_panel_impl.h       # 内部头：SettingsPanel::Impl 与设置页模型
+│   ├── settings_icon.h             # 内部头：Windows 窗口图标（来源 / 所有权 / 刷新，与托盘同源）
 │   └── settings_dialog.h           # 内部头：原生文件/目录对话框（NFD）封装
 └── src/
     ├── plugin_entry.cpp            # 唯一导出符号 shot_module_entry + kEntries + ABI 胶水
     ├── settings_window.cpp         # 生命周期 / GLFW 窗口 / 事件循环 / 事件队列 / 显示隐藏
     ├── settings_graphics.cpp       # ImGui 后端 + 字体/DPI + 每帧渲染
     ├── settings_geometry.cpp       # 窗口几何持久化 + 屏幕内 clamp
+    ├── settings_icon.cpp           # Windows 窗口图标来源与刷新（与托盘同源；非 Windows 空操作）
     ├── settings_dialog.cpp         # nativefiledialog-extended 的封装与降级
     ├── settings_panel.cpp          # SettingsPanel 公共接口转发 + render() 顶层框架
     ├── settings_model.cpp          # config_list 解析 + 插件清单合并 + 插件页分组树/脚本子组 + plugin_children_list 解析 + 模型刷新
@@ -42,10 +44,10 @@ plugins/settings_ui/
     └── settings_apply.cpp          # 应用状态机（lists.update / commit）、取消 / 恢复默认、事件 / 等待超时、脚本即时启停
 ```
 
-公共头一个类一个（`SettingsWindow` / `SettingsPanel` 各占一个），`*_impl.h` 与
-`settings_dialog.h` 是**内部头**：只被本插件的 `.cpp` 包含。`.cpp` 按关注点拆分
-（模型 / 表单 / 配置分组 / 热键录入 / 插件表 / 提交、生命周期 / 图形 / 几何 / 对话框），
-每个文件都能一句话说清职责（`STYLE.md` §6.8）。
+公共头一个类一个（`SettingsWindow` / `SettingsPanel` 各占一个），`*_impl.h`、
+`settings_icon.h` 与 `settings_dialog.h` 是**内部头**：只被本插件的 `.cpp` 包含。`.cpp`
+按关注点拆分（模型 / 表单 / 配置分组 / 热键录入 / 插件表 / 提交、生命周期 / 图形 /
+几何 / 窗口图标 / 对话框），每个文件都能一句话说清职责（`STYLE.md` §6.8）。
 
 ## 2. 构建
 
@@ -81,7 +83,7 @@ cmake --build build
 
 | 平台 | 状态 |
 | --- | --- |
-| Windows（MSVC x64） | ✅ 已验证（构建 + 端到端冒烟；**双屏 150% + 100%**：运行中跨屏拖动按新 DPI 重缩放、几何恢复按目标显示器 DPI clamp） |
+| Windows（MSVC x64） | ✅ 已验证（构建 + 端到端冒烟；**双屏 150% + 100%**：运行中跨屏拖动按新 DPI 重缩放、几何恢复按目标显示器 DPI clamp；窗口图标与托盘同源，见 §3.1） |
 | Linux | ✅ 已验证：Ubuntu 24.04（X11）与 Ubuntu 26（Wayland）真机打开设置页、渲染正常，中文显示正常；与 Windows 共用同一套 GLFW + OpenGL3 + NFD 分支，CMake 走 `OpenGL::GL` 分支 |
 | macOS | **未验证**：代码走同一套 GLFW + OpenGL3 + NFD 分支，但当前没有 macOS 真机 |
 
@@ -101,16 +103,16 @@ POSIX 上仍需确认的点（都留了代码里的 `// TODO:`）：
 
 | 时机 | 插件做什么 |
 | --- | --- |
-| `init(self, host)` | 订阅 5 个主题（下表全部）；起 UI 线程，`glfwInit` 后建**隐藏**窗口 + GL 上下文 + ImGui；返回 `0` 时已就绪 |
-| `settings.open` | 显示窗口 + 全量刷新模型（窗口已显示时只刷新，不重置位置） |
-| `config.applied` | 保存完成：结束"保存配置"等待；空闲时重建配置区（保留未应用的本地修改，见 §4） |
+| `init(self, host)` | 订阅 5 个主题（下表全部）；起 UI 线程，`glfwInit` 后建**隐藏**窗口 + GL 上下文 + ImGui，Windows 上同时按与托盘相同的来源设置窗口图标（§3.1）；返回 `0` 时已就绪 |
+| `settings.open` | 显示窗口（显示前按当前配置复核窗口图标，§3.1）+ 全量刷新模型（窗口已显示时只刷新，不重置位置） |
+| `config.applied` | 保存完成：结束"保存配置"等待；空闲时重建配置区（保留未应用的本地修改，见 §4）；按与托盘相同的口径重读 `tray.main/icon`，来源变了才切换窗口图标（§3.1） |
 | `lists.changed` | `list == "config_list"` 时重建配置区：按 owner+id 把未应用的本地修改合并回去，不丢用户正在编辑的值 |
 | `lists.updated` | 写值结果：按同 `tag` 匹配本次提交；`ok=false` 的项标红显示 `reason`，然后自动进入 `lists.commit` |
 | `plugins.changed` | 整表重新枚举注册表与配置列表（节可能增删），把负载里的 `reason` 显示在对应行，结束"应用中…" |
 | 点击热键项的「录入…」/ 结束录入 | 发布 `hotkey.suspend` / `hotkey.resume`（空负载）：让 hotkey 插件撤销 / 恢复全局注册，避免录入时按到旧组合键先触发真实动作（见 §4.1） |
 | 窗口跨屏拖动 | GLFW `content scale` 回调置脏标记 → 下一帧从默认样式基线重算 `ScaleAllSizes` + `FontScaleMain`（运行中 150% ↔ 100% 自动重缩放，不累积）；`settings.open` 恢复几何到另一块屏时也会先按目标屏 DPI 重建，第一帧就是对的 |
 | X / Esc | 只隐藏窗口：点 X 清掉 GLFW 的 should-close 标记，Esc 由键盘回调置位后统一 `glfwHideWindow`；线程、窗口、GL 上下文全部保留（正在录入热键时 Esc 先取消录入、正在等待禁用确认时 Esc 先回退确认，见 §4.1 / §4.3） |
-| `host.shutdown` / `deinit` | 先退订事件总线，再让事件循环退出并 `join` UI 线程，最后销毁窗口、终止 GLFW |
+| `host.shutdown` / `deinit` | 先退订事件总线，再让事件循环退出并 `join` UI 线程，最后销毁窗口（同时释放文件加载的自有图标句柄）、终止 GLFW |
 
 窗口几何在每次隐藏（以及宿主退出时窗口仍开着）时写进**宿主配置**的
 `settings_ui.window`（字符串 `"x,y,w,h"`，GLFW 的**内容区**坐标/大小），下次显示前恢复，
@@ -125,6 +127,34 @@ clamp 的坐标语义与边框处理（实测确认）：GLFW 的窗口位置/�
 事件总线回调只做两件事：拷进队列 + `glfwPostEmptyEvent` 唤醒 UI 线程。事件循环空闲时
 隐藏状态阻塞在 `glfwWaitEvents()`、可见状态用 `glfwWaitEventsTimeout(0.016)` 驱动重绘；
 所有 GLFW / ImGui 调用都只在插件自己的 UI 线程上发生。
+
+### 3.1 窗口图标（Windows，与托盘同源）
+
+GLFW 创建的 Win32 窗口默认带系统默认图标；设置页在 Windows 上把标题栏 / 任务栏 /
+Alt-Tab 的窗口图标设成和托盘相同的来源（实现：`src/settings_icon.cpp`，与
+`plugins/tray/src/tray_icon_icon.cpp` 同一套优先级，失败逐级回退、每步留日志）：
+
+1. 托盘的 `icon` 配置（宿主配置键 `tray.main/icon`，UTF-8 路径）非空且能加载 → 该
+   `.ico` 文件（`LoadImageW(..., LR_LOADFROMFILE | LR_DEFAULTSIZE)`）；
+2. 配置为空或文件加载失败（中文 WARN 后回退）→ 宿主 exe 的命名资源 `IDI_ICON1`
+   （`LoadIconW(GetModuleHandleW(nullptr), L"IDI_ICON1")`，拿不到再兼容数字资源 ID `1`）；
+3. 宿主资源也拿不到（WARN）→ 系统默认应用图标 `IDI_APPLICATION`。
+
+- **设置与刷新时机**：窗口创建后立刻应用一次；`settings.open` 显示窗口前再按当前配置
+  复核一次（插件加载时宿主可能还没 `apply_stored`，已存的自定义图标那时还读不到）；
+  收到 `config.applied` 后在 UI 线程重读配置。`SettingsIcon` 按（来源种类、文件路径）
+  比较，来源没变就不碰窗口——`config.applied` 可能由别的插件触发，而且重设图标会让
+  标题栏 / 任务栏闪一下。
+- **big / small**：同一个解析结果同时 `WM_SETICON` 到 `ICON_BIG` 与 `ICON_SMALL`
+  （用 `glfwGetWin32Window` 取 HWND），标题栏、任务栏、Alt-Tab 的图标保持一致。
+- **句柄所有权**：`LoadIconW` 返回的宿主 / 系统图标是共享资源，**绝不 `DestroyIcon`**；
+  从文件 `LoadImageW` 得到的图标归设置窗口所有（`m_owned`），来源切换、窗口销毁
+  （`shutdownGlfw`）或插件停止时必须 `DestroyIcon`；同一来源重复解析出来的文件句柄
+  也当场释放。所有 Win32 调用只在 UI 线程（GLFW / ImGui 所在线程）执行，事件回调
+  只入队、不碰图标。
+- **非 Windows**：不设置窗口图标，沿用 GLFW / 桌面主题的默认窗口图标；
+  `tray.main/icon` 是 Windows 专用的 `.ico` 配置，Linux / macOS 上忽略（`SettingsIcon::apply`
+  空操作，不需要也不尝试加载 `.ico`）。
 
 ## 4. 表单与编辑模型
 
@@ -382,6 +412,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 窗口/线程/GL 上下文全在 `Impl` 里（PIMPL） | 平台/图形库类型不可能顺着契约漏给宿主；公共头连 `<GLFW/glfw3.h>` 都不包含 |
 | 一个类一个头文件，`.cpp` 按关注点拆 | 头文件是类的完整契约（`STYLE.md` §6.7/§6.8）：模型 / 表单 / 配置分组 / 插件表 / 提交各自一个文件，改渲染不用碰模型，改窗口不用碰设置页 |
 | GLFW 而不是各平台自己写窗口层 | 一套窗口/上下文/输入代码跨平台；事件循环用 `glfwWaitEventsTimeout` / `glfwWaitEvents`，宿主事件用 `glfwPostEmptyEvent` 唤醒 |
+| 窗口图标复用托盘的来源（Windows，`settings_icon.cpp`） | 托盘与设置页是同一个应用的两个入口，标题栏 / 任务栏 / Alt-Tab 不应显示成两套图标；直接读 `tray.main/icon`，用户换托盘图标时设置窗口跟着换，不新增配置项、不引入依赖，也不让 Win32 类型进公共头 |
 | 事件回调只入队 + `glfwPostEmptyEvent` | 总线回调跑在宿主分发线程上，而 GLFW / ImGui 不是线程安全的；唤醒后统一在 UI 线程 drain |
 | 配置数据用 `config_list` JSON + `lists.*` 事件 | 数据形状不进 ABI（`document/LISTS.md`）：宿主只暴露只读 JSON 快照，写值与提交是事件、天然单线程；插件新增配置项设置页代码不动 |
 | 本地编辑 + 应用/取消 | 避免每帧写宿主；批量提交走 `lists.update` + `lists.commit`，逐项结果（失败原因）能回到界面上（`document/LISTS.md`） |
@@ -410,6 +441,10 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 
 | 情况 | 行为 |
 | --- | --- |
+| `tray.main/icon` 配置的文件不存在 / 不是 `.ico`（Windows） | 记中文 WARN，回退宿主应用图标 `IDI_ICON1`；设置窗口照常显示 |
+| 宿主 exe 没有 `IDI_ICON1` 资源（Windows） | 记 WARN，回退系统默认图标 `IDI_APPLICATION` |
+| 系统默认图标也拿不到 / 取不到原生窗口句柄（Windows） | 记 WARN，保留当前窗口图标；不影响窗口其余功能 |
+| 非 Windows 配了 `tray.main/icon` | 忽略：窗口图标用 GLFW / 桌面主题的默认图标（与托盘在该平台的图标来源无关） |
 | 宿主没有 `shot.host.plugin_lists`（老宿主） | 配置区显示「宿主不支持列表服务（shot.host.plugin_lists）」降级，插件管理照常渲染 |
 | `config_list` 读不到 / 不是合法 JSON | 配置区显示具体降级原因（并记一条 WARN），插件管理照常渲染，不崩 |
 | `plugin_list` 读不到 / 不是合法 JSON | 插件页退回注册表快照（id/name/version/state）并回落成平铺表（没有分组树），不显示描述；记一条 WARN，启停不受影响 |
@@ -513,7 +548,10 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 - [ ] 事件总线回调里只做入队与唤醒，没有直接碰 GLFW / ImGui？
 - [ ] `deinit` / `host.shutdown` 返回前退订了事件总线、停了 UI 线程、销毁了窗口？
 - [ ] 异常没有越过 `extern "C"` 边界（`create` / `init` / `post` 都有 catch 兜底）？
-- [ ] 平台 / 图形库类型仍然只出现在内部头 `settings_window_impl.h` 与窗口相关 `.cpp` 里（公共头不含 `<GLFW/glfw3.h>`）？
+- [ ] Windows：窗口图标来源与托盘一致（`tray.main/icon` → `IDI_ICON1` → `IDI_APPLICATION`），`settings.open` 与 `config.applied` 都会按当前配置复核（来源没变不重设）？
+- [ ] 文件图标的自有 `HICON` 在切换 / 销毁窗口时 `DestroyIcon`，宿主 / 系统共享图标不释放，且 Win32 图标调用只在 UI 线程？
+- [ ] 非 Windows：`settings_icon.cpp` 不引入平台依赖、编译通过，窗口仍用 GLFW / 桌面主题的默认图标？
+- [ ] 平台 / 图形库类型仍然只出现在内部头 `settings_window_impl.h`、`settings_icon.h` 与窗口相关 `.cpp` 里（公共头不含 `<GLFW/glfw3.h>` / `<windows.h>`）？
 - [ ] `metadata.json` 的 `interfaces` 与 `query_interface` 的实际回答一致（只有 `shot.ui_provider`）？
 - [ ] 改了 `lists.*` / `plugins.changed` / `settings.open` 的语义？→ 同步 `document/LISTS.md`、`document/SETTINGS.md`、`document/EVENT_BUS.md`
 - [ ] 新增 `options` 语义 / 控件类型？→ 同步 `document/LISTS.md` §5.1、`document/SETTINGS.md` §6 与本文件 §4

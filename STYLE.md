@@ -490,7 +490,7 @@ shot_add_plugin(my_plugin
 | `PluginType::Generic` 加载规则 / 纯订阅者插件约定 | `document/SETTINGS.md` §3.3、`document/README_SDK.md`、`README.md`/`README.en.md` 的状态表 |
 | 区域截图 / `capture.request` 负载 / region 坐标与裁剪语义 | `document/CAPTURE.md` §3.1、§4、`document/EVENT_BUS.md` §4、`plugins/region_selector/README.md`、`README.md`/`README.en.md` 的状态表 |
 | 截屏结果消费方（通知 / 剪贴板）行为 | `plugins/notify/README.md`、`plugins/clipboard/README.md`、`README.md`/`README.en.md` 的状态表 |
-| 托盘图标来源 / 通知分工 | `plugins/tray/README.md`、`README.md`/`README.en.md` 的托盘说明（图标是宿主**命名资源** `IDI_ICON1`） |
+| 托盘 / 设置窗口图标来源 / 通知分工 | `plugins/tray/README.md`、`plugins/settings_ui/README.md` §3.1、`document/SETTINGS.md` §6、`README.md`/`README.en.md` 的托盘与设置页说明（图标默认是宿主**命名资源** `IDI_ICON1`；设置窗口与托盘同源） |
 | 多显示器 / DPI 行为 | `document/CAPTURE.md` §2.1、`document/SETTINGS.md` §6.1、`plugins/screen_capture/README.md`、`plugins/settings_ui/README.md`、`README.md`/`README.en.md` 的「多显示器与 DPI」 |
 | CI / 跨平台构建 | `README.md` 的「构建」「平台」、`README.en.md` 对应段、`.github/workflows/cmake.yml` 注释、`document/README_SDK.md` 的编译说明 |
 | 新增/变更平台支持、CMake 平台跳过（`SHOT_PLUGIN_SKIPPED`）、跨平台声明 | `document/PLATFORMS.md` 的能力矩阵与缺口清单、`README.md`/`README.en.md` 的「平台」段、相关插件 `README.md` 的平台说明 |

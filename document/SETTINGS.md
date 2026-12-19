@@ -402,6 +402,15 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
   显示；关闭（X / Esc）只隐藏，不销毁线程；`deinit` 时停线程、销毁窗口。
 - **窗口标题**：`PlugFoundry 设置` / `PlugFoundry Settings`（按界面语言取
   `settings_ui.window_title`，前面拼 `PlugFoundry `；0.3.0 改名后的标题）。
+- **窗口图标（Windows）**：与托盘同一来源优先级（实现 `plugins/settings_ui/src/settings_icon.cpp`）：
+  托盘的 `icon` 配置（宿主配置键 `tray.main/icon`）非空且能加载 → 该 `.ico` 文件；为空 /
+  加载失败（记中文 WARN 回退）→ 宿主 exe 的命名资源 `IDI_ICON1`（兼容数字资源 ID 1）；
+  宿主资源也失败（WARN）→ 系统默认图标 `IDI_APPLICATION`。窗口创建后应用一次，
+  `settings.open` 显示前与 `config.applied` 后在 UI 线程重读配置，来源（种类 / 文件路径）
+  变化时同时 `WM_SETICON` big / small 图标（标题栏、任务栏、Alt-Tab 一致），来源没变不重设。
+  `LoadImageW` 从文件加载的图标归设置窗口所有，切换 / 销毁窗口时 `DestroyIcon`；`LoadIconW`
+  返回的宿主 / 系统共享图标绝不释放。Linux / macOS 沿用 GLFW / 桌面主题的默认窗口图标，
+  `tray.main/icon` 是 Windows 专用 `.ico` 配置，在这两个平台被忽略。
 - **ImGui + GLFW + OpenGL3**：ImGui 静态编译进插件（vcpkg `imgui` 的
   `glfw-binding` + `opengl3-binding`），窗口/上下文/输入用 GLFW（跨平台）；宿主完全不依赖
   UI 库、也拿不到窗口句柄。Windows 默认静态混合布局下 GLFW / NFD / ImGui 全部静态链接进
