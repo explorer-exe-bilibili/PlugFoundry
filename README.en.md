@@ -40,7 +40,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 
 ### How one sentence becomes a plugin
 
-1. Install `dsh-plugin-plugfoundry-dev/` in DSH (Settings → Plugins → Add plugin → choose the folder; requires DSH 0.2.x).
+1. Install `dsh-plugin-plugfoundry-dev` in DSH (`pnpm add dsh-plugin-plugfoundry-dev` in the DSH profile workspace, or unzip the bundle from Releases and choose the folder in Settings → Plugins → Add plugin; requires DSH 0.2.x).
 2. Tell DSH what you want, e.g. “archive every screenshot into a YYYY-MM-DD folder”.
 3. DSH first checks whether a zero-compile Lua script plugin fits (then it builds nothing and downloads no SDK); for native plugins it downloads the SDK, scaffolds from a template, then writes the code, config and translations.
 4. `cmake` build + `PlugFoundry.exe --test-plugin <dll> --json-out report.json` self-test; deliver only after PASS.
@@ -63,7 +63,7 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 | `plugfoundry-sdk-0.3.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | Optional pipeline overlay (available since 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
-| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | Optional DSH skill bundle (skill `plugfoundry-dev`); unzip it and select the folder in DSH Settings → Plugins → Add plugin (no npm install; see the bundle README) |
+| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | Optional DSH skill bundle (skill `plugfoundry-dev`); install from npm with `pnpm add dsh-plugin-plugfoundry-dev`, or unzip it and select the folder in DSH Settings → Plugins → Add plugin (see the bundle README) |
 
 > **0.3.0 is the rename release**: the product moves from Plugin-shot to **PlugFoundry**, the
 > executable becomes `PlugFoundry.exe` and the config directory `%LOCALAPPDATA%\PlugFoundry`; the

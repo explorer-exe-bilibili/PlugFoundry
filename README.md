@@ -38,7 +38,7 @@
 
 ### 一句话是怎么发生的
 
-1. 在 DSH 里安装 `dsh-plugin-plugfoundry-dev/`（设置 → 插件 → 添加插件 → 选择目录；需要 DSH 0.2.x）。
+1. 在 DSH 里安装 `dsh-plugin-plugfoundry-dev`（在 DSH profile 的 workspace 里 `pnpm add dsh-plugin-plugfoundry-dev`；或解压 Releases 的 bundle ZIP 后在 设置 → 插件 → 添加插件 选择目录；需要 DSH 0.2.x）。
 2. 对 DSH 说清楚想要什么，例如“截图保存后自动按日期归档到「年-月-日」文件夹”。
 3. DSH 先判断能否用零编译 Lua 脚本（能就不下载 SDK、不编译）；需要原生插件才下载 SDK → 脚手架生成工程 → 写代码 / 配置项 / 中英文案。
 4. `cmake` 编译 + `PlugFoundry.exe --test-plugin <dll> --json-out report.json` 自检；PASS 后再交付。
@@ -60,7 +60,7 @@
 | `plugfoundry-sdk-0.3.0-win64.zip`（约 1.1 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | 可选流水线叠加包（0.2.0 起提供）；解压后把 `pipeline/` 放进核心 SDK 根，含 broker 说明与可离线编译的流水线宿主模板 |
-| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | 可选 DSH 技能 bundle（技能 `plugfoundry-dev`）；解压后在 DSH「设置 → 插件 → 添加插件」选择该目录（不走 npm，见 bundle README） |
+| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | 可选 DSH 技能 bundle（技能 `plugfoundry-dev`）；可在 DSH profile 的 workspace 里 `pnpm add dsh-plugin-plugfoundry-dev` 从 npm 安装，或解压后在 DSH「设置 → 插件 → 添加插件」选择该目录（见 bundle README） |
 
 > **0.3.0 是改名版本**：产品由 Plugin-shot 更名为 **PlugFoundry**（「插件工坊」），可执行文件变为
 > `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`；契约当前为 **ABI 2.2**（2.1 追加通用能力
