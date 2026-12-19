@@ -69,7 +69,7 @@ scripts/                       ← 脚本根目录（见 §2.2）
 - 脚本集合是**运行期快照**：新增/删除目录后需要一次 `script_host.reload`（§7），
   自动文件监听是 v1 之后的 TODO。
 - 发行时把 `scripts/` 放在宿主 exe 旁边：Windows 便携包为 `PlugFoundry-<版本>-win64/scripts/`
-  （与 `PlugFoundry.exe` 同级，已打包 5 个示例），构建树运行时为 `bin/scripts/`。
+  （与 `PlugFoundry.exe` 同级，只带时间水印脚本示例），构建树运行时为 `bin/scripts/`。
   **仓库与离线 SDK 都自带 5 个开箱示例**：仓库源是 `tools/plugin_sdk/scripts/`，
   导出后在 `<SDK>/scripts/`（纯文本，可直接拷进宿主 `scripts/`；见 §12.0）。
   开发期另有 gitignored 的 `build/verify/script-demo/`（§12.3）。

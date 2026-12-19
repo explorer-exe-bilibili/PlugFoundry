@@ -10,8 +10,8 @@
 #  只打包宿主运行必需的东西（对齐 0.2.0 发布包；静态混合布局）：
 #    PlugFoundry.exe / PlugFoundry.ico
 #    files\（内置语言包目录结构，含外部包与 README）
-#    scripts\（0.3.0 Lua 示例脚本，5 个开箱示例）
-#    plugins\<name>.dll（平铺插件：自身静态链接依赖）
+#    scripts\（只带时间水印脚本示例；SDK/仓库仍保留全部 5 个示例）
+#    plugins\<name>.dll（平铺插件：自身静态链接依赖；不打包 example_processor.dll 开发示例）
 #    plugins\<pkg>\（包目录插件：DLL + 私有 runtime\ 动态依赖，例如 opencv_provider）
 #    README.md / README.en.md / LICENSE / NOTICE / THIRD_PARTY_LICENSES\
 #
@@ -87,16 +87,23 @@ if (Test-Path -LiteralPath $FilesDir) {
 }
 
 # --- 2b. scripts\（0.3.0 Lua 示例脚本，取权威源 tools\plugin_sdk\scripts）--------
-# 不能从 build\...\bin\scripts 取：那是开发期手工拷贝，可能遗留旧命名；发布包必须与
-# SDK 的 scripts/ 和仓库 tools\plugin_sdk\scripts 一致。
+# 不能从 build\...\bin\scripts 取：那是开发期手工拷贝，可能遗留旧命名；发布包脚本须取自
+# 仓库 tools\plugin_sdk\scripts（与 SDK scripts/ 同源）。
 $ScriptsDir = Join-Path $RepoRoot 'tools\plugin_sdk\scripts'
 if (-not (Test-Path -LiteralPath $ScriptsDir)) {
     throw "找不到 tools\plugin_sdk\scripts\，无法打入 Lua 示例脚本，拒绝打包"
 }
-if (@(Get-ChildItem -LiteralPath $ScriptsDir -Directory).Count -eq 0) {
-    throw "tools\plugin_sdk\scripts\ 下没有示例目录，拒绝打包"
+# 便携包只保留一个脚本示例：时间水印。其余示例仍在仓库/SDK 供开发者取用。
+$PortableScripts = @('example.timestamp_watermark')
+$ScriptsStage = Join-Path $Stage 'scripts'
+New-Item -ItemType Directory -Path $ScriptsStage -Force | Out-Null
+foreach ($scriptName in $PortableScripts) {
+    $scriptSrc = Join-Path $ScriptsDir $scriptName
+    if (-not (Test-Path -LiteralPath $scriptSrc -PathType Container)) {
+        throw "找不到脚本示例 $scriptName（$scriptSrc），拒绝打包"
+    }
+    Copy-Item -LiteralPath $scriptSrc -Destination $ScriptsStage -Recurse -Force
 }
-Copy-Item -LiteralPath $ScriptsDir -Destination $Stage -Recurse -Force
 
 # --- 3. plugins\（平铺插件 DLL + 包目录插件）----------------------------------
 $PluginsDir = Join-Path $BinFull 'plugins'
@@ -106,11 +113,17 @@ if (-not (Test-Path -LiteralPath $PluginsDir)) {
 $PluginStage = Join-Path $Stage 'plugins'
 New-Item -ItemType Directory -Path $PluginStage -Force | Out-Null
 
-# 3.1 平铺插件：plugins\<name>.dll
+# 3.1 平铺插件：plugins\<name>.dll（example_processor.dll 是开发示例，不进便携包）
+$ExcludedPluginFiles = @('example_processor.dll')
 $pluginCount = 0
-Get-ChildItem -LiteralPath $PluginsDir -Filter '*.dll' -File | ForEach-Object {
+Get-ChildItem -LiteralPath $PluginsDir -Filter '*.dll' -File | Where-Object { $ExcludedPluginFiles -notcontains $_.Name } | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $PluginStage -Force
     $pluginCount++
+}
+foreach ($excludedName in $ExcludedPluginFiles) {
+    if (Test-Path -LiteralPath (Join-Path $PluginStage $excludedName)) {
+        throw "不应打包的开发示例 $excludedName 被复制进了包，拒绝打包"
+    }
 }
 
 # 3.2 包目录插件：plugins\<pkg>\<name>.dll + plugins\<pkg>\runtime\*.dll
@@ -174,7 +187,7 @@ $QuickStart = @"
 PlugFoundry $Version（Windows x64 便携版）
 1. 解压到任意目录（不要只把 exe 拖出来，插件与语言包在子目录里）。
 2. 运行 PlugFoundry.exe。默认在托盘里，右键托盘图标截屏/设置。
-3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；Lua 示例脚本在 scripts\；
+3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；Lua 时间水印示例脚本在 scripts\；
    语言包在 files\lang\。插件与脚本说明见 README.md（完整文档见 GitHub 仓库）。
 许可证：Apache-2.0（LICENSE）；第三方组件见 NOTICE 与 THIRD_PARTY_LICENSES\。
 "@

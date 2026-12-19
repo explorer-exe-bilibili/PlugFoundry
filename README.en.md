@@ -35,7 +35,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 - **Linux verified**: the core chain runs on Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor); build it from source under [Build](#build).
 - **Three entry points / after the shot**: `Ctrl+Alt+S` full screen, `Ctrl+Alt+A` region capture (hover-to-snap, click-to-capture), `Ctrl+Alt+O` settings; save PNG/JPEG, copy to the clipboard, show a notification. Windows / X11 use global hotkeys; Wayland uses the `session_control` D-Bus entry.
 - **Everything is a plugin**: tray, hotkeys, settings UI, saving, notifications and clipboard are plugins themselves, each can be disabled or re-enabled.
-- **Script plugins need no compilation**: drop `scripts/<id>/{metadata.json,main.lua}` into the host's `scripts/` directory (in the Windows portable package this is `scripts/` next to `PlugFoundry.exe`, with five examples included) and the native `script.host` plugin loads it as a processor or action script — no build, no SDK, no host changes; after editing, publish `script_host.reload`. See [Script plugins](#script-plugins-030-zero-compilation).
+- **Script plugins need no compilation**: drop `scripts/<id>/{metadata.json,main.lua}` into the host's `scripts/` directory (in the Windows portable package this is `scripts/` next to `PlugFoundry.exe`, with the time-watermark script example included) and the native `script.host` plugin loads it as a processor or action script — no build, no SDK, no host changes; after editing, publish `script_host.reload`. See [Script plugins](#script-plugins-030-zero-compilation).
 - **Plugin-directory hot rescan**: adding/removing/replacing DLLs in `bin/plugins/` while the host is resident takes effect within ~1.5 s; a package still needed by a loaded consumer is safely skipped with a WARN (disable the consumer or restart).
 - **Grouped plugin page**: the settings plugin page groups by pipeline (with capture/process/save sections), marks providers shared by several pipelines as "shared" with synchronised checkboxes, and shows `script.host` script subgroups that apply immediately (outside the "Apply" transaction).
 
@@ -60,7 +60,7 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 
 | Asset | Purpose |
 | --- | --- |
-| `PlugFoundry-0.3.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `PlugFoundry.exe` |
+| `PlugFoundry-0.3.0-win64.zip` (~7 MB) | Windows x64 portable: unzip and run `PlugFoundry.exe` (only the time-watermark script example; the `example_processor.dll` developer sample is not packaged) |
 | `plugfoundry-sdk-0.3.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | Optional pipeline overlay (available since 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
@@ -586,9 +586,8 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
   `plugin_children_list` into the "Script plugins (script.host)" subgroups of the settings
   plugin page; toggling applies **immediately** (`plugin_children.set_enabled`, not the "Apply"
   transaction) and a failed row offers "Reload".
-- **Examples**: the repo and SDK ship five Lua examples in `tools/plugin_sdk/scripts/` (also
-  bundled as `scripts/` in the portable host package); copy them into the host's `scripts/`
-  directory to use. Development-only examples live in the gitignored `build/verify/script-demo/`.
+- **Examples**: the repo and SDK ship five Lua examples in `tools/plugin_sdk/scripts/` (the portable host package includes only the time-watermark example); copy them into the
+  host's `scripts/` directory to use. Development-only examples live in the gitignored `build/verify/script-demo/`.
   Self-test with
   `PLUGFOUNDRY_SCRIPTS_DIR=<dir> PlugFoundry.exe --test-plugin plugins/script_host.dll`.
   The SDK's `examples/` are **native DLL plugins** — write a native plugin when you need

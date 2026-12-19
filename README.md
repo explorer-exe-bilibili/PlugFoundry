@@ -31,7 +31,7 @@
 - **Linux 已验证**：Ubuntu 24.04（X11）/ Ubuntu 26（Wayland，单显示器）核心链路已真机跑通，按 [构建](#构建) 编译。
 - **三种入口 / 截图之后**：`Ctrl+Alt+S` 整屏、`Ctrl+Alt+A` 区域框选（悬停吸附、单击截窗）、`Ctrl+Alt+O` 设置；保存 PNG/JPEG、写剪贴板、弹通知。Windows / X11 为全局热键，Wayland 用 `session_control` 的 D-Bus 入口。
 - **能力即插件**：托盘、热键、设置页、保存、通知、剪贴板本身都是插件，可在设置页一键禁用/启用。
-- **脚本插件零编译**：把 `scripts/<id>/{metadata.json,main.lua}` 放进宿主的 `scripts/`（Windows 便携包是与 `PlugFoundry.exe` 同级的 `scripts/`，其中已自带 5 个示例），原生插件 `script.host` 会把 Lua 5.5 脚本加载成处理器或动作脚本——不编译、不装 SDK、不改宿主；改完发一次 `script_host.reload` 即生效。见 [脚本插件](#脚本插件030零编译)。
+- **脚本插件零编译**：把 `scripts/<id>/{metadata.json,main.lua}` 放进宿主的 `scripts/`（Windows 便携包是与 `PlugFoundry.exe` 同级的 `scripts/`，其中带一个时间水印脚本示例；其余示例在 SDK/仓库中），原生插件 `script.host` 会把 Lua 5.5 脚本加载成处理器或动作脚本——不编译、不装 SDK、不改宿主；改完发一次 `script_host.reload` 即生效。见 [脚本插件](#脚本插件030零编译)。
 - **插件目录热重扫**：常驻期间往 `bin/plugins/` 新增/删除/替换 DLL，约 1.5 秒内自动生效；有已加载消费者的包会安全跳过并 WARN（先禁用消费者或重启）。
 - **插件页分组树**：设置页「插件」按流水线分组（组内按采集/处理/保存分小节），被多条流水线共享的提供者标「共享」且勾选同步；`script.host` 的脚本子组即时启停，不走「应用」。
 
@@ -55,7 +55,7 @@
 
 | 资产 | 用途 |
 | --- | --- |
-| `PlugFoundry-0.3.0-win64.zip`（约 7 MB） | Windows x64 便携版，解压双击 `PlugFoundry.exe` |
+| `PlugFoundry-0.3.0-win64.zip`（约 7 MB） | Windows x64 便携版，解压双击 `PlugFoundry.exe`（只带时间水印脚本示例，不打包 `example_processor.dll` 开发示例） |
 | `plugfoundry-sdk-0.3.0-win64.zip`（约 1.1 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | 可选流水线叠加包（0.2.0 起提供）；解压后把 `pipeline/` 放进核心 SDK 根，含 broker 说明与可离线编译的流水线宿主模板 |
@@ -537,7 +537,7 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
   `plugin_children_list` 投影到设置页「脚本插件（script.host）」子组，勾选**即时生效**
   （事件 `plugin_children.set_enabled`，不走「应用」事务）；失败行可「重新加载」。
 - **示例**：仓库/SDK 自带 `tools/plugin_sdk/scripts/` 5 个 Lua 示例（时间水印 / 马赛克 /
-  托盘命令 / 按日期归档 / 事件日志），直接拷进宿主 `scripts/` 就能用；开发期还有
+  托盘命令 / 按日期归档 / 事件日志），直接拷进宿主 `scripts/` 就能用（Windows 便携包只带时间水印一个）；开发期还有
   gitignored 的 `build/verify/script-demo/`（马赛克 / 归档通知 / 坏语法 / 事件崩溃 / 坏 metadata）。
   用 `PLUGFOUNDRY_SCRIPTS_DIR=<目录> PlugFoundry.exe --test-plugin plugins/script_host.dll` 自检。
   SDK 里的 `examples/` 是**原生 DLL 插件**示例，两者用途不同：要做采集/保存/UI/高性能处理
