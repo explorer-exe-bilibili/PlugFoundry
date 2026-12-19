@@ -68,11 +68,11 @@ scripts/                       ← 脚本根目录（见 §2.2）
 - `metadata.json` 的 `id` 缺省用目录名；两者不一致时以 metadata 为准（目录名只做兜底）。
 - 脚本集合是**运行期快照**：新增/删除目录后需要一次 `script_host.reload`（§7），
   自动文件监听是 v1 之后的 TODO。
-- 发行时把 `scripts/` 放在宿主 exe 旁边（Windows 便携包布局是 `bin/PlugFoundry.exe` +
-  `bin/scripts/`）；仓库**不预置**能直接运行的示例脚本，开发期示例放在 gitignored 的
-  `build/verify/script-demo/`（§12.3）。**离线 SDK 自带 5 个开箱示例**：仓库源是
-  `tools/plugin_sdk/scripts/`，导出后在 `<SDK>/scripts/`（纯文本，拷进宿主 `scripts/`
-  即可；见 §12.0）。
+- 发行时把 `scripts/` 放在宿主 exe 旁边：Windows 便携包为 `PlugFoundry-<版本>-win64/scripts/`
+  （与 `PlugFoundry.exe` 同级，已打包 5 个示例），构建树运行时为 `bin/scripts/`。
+  **仓库与离线 SDK 都自带 5 个开箱示例**：仓库源是 `tools/plugin_sdk/scripts/`，
+  导出后在 `<SDK>/scripts/`（纯文本，可直接拷进宿主 `scripts/`；见 §12.0）。
+  开发期另有 gitignored 的 `build/verify/script-demo/`（§12.3）。
 
 ### 2.2 目录解析
 
@@ -793,8 +793,8 @@ PlugFoundry.exe --capture
 需要改截图像素（水印/马赛克/边框/简单调色）？
   ├─ 是，且区域小、性能要求不高 ──▶ 写 processor 脚本（本节）
   └─ 是，但全图逐像素/大图缩放/复杂算法 ──▶ 原生 image_processor 插件（SDK 模板）
-需要截图后做动作（归档/上传/通知/跑命令）──▶ 纯动作脚本（事件 + 可选托盘/热键/CLI）
-需要换采集/保存实现、做 UI、写流水线、用第三方库 ──▶ 原生插件（SDK 模板/示例库）
+需要截图后做动作（归档/上传/通知）──▶ 纯动作脚本（事件 + 可选托盘/热键/CLI）
+需要执行外部命令/任意系统 API、换采集/保存、做 UI、写流水线、用第三方库 ──▶ 原生插件（SDK 模板/示例库）
 ```
 
 步骤：

@@ -29,7 +29,7 @@
 #    sdk/manifest.json                 机器可读清单：版本 / ABI / 契约哈希 / 文件哈希
 #    sdk/README.md                     由 document/README_SDK.md 拷贝（单一事实来源）
 #    sdk/LICENSE  sdk/NOTICE           仓库根的同名文件（NOTICE 缺失只 WARN）
-#    sdk/THIRD_PARTY_LICENSES/         nlohmann-json.MIT.txt / stb.LICENSE
+#    sdk/THIRD_PARTY_LICENSES/         tools/plugin_sdk/licenses/ 下全部第三方许可证全文
 #    sdk/include/                      契约头 + 插件侧工具头（【不含】opencv4 与宿主内部头
 #                                      include/host/，见下方「SDK 白名单」）
 #    sdk/third_party/include/          nlohmann/ 整树 + stb_*.h（扁平）
@@ -448,7 +448,8 @@ endif()
 #
 #  这两个是 shot_plugin_helpers.h / image_saver 级插件的直接依赖，不内置的话
 #  "下载 SDK 即可编译"就是假的（实测 E1/E2）。它们的许可证单独放在
-#  THIRD_PARTY_LICENSES/（vcpkg 安装树里 nlohmann 连 copyright 都没有）。
+#  THIRD_PARTY_LICENSES/（vcpkg 安装树里 nlohmann 连 copyright 都没有；许可证全文均从
+#  tools/plugin_sdk/licenses/ 导出）。
 # ---------------------------------------------------------------------------
 set(_third_party_inc "${SDK_OUTPUT_DIR}/third_party/include")
 file(MAKE_DIRECTORY "${_third_party_inc}")
@@ -481,13 +482,15 @@ endif()
 #  6. 许可证：仓库 LICENSE/NOTICE + 第三方的全文
 # ---------------------------------------------------------------------------
 file(MAKE_DIRECTORY "${SDK_OUTPUT_DIR}/THIRD_PARTY_LICENSES")
-foreach(_license_file nlohmann-json.MIT.txt stb.LICENSE)
-    if(EXISTS "${LICENSES_DIR}/${_license_file}")
-        configure_file("${LICENSES_DIR}/${_license_file}"
-            "${SDK_OUTPUT_DIR}/THIRD_PARTY_LICENSES/${_license_file}" COPYONLY)
-    else()
-        message(WARNING "export_sdk: 缺少第三方许可证 ${LICENSES_DIR}/${_license_file}")
-    endif()
+file(GLOB _license_files "${LICENSES_DIR}/*")
+list(SORT _license_files)
+if(NOT _license_files)
+    message(WARNING "export_sdk: ${LICENSES_DIR} 下没有第三方许可证文件")
+endif()
+foreach(_license_path IN LISTS _license_files)
+    get_filename_component(_license_file "${_license_path}" NAME)
+    configure_file("${_license_path}"
+        "${SDK_OUTPUT_DIR}/THIRD_PARTY_LICENSES/${_license_file}" COPYONLY)
 endforeach()
 
 if(EXISTS "${_repo_root}/LICENSE")

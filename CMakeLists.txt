@@ -893,7 +893,7 @@ if(WIN32)
             "-DSHOT_CMAKE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/cmake"
             "-DSDK_OUTPUT_DIR=${SDK_OUTPUT_DIR}"
             "-DSDK_VERSION=${PROJECT_VERSION_STRING}"
-            "-DHOST_MIN_VERSION=${PROJECT_VERSION_STRING}"
+            "-DHOST_MIN_VERSION=0.2.0"
             "-DPLATFORM=win64"
             "-DARCH=x64"
             "-DWITH_OPENCV=${SHOT_SDK_WITH_OPENCV_RESOLVED}"

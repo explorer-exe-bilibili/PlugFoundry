@@ -1,6 +1,6 @@
 # 更新日志
 
-## 0.3.0 — 未发布（脚本插件 / 插件页分组树 / 插件目录热重扫 / SDK 示例库）
+## 0.3.0 — 2026-12-19（脚本插件 / 插件页分组树 / 插件目录热重扫 / SDK 示例库）
 
 > **改名**：本版本起产品更名为 **PlugFoundry**（中文「插件工坊」），旧名 **Plugin-shot**；可执行文件
 > `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`（Linux `~/.PlugFoundry`；首次启动自动迁移旧
@@ -167,7 +167,7 @@
 9. **Linux/macOS 的 OpenCV 插件默认 OFF**：根 vcpkg 清单已无 `opencv4`，非 Windows 构建
    不期待 `opencv_provider` 报版本；需要时自行提供系统 OpenCV 并 `-DSHOT_ENABLE_OPENCV=ON`。
 
-## 0.2.0 — 2026-11-18（流水线插件化）
+## 0.2.0 — 未单独发布（2026-11-18，流水线插件化；变更并入 0.3.0）
 
 "宿主零流水线版本"：把截图编排从宿主搬进第一方插件，宿主只保留通用能力代理（broker）与
 通用 CLI。之后新增录屏/连拍/OCR 流水线只需插件 + metadata，宿主不再改。

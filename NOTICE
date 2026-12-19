@@ -9,6 +9,8 @@ project ships with the release package under THIRD_PARTY_LICENSES/.
   OpenCV                          Apache License 2.0
   spdlog                          MIT
   fmt (bundled by spdlog)         MIT
+  Lua 5.5                         MIT
+  zlib                            zlib License
   nlohmann/json                   MIT
   GLFW                            zlib/libpng
   Dear ImGui                      MIT

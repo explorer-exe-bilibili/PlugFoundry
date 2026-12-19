@@ -88,17 +88,17 @@ const char* const kLangTables[] = {
     R"json("config.directory.label":"保存目录",)json"
     R"json("config.directory.tooltip":"留空 = 当前工作目录；目录不存在时会自动创建",)json"
     R"json("config.filename_pattern.label":"文件名模板",)json"
-    R"json("config.filename_pattern.tooltip":"支持 {yyyy} {MM} {dd} {HH} {mm} {ss}；不需要扩展名（固定 .png）")json",
+    R"json("config.filename_pattern.tooltip":"支持 {yyyy} {MM} {dd} {HH} {mm} {ss}；不需要扩展名（固定 .png）"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Custom PNG saver example",)json"
     R"json("plugin.description":"Example: saves screenshots as PNG with a custom folder )json"
-    R"json("and filename template",)json"
+    R"json(and filename template",)json"
     R"json("config.directory.label":"Output directory",)json"
     R"json("config.directory.tooltip":"Empty = current working directory; missing )json"
-    R"json("directories are created automatically",)json"
+    R"json(directories are created automatically",)json"
     R"json("config.filename_pattern.label":"Filename template",)json"
     R"json("config.filename_pattern.tooltip":"Supports {yyyy} {MM} {dd} {HH} {mm} {ss}; )json"
-    R"json("the .png extension is added automatically")json",
+    R"json(the .png extension is added automatically"})json",
 };
 
 /**

@@ -35,7 +35,7 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 - **Linux verified**: the core chain runs on Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor); build it from source under [Build](#build).
 - **Three entry points / after the shot**: `Ctrl+Alt+S` full screen, `Ctrl+Alt+A` region capture (hover-to-snap, click-to-capture), `Ctrl+Alt+O` settings; save PNG/JPEG, copy to the clipboard, show a notification. Windows / X11 use global hotkeys; Wayland uses the `session_control` D-Bus entry.
 - **Everything is a plugin**: tray, hotkeys, settings UI, saving, notifications and clipboard are plugins themselves, each can be disabled or re-enabled.
-- **Script plugins need no compilation**: drop `scripts/<id>/{metadata.json,main.lua}` into `bin/scripts/` and the native `script.host` plugin loads it as a processor or action script — no build, no SDK, no host changes; after editing, publish `script_host.reload`. See [Script plugins](#script-plugins-030-zero-compilation).
+- **Script plugins need no compilation**: drop `scripts/<id>/{metadata.json,main.lua}` into the host's `scripts/` directory (in the Windows portable package this is `scripts/` next to `PlugFoundry.exe`, with five examples included) and the native `script.host` plugin loads it as a processor or action script — no build, no SDK, no host changes; after editing, publish `script_host.reload`. See [Script plugins](#script-plugins-030-zero-compilation).
 - **Plugin-directory hot rescan**: adding/removing/replacing DLLs in `bin/plugins/` while the host is resident takes effect within ~1.5 s; a package still needed by a loaded consumer is safely skipped with a WARN (disable the consumer or restart).
 - **Grouped plugin page**: the settings plugin page groups by pipeline (with capture/process/save sections), marks providers shared by several pipelines as "shared" with synchronised checkboxes, and shows `script.host` script subgroups that apply immediately (outside the "Apply" transaction).
 
@@ -51,12 +51,12 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 
 ### Download
 
-[**PlugFoundry 0.3.0 (unreleased) · GitHub Releases**](https://github.com/explorer-exe-bilibili/PlugFoundry/releases) ·
+[**PlugFoundry 0.3.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/PlugFoundry/releases) ·
 [Changelog](CHANGELOG.md)
 
-> 0.3.0 is not released yet: assets from **0.3.0 on** use the new names below; **0.2.0 and earlier
-> releases stay under the old name `Plugin-shot` / `plugin-shot-*`** in the Releases history and
-> remain downloadable.
+> Assets from **0.3.0 on** use the new names below. The historical public release is **v0.1.0
+> (Plugin-shot, old `Plugin-shot` / `plugin-shot-*` names)**; **0.2.0 was never separately released** —
+> its pipeline-plugin work is included in 0.3.0. Use the 0.3.0 assets listed on this page.
 
 | Asset | Purpose |
 | --- | --- |
@@ -64,14 +64,15 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 | `plugfoundry-sdk-0.3.0-win64.zip` (~1.1 MB) | Offline plugin SDK core: contract headers, `shot_plugin_helpers`, build modules, docs, templates, two demos, the skill |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip` (~13 MB) | Optional OpenCV overlay; unzip the `opencv/` folder into the core SDK root |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | Optional pipeline overlay (available since 0.2.0); unzip the `pipeline/` folder into the core SDK root — broker docs and a compilable pipeline-host template |
+| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | Optional DSH skill bundle (skill `plugfoundry-dev`); unzip it and select the folder in DSH Settings → Plugins → Add plugin (no npm install; see the bundle README) |
 
 > **0.3.0 is the rename release**: the product moves from Plugin-shot to **PlugFoundry**, the
 > executable becomes `PlugFoundry.exe` and the config directory `%LOCALAPPDATA%\PlugFoundry`; the
 > contract is unchanged at **ABI 2.1** (since 0.2.0, so old 2.0 plugins still load). The 0.2.0
 > breaking changes (no built-in screenshot pipeline, `--capture` as a plugin-contributed alias,
 > the generic capability broker `shot.host.capabilities` and the generic CLI) stay as they are.
-> See [CHANGELOG.md](CHANGELOG.md). The 0.2.0 / 0.1.0 release assets remain downloadable from the
-> Releases history under the old name.
+> See [CHANGELOG.md](CHANGELOG.md). 0.2.0 was never separately published (its changes are included
+> in 0.3.0); the 0.1.0 assets remain in the Releases history under the old name.
 
 Every zip has a matching `.sha256`. **Prebuilt packages are Windows-only** (since 0.2.0); the **Linux core
 path is verified on real hardware** under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland, single monitor),
@@ -372,7 +373,8 @@ is still needed by a loaded consumer is skipped with a WARN (disable the consume
 Manual trigger: `PlugFoundry.exe --publish plugins.rescan` — see
 [`document/SETTINGS.md`](document/SETTINGS.md) §3.4.
 
-**Script plugins**: scripts live in `bin/scripts/<id>/` (or the directory given by
+**Script plugins**: scripts live in `scripts/<id>/` next to the host executable (in the build tree
+that is `bin/scripts/<id>/`; in the portable package it is `scripts/<id>/`; or use
 `PLUGFOUNDRY_SCRIPTS_DIR`) and are loaded by the `script.host` plugin; after editing, publish
 `--publish script_host.reload`. See [`document/SCRIPTING.md`](document/SCRIPTING.md).
 
@@ -564,8 +566,9 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
     main.lua         # process(img) and/or host.on(...) / on_load / on_unload
 ```
 
-- **Directory**: defaults to `<exe dir>/scripts` (the Windows portable package uses `bin/scripts/`;
-  when the plugin DLL lives in `bin/plugins/` the host goes one level up); the
+- **Directory**: defaults to `<exe dir>/scripts` (in the Windows portable package this is `scripts/`
+  next to `PlugFoundry.exe`; in the build tree the exe is in `bin/`, so it is `bin/scripts/`; when the
+  plugin DLL lives in `bin/plugins/` the host goes one level up); the
   `PLUGFOUNDRY_SCRIPTS_DIR` environment variable overrides it (tests / custom locations).
 - **Processor scripts**: metadata `"provides": ["shot.image_processor"]` and a global
   `function process(img) ... end`. `script.host` exposes **one** `shot.image_processor` table
@@ -582,9 +585,10 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
   `plugin_children_list` into the "Script plugins (script.host)" subgroups of the settings
   plugin page; toggling applies **immediately** (`plugin_children.set_enabled`, not the "Apply"
   transaction) and a failed row offers "Reload".
-- **Examples**: the repo ships no scripts; development examples live in the gitignored
-  `build/verify/script-demo/` (mosaic / archive notify / broken syntax / event crash / bad
-  metadata). Self-test with
+- **Examples**: the repo and SDK ship five Lua examples in `tools/plugin_sdk/scripts/` (also
+  bundled as `scripts/` in the portable host package); copy them into the host's `scripts/`
+  directory to use. Development-only examples live in the gitignored `build/verify/script-demo/`.
+  Self-test with
   `PLUGFOUNDRY_SCRIPTS_DIR=<dir> PlugFoundry.exe --test-plugin plugins/script_host.dll`.
   The SDK's `examples/` are **native DLL plugins** — write a native plugin when you need
   capture/save/UI/high-performance processing.
@@ -840,12 +844,12 @@ redirection, metadata appending and output pruning; in SDK mode it also adds
 # the three SDK zips (core + optional OpenCV overlay + optional pipeline overlay) -> dist/
 bash tools/verify/build.sh --target package_sdk
 # host portable zip -> dist/PlugFoundry-<version>-win64.zip (needs a Release build first)
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.3.0
 ```
 
 ## Platforms
 
-> **0.2.0 release scope**: the prebuilt package is **Windows 10/11 x64** (host + offline plugin SDK:
+> **0.3.0 release scope**: the prebuilt package is **Windows 10/11 x64** (host + offline plugin SDK:
 > core package, optional OpenCV overlay, optional pipeline overlay); the **Linux core chain
 > (Ubuntu 24.04 X11 / Ubuntu 26 Wayland, single monitor) is verified on real hardware** and built
 > from source — no prebuilt Linux package/SDK is provided in this version. macOS is not verified.

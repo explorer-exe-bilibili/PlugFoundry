@@ -48,14 +48,14 @@ const char* const kLangTables[] = {
     R"json("plugin.description":"示例：零能力插件贡献托盘命令、热键与 CLI 别名，事件回调只打日志",)json"
     R"json("tray.ping":"发一条 ping（示例）",)json"
     R"json("tray.about":"关于本示例（日志）",)json"
-    R"json("hotkey.ping":"示例：发 ping")json",
+    R"json("hotkey.ping":"示例：发 ping"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Tray/hotkey data example",)json"
     R"json("plugin.description":"Example: a zero-capability plugin contributing a tray command, )json"
-    R"json("a hotkey and a CLI alias",)json"
+    R"json(a hotkey and a CLI alias",)json"
     R"json("tray.ping":"Send a ping (example)",)json"
     R"json("tray.about":"About this example (log)",)json"
-    R"json("hotkey.ping":"Example: send ping")json",
+    R"json("hotkey.ping":"Example: send ping"})json",
 };
 
 /**

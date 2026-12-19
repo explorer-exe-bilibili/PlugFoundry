@@ -97,11 +97,20 @@ bool isSafeFolderId(const std::string& name) {
 
 ScriptHost::ScriptHost(const ShotHostServices* host, ScriptProcessor* processor)
     : m_host(host), m_processor(processor), m_log(host), m_config(host), m_bus(host) {
+    if (m_processor != nullptr) {
+        // ScriptProcessor 的生命周期比 ScriptHost 长（Instance 里先声明），因此按值
+        // 捕获 Logger（只持有宿主服务表），不能捕获 this，否则销毁后回调会悬空。
+        shot::Logger logger(host);
+        m_processor->setLogSink([logger](const std::string& message) { logger.warn(message); });
+    }
     g_activeHost.store(this);
 }
 
 ScriptHost::~ScriptHost() {
     stop();
+    if (m_processor != nullptr) {
+        m_processor->setLogSink({});
+    }
     ScriptHost* expected = this;
     g_activeHost.compare_exchange_strong(expected, nullptr);
 }

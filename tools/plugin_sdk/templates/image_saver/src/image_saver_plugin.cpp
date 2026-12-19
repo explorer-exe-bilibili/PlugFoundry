@@ -129,8 +129,8 @@ const char* const kLangTables[] = {
     R"json("config.quality.label":"JPEG quality",)json"
     R"json("config.quality.tooltip":"JPEG only: 1 = smallest file, 100 = best quality",)json"
     R"json("config.directory.label":"Output directory",)json"
-    R"json("config.directory.tooltip":"Empty = current working directory; missing directories ")json"
-    R"json("are created automatically"})json",
+    R"json("config.directory.tooltip":"Empty = current working directory; missing directories )json"
+    R"json(are created automatically"})json",
 };
 
 /**

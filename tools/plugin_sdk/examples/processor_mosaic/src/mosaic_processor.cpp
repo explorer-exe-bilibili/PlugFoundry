@@ -102,7 +102,7 @@ const char* const kLangTables[] = {
     R"json("config.block_size.label":"马赛克块大小",)json"
     R"json("config.block_size.tooltip":"每个马赛克块的边长（像素）；越大越糊",)json"
     R"json("config.region_percent.label":"区域占比",)json"
-    R"json("config.region_percent.tooltip":"右下角正方形边长占图像短边的百分比",)json",
+    R"json("config.region_percent.tooltip":"右下角正方形边长占图像短边的百分比"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Bottom-right mosaic example",)json"
     R"json("plugin.description":"Example: mosaics the bottom-right area of each screenshot",)json"
@@ -110,10 +110,10 @@ const char* const kLangTables[] = {
     R"json("config.enabled.tooltip":"When off, this plugin leaves images untouched",)json"
     R"json("config.block_size.label":"Block size",)json"
     R"json("config.block_size.tooltip":"Side length of one mosaic block in pixels; )json"
-    R"json("larger = blurrier",)json"
+    R"json(larger = blurrier",)json"
     R"json("config.region_percent.label":"Area ratio",)json"
     R"json("config.region_percent.tooltip":"Side of the bottom-right square as a percentage )json"
-    R"json("of the shorter image side",)json",
+    R"json(of the shorter image side"})json",
 };
 
 /**

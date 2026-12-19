@@ -97,7 +97,7 @@ const char* const kLangTables[] = {
     R"json("plugin.description":"Archives saved screenshots into a YYYY-MM-DD folder",)json"
     R"json("config.directory.label":"Archive root",)json"
     R"json("config.directory.tooltip":"Empty = the source file's folder; YYYY-MM-DD )json"
-    R"json("subfolders are created automatically",)json"
+    R"json(subfolders are created automatically",)json"
     R"json("config.mode.label":"Archive mode",)json"
     R"json("config.mode.tooltip":"Move = move the original into the date folder; Copy = keep the original",)json"
     R"json("mode.move":"Move",)json"

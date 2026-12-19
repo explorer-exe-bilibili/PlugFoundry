@@ -31,7 +31,7 @@
 - **Linux 已验证**：Ubuntu 24.04（X11）/ Ubuntu 26（Wayland，单显示器）核心链路已真机跑通，按 [构建](#构建) 编译。
 - **三种入口 / 截图之后**：`Ctrl+Alt+S` 整屏、`Ctrl+Alt+A` 区域框选（悬停吸附、单击截窗）、`Ctrl+Alt+O` 设置；保存 PNG/JPEG、写剪贴板、弹通知。Windows / X11 为全局热键，Wayland 用 `session_control` 的 D-Bus 入口。
 - **能力即插件**：托盘、热键、设置页、保存、通知、剪贴板本身都是插件，可在设置页一键禁用/启用。
-- **脚本插件零编译**：把 `scripts/<id>/{metadata.json,main.lua}` 放进 `bin/scripts/`，原生插件 `script.host` 会把 Lua 5.5 脚本加载成处理器或动作脚本——不编译、不装 SDK、不改宿主；改完发一次 `script_host.reload` 即生效。见 [脚本插件](#脚本插件030零编译)。
+- **脚本插件零编译**：把 `scripts/<id>/{metadata.json,main.lua}` 放进宿主的 `scripts/`（Windows 便携包是与 `PlugFoundry.exe` 同级的 `scripts/`，其中已自带 5 个示例），原生插件 `script.host` 会把 Lua 5.5 脚本加载成处理器或动作脚本——不编译、不装 SDK、不改宿主；改完发一次 `script_host.reload` 即生效。见 [脚本插件](#脚本插件030零编译)。
 - **插件目录热重扫**：常驻期间往 `bin/plugins/` 新增/删除/替换 DLL，约 1.5 秒内自动生效；有已加载消费者的包会安全跳过并 WARN（先禁用消费者或重启）。
 - **插件页分组树**：设置页「插件」按流水线分组（组内按采集/处理/保存分小节），被多条流水线共享的提供者标「共享」且勾选同步；`script.host` 的脚本子组即时启停，不走「应用」。
 
@@ -47,11 +47,11 @@
 
 ### 下载
 
-[**PlugFoundry 0.3.0（未发布）· GitHub Releases**](https://github.com/explorer-exe-bilibili/PlugFoundry/releases) ·
+[**PlugFoundry 0.3.0 · GitHub Releases**](https://github.com/explorer-exe-bilibili/PlugFoundry/releases) ·
 [更新日志](CHANGELOG.md)
 
-> 0.3.0 尚未发布：**0.3.0 起**的产物用下面的新名字；**0.2.0 及更早的发布资产仍以旧名
-> `Plugin-shot` / `plugin-shot-*` 留在 Releases 历史里**，仍可下载。
+> **0.3.0 起**的产物用下面的新名字。历史公开发布记录为 **v0.1.0（Plugin-shot，旧名 `Plugin-shot` / `plugin-shot-*`）**；
+> **0.2.0 未单独发布**，其流水线插件化等变更已并入 0.3.0。下载请以本页列出的 0.3.0 资产为准。
 
 | 资产 | 用途 |
 | --- | --- |
@@ -59,12 +59,13 @@
 | `plugfoundry-sdk-0.3.0-win64.zip`（约 1.1 MB） | 离线插件 SDK 核心包：契约头、`shot_plugin_helpers`、构建模块、文档、模板、两个 demo、技能 |
 | `plugfoundry-sdk-0.3.0-win64-opencv.zip`（约 13 MB） | 可选 OpenCV 叠加包；解压后把 `opencv/` 放进核心 SDK 根 |
 | `plugfoundry-pipeline-sdk-0.3.0-win64.zip` | 可选流水线叠加包（0.2.0 起提供）；解压后把 `pipeline/` 放进核心 SDK 根，含 broker 说明与可离线编译的流水线宿主模板 |
+| `dsh-plugin-plugfoundry-dev-0.3.0.zip` | 可选 DSH 技能 bundle（技能 `plugfoundry-dev`）；解压后在 DSH「设置 → 插件 → 添加插件」选择该目录（不走 npm，见 bundle README） |
 
 > **0.3.0 是改名版本**：产品由 Plugin-shot 更名为 **PlugFoundry**（「插件工坊」），可执行文件变为
 > `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`；契约不变，仍是 **ABI 2.1**（0.2.0 起
 > 就是 2.1，旧 2.0 插件仍可加载）。0.2.0 的 Breaking 变化（宿主不再内置截图流水线、`--capture`
 > 变成插件贡献的别名、新增能力代理 `shot.host.capabilities` 与通用 CLI）保持不变。详见
-> [CHANGELOG.md](CHANGELOG.md)。0.2.0 / 0.1.0 的发布资产保留在 Releases 历史里，仍可下载。
+> [CHANGELOG.md](CHANGELOG.md)。0.2.0 未单独发布（变更并入 0.3.0）；0.1.0 的旧名资产保留在 Releases 历史中。
 
 每个 zip 都有同名 `.sha256`。**预编译包只提供 Windows**（0.2.0 起）；**Linux 已在 Ubuntu 24.04
 （X11）与 Ubuntu 26（Wayland，单显示器）真机验证**，按 [构建](#构建) 从源码编译
@@ -346,7 +347,7 @@ cd build/Windows/bin && ./PlugFoundry.exe --help     # 打印用法
 重启宿主）。手动触发：`PlugFoundry.exe --publish plugins.rescan`，详见
 [`document/SETTINGS.md`](document/SETTINGS.md) §3.4。
 
-**脚本插件**：脚本放在 `bin/scripts/<id>/`（或用 `PLUGFOUNDRY_SCRIPTS_DIR` 指定），
+**脚本插件**：脚本放在宿主 exe 同级的 `scripts/<id>/`（构建树是 `bin/scripts/<id>/`，便携包是 `scripts/<id>/`；或用 `PLUGFOUNDRY_SCRIPTS_DIR` 指定），
 `script.host` 插件自动加载；改完脚本发 `--publish script_host.reload` 生效，详见
 [`document/SCRIPTING.md`](document/SCRIPTING.md)。
 
@@ -519,8 +520,9 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
     main.lua         # process(img) 和/或 host.on(...) / on_load / on_unload
 ```
 
-- **目录**：默认是 `<exe 目录>/scripts`（Windows 便携包是 `bin/scripts/`；插件 DLL 在
-  `bin/plugins/` 时自动上跳一层）；环境变量 `PLUGFOUNDRY_SCRIPTS_DIR` 可覆盖（测试/自定义位置）。
+- **目录**：默认是 `<exe 目录>/scripts`（Windows 便携包是与 `PlugFoundry.exe` 同级的 `scripts/`；
+  从构建树运行时 exe 在 `bin/`，所以是 `bin/scripts/`；插件 DLL 在 `bin/plugins/` 时自动上跳一层）；
+  环境变量 `PLUGFOUNDRY_SCRIPTS_DIR` 可覆盖（测试/自定义位置）。
 - **processor 脚本**：metadata 写 `"provides": ["shot.image_processor"]`，`main.lua` 定义
   `function process(img) ... end`。`script.host` 对宿主只暴露**一张** `shot.image_processor`
   表，内部按 `order` 串起所有启用脚本——流水线通过 broker 照常收集，不需要知道它是脚本。
@@ -762,12 +764,12 @@ shot_add_plugin(acme_tools
 # SDK 三个 zip（核心包 + 可选 OpenCV 叠加包 + 可选 pipeline 叠加包）→ dist/
 bash tools/verify/build.sh --target package_sdk
 # 宿主便携包 → dist/PlugFoundry-<版本>-win64.zip（需要先做 Release 构建）
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1 -Version 0.3.0
 ```
 
 ## 平台
 
-> **0.2.0 发布口径**：预编译包提供 **Windows 10/11 x64** 宿主 + **离线插件 SDK**（核心包、
+> **0.3.0 发布口径**：预编译包提供 **Windows 10/11 x64** 宿主 + **离线插件 SDK**（核心包、
 > 可选 OpenCV 叠加包、可选 pipeline 叠加包）；**Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，
 > 单显示器）核心链路已真机验证**，本版本仍只提供源码构建，不提供 Linux 预编译包/SDK；macOS
 > 未验证。0.1.0 的发布资产保留。下面记录的是仓库代码与真机验证状态。

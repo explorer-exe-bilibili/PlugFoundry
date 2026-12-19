@@ -186,7 +186,7 @@
       "plugin.name": "工作階段控制",
       "plugin.description": "Linux/Wayland 的截圖觸發入口：把工作階段匯流排上的 D-Bus 方法轉換成事件匯流排主題（取代全域快速鍵）",
       "config.enabled.label": "啟用 D-Bus 控制",
-      "config.enabled.tooltip": "在工作階段匯流排註冊 org.pluginshot.Control；Wayland 下用桌面「自訂快速鍵」執行 gdbus call 觸發截圖，關閉後即取消註冊名稱"
+      "config.enabled.tooltip": "在工作階段匯流排註冊 org.plugfoundry.Control；Wayland 下用桌面「自訂快速鍵」執行 gdbus call 觸發截圖，關閉後即取消註冊名稱"
     },
     "settings_ui.main": {
       "plugin.name": "設定頁",

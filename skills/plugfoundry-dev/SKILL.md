@@ -25,7 +25,7 @@ description: Use when the user wants to add a feature to PlugFoundry (the plugin
 | 用户想要 | 写成 | 要点 |
 | --- | --- | --- |
 | 截图后改像素：时间/文字水印、打码、马赛克、模糊、边框、简单调色 | processor 脚本 | `provides: ["shot.image_processor"]` + 全局 `process(img)`；`img.*` 只能改像素；实时时间戳需宿主提供 `host.time`（见 [lua-scripts.md](references/lua-scripts.md) §5.5），否则用配置文字 |
-| 截图后做动作：写日志、按日期归档、复制、上传、跑命令、托盘命令、热键动作、CLI 别名 | 动作脚本 | `host.on("capture.done", ...)`；托盘/热键/CLI 用 `host.lists.add` 贡献 |
+| 截图后做动作：写日志、按日期归档、复制、上传、托盘命令、热键动作、CLI 别名 | 动作脚本 | `host.on("capture.done", ...)`；托盘/热键/CLI 用 `host.lists.add` 贡献 |
 | 加设置项 / 中英文案 | 任意脚本 | `metadata.config` + `host.settings.*`；`metadata.i18n` |
 | 定时动作 | 任意脚本 | `host.timer.after/every`（脚本线程） |
 
@@ -69,7 +69,7 @@ description: Use when the user wants to add a feature to PlugFoundry (the plugin
 | 用户想要 | 用哪种能力/机制 | Lua 脚本? | 模板 |
 | --- | --- | --- | --- |
 | 截图后改像素：水印/打码/模糊/调色/加边框 | `shot.image_processor`（原地改像素） | ✅ 可做（小区域） | `image_processor` |
-| 截图后做别的事：归档/复制/上传/跑命令/托盘命令 | 脚本订阅 `capture.done`；或 Generic 插件 | ✅ 可做（动作脚本，写文件受 `host.fs` 白名单限制） | `generic` |
+| 截图后做别的事：归档/复制/上传/托盘命令 | 脚本订阅 `capture.done`；或 Generic 插件 | ✅ 可做（动作脚本，写文件受 `host.fs` 白名单限制） | `generic` |
 | 截图后弹通知 / 缩图另存 / 写剪贴板 | 原生 Generic：调用通知、stb 缩放、剪贴板 API | ❌ 脚本没有这些系统 API | `generic` |
 | 换保存格式/目录/命名（替换内置保存器） | `shot.image_saver` | ❌ 必须原生 | `image_saver` |
 | 加托盘菜单项、功能热键、CLI 别名 | `lists.add`（`tray_command_list` / `hotkey_list` / `cli_command_list`） | ✅ 可做 | `generic` 片段 |

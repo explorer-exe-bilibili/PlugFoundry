@@ -10,9 +10,10 @@
 #  只打包宿主运行必需的东西（对齐 0.2.0 发布包；静态混合布局）：
 #    PlugFoundry.exe / PlugFoundry.ico
 #    files\（内置语言包目录结构，含外部包与 README）
+#    scripts\（0.3.0 Lua 示例脚本，5 个开箱示例）
 #    plugins\<name>.dll（平铺插件：自身静态链接依赖）
 #    plugins\<pkg>\（包目录插件：DLL + 私有 runtime\ 动态依赖，例如 opencv_provider）
-#    LICENSE / NOTICE / THIRD_PARTY_LICENSES\
+#    README.md / README.en.md / LICENSE / NOTICE / THIRD_PARTY_LICENSES\
 #
 #  静态混合布局下 bin 根目录【不允许任何第三方 DLL】：宿主与普通插件全静态链接，
 #  唯一的动态库在 plugins\opencv_provider\runtime\ 里。脚本会显式校验，防止把
@@ -85,6 +86,14 @@ if (Test-Path -LiteralPath $FilesDir) {
     Write-Warning "bin 下没有 files\，发行包不含外部语言包目录"
 }
 
+# --- 2b. scripts\（0.3.0 Lua 示例脚本）-----------------------------------------
+$ScriptsDir = Join-Path $BinFull 'scripts'
+if (Test-Path -LiteralPath $ScriptsDir) {
+    Copy-Item -LiteralPath $ScriptsDir -Destination $Stage -Recurse -Force
+} else {
+    Write-Warning "bin 下没有 scripts\，发行包不含 Lua 示例脚本"
+}
+
 # --- 3. plugins\（平铺插件 DLL + 包目录插件）----------------------------------
 $PluginsDir = Join-Path $BinFull 'plugins'
 if (-not (Test-Path -LiteralPath $PluginsDir)) {
@@ -138,7 +147,13 @@ if ($pluginCount -eq 0) { throw "plugins\ 里没有任何 DLL，拒绝打包" }
 # --- 4. 许可证 -----------------------------------------------------------------
 Copy-Required (Join-Path $RepoRoot 'LICENSE') $Stage
 Copy-Required (Join-Path $RepoRoot 'NOTICE') $Stage
-# 第三方许可证：优先用 SDK 导出的 THIRD_PARTY_LICENSES（nlohmann-json / stb），
+foreach ($readmeName in @('README.md', 'README.en.md')) {
+    $readmePath = Join-Path $RepoRoot $readmeName
+    if (Test-Path -LiteralPath $readmePath) {
+        Copy-Item -LiteralPath $readmePath -Destination $Stage -Force
+    }
+}
+# 第三方许可证：优先用 SDK 导出的 THIRD_PARTY_LICENSES（tools/plugin_sdk/licenses 全量），
 # 没有导出过时退到 tools\plugin_sdk\licenses\（同一批文件的源）。
 $Licenses = Join-Path $RepoRoot 'sdk\THIRD_PARTY_LICENSES'
 if (-not (Test-Path -LiteralPath $Licenses)) {
@@ -155,8 +170,8 @@ $QuickStart = @"
 PlugFoundry $Version（Windows x64 便携版）
 1. 解压到任意目录（不要只把 exe 拖出来，插件与语言包在子目录里）。
 2. 运行 PlugFoundry.exe。默认在托盘里，右键托盘图标截屏/设置。
-3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；语言包在 files\lang\。
-   插件说明见 README。
+3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；Lua 示例脚本在 scripts\；
+   语言包在 files\lang\。插件与脚本说明见 README.md（完整文档见 GitHub 仓库）。
 许可证：Apache-2.0（LICENSE）；第三方组件见 NOTICE 与 THIRD_PARTY_LICENSES\。
 "@
 Set-Content -LiteralPath (Join-Path $Stage 'QUICKSTART.txt') -Value $QuickStart -Encoding UTF8
