@@ -4,7 +4,8 @@
 > `Host::CapturePipeline`，`--capture` 等命令变成插件贡献的 CLI 别名。行为（事件负载、
 > region 三态、队列上限、失败阶段）与旧宿主实现逐条一致，迁移只换了"能力从哪来"。
 > **ABI 2.2** 起本插件还提供 `shot.image_pipeline`：长截图等已经自己拼好整图的入口
-> 同步提交整图，由同一个 worker 串行执行公共末端（见 §3）。
+> 同步提交整图，由同一个 worker 串行执行公共末端；`finalize` 的 `options_json` 可选
+> `{"skip_processors":true}` 跳过全部处理器直接保存（JSON 选项 v1，见 §3）。
 
 本插件是 **Generic 插件**（宿主按 `PluginType::Generic` 包装），`metadata.role = "pipeline_host"`，
 `metadata.interfaces = ["shot.image_pipeline"]`（对外的具名能力，ABI 2.2），
@@ -20,7 +21,8 @@
 入口 A：capture.request（事件；回调只拷贝负载 + 入队，非阻塞）
       │
 入口 B：shot.image_pipeline::finalize（外部插件同步调用；提交已合成 BGRA8 整图）
-      │  参数校验后挂进同一队列，调用线程阻塞直到完成/被取消
+      │  调用线程先严格解析 options_json + 参数校验，只把 skipProcessors bool 存进
+      │  同步任务并挂进同一队列，调用线程阻塞直到完成/被取消
       ▼
 [同一队列：普通异步请求上限 4（满了 WARN 丢弃）；同步任务不占上限、不丢弃]
       │
@@ -29,8 +31,9 @@ worker 线程（串行，按入队顺序）：
       普通请求：broker 取第一个 shot.screen_capture → describe 后分配整屏 BGRA8
                 缓冲 → capture 写像素 → 按 region 裁剪（可选）→ 公共末端
       同步任务：调用方提交的已就绪整图（不采集、不裁剪、不转格式）→ 公共末端
-      公共末端 finalizeImage：broker 枚举全部 shot.image_processor，逐个 process
-                （原地改像素；单个失败只 WARN 并继续）
+      公共末端 finalizeImage：默认 broker 枚举全部 shot.image_processor，逐个 process
+                （原地改像素；单个失败只 WARN 并继续）；skip_processors=true 时整步跳过
+                （不枚举/不调用任何处理器，不产生处理器失败 WARN，processors 保持 0）
                 → broker 取第一个 shot.image_saver → save（directory/basename = NULL）
       ▼
 capture.done {path,width,height,processors}
@@ -64,23 +67,59 @@ capture.failed {stage:"capture"|"save", reason:<当前界面语言>}
 
 ### 3.1 语义
 
-调用 `finalize(self, image, path, path_size, processors)` 提交一张**已拼好、已就绪**的
-BGRA8 `ShotImage`：
+调用 `finalize(self, image, options_json, path, path_size, processors)` 提交一张**已拼好、
+已就绪**的 BGRA8 `ShotImage`（`options_json` 的 schema 与严格校验见 §3.2；传 `NULL`、空串、
+纯空白、`{}` 或 `{"skip_processors":false}` 均为默认选项，运行全部处理器）：
 
 - **不经过 `screen_capture`**，**不做裁剪**，不做像素格式转换；
 - 流水线在自己的 worker 上串行执行与普通截图**同一段公共末端** `finalizeImage`：
-  1. 按 broker 加载顺序调用**全部** `shot.image_processor`（原地改像素；单个失败只 WARN
-     并继续，不算整体失败）；
+  1. 默认按 broker 加载顺序调用**全部** `shot.image_processor`（原地改像素；单个失败只 WARN
+     并继续，不算整体失败）；`options_json` 为 `{"skip_processors":true}` 时整步跳过：不枚举、
+     不调用任何处理器，也不产生处理器失败 WARN，`processors` 保持 0；
   2. 取**第一个** `shot.image_saver`，以 `directory=NULL, basename=NULL` 保存——格式、
      目录、质量、文件名全部服从保存插件自己的配置；
   3. 成功发布 `capture.done {path,width,height,processors}`；保存阶段失败发布
      `capture.failed {stage:"save",reason:<当前界面语言的本地化文案>}`。与普通截图的事件
      格式/语义完全一致；同步路径的 `stage` 只会是 `"save"`（没有可用保存器 →
-     `no_saver_plugin`，`save` 返回非 0 → `save_failed`）。
+     `no_saver_plugin`，`save` 返回非 0 → `save_failed`）。即使跳过处理器，仍照常保存并只
+     发布**一条**事件；跳过时写回调用方与事件里的 `processors` 都是 `0`。
 - `finalize` **同步阻塞调用方线程**直到本次任务完成（返回 0/3）或排队阶段被取消（返回 2）；
   事件由 worker 发布，调用方不再另发 `capture.done/failed`。
 
-### 3.2 调用示例
+### 3.2 `options_json`（JSON 选项 v1）：跳过处理器
+
+`options_json` 是 `finalize` 的第三个入参（`const char*`，位于 `image` 之后、`path` 之前）：
+
+| `options_json` 取值 | 语义 |
+| --- | --- |
+| `NULL`、空串 `""`、纯 ASCII 空白（空格 / `\t` / `\n` / `\r` / `\v` / `\f`）、`{}`、`{"skip_processors":false}` | 默认：运行全部 `shot.image_processor` |
+| `{"skip_processors":true}` | 跳过全部处理器：不枚举、不调用任何 `shot.image_processor`，直接交给第一个 `shot.image_saver` 保存；`processors=0` |
+
+校验规则（全部在 `finalize` **调用线程、入队前**完成）：
+
+- `options_json` 可为 `NULL`；非 NULL 时必须是**以 NUL 结尾的 UTF-8 JSON 对象**，字节长度
+  （不含结尾 NUL）**上限 4096**；超过 4096 字节返回 `1`。纯空白判定按 `unsigned char` 显式
+  比较上述 6 个 ASCII 空白字节，不依赖 locale。
+- 仅支持一个 key：`skip_processors`，值必须是 JSON boolean（`true` / `false`）。
+- **严格拒绝**（返回 `1`，不入队、不执行、不发任何 `capture.*` 事件；不会静默忽略）：
+  - 未知 key（如 `{"foo":true}`；只认识 `skip_processors`）；
+  - `skip_processors` 不是 boolean（`"true"`、`1`、`0`、`null`、`[]`、`{}` 等都不接受）；
+  - JSON 非法（语法错误、非法 UTF-8、以 UTF-8 BOM 开头等）或顶层不是对象（数组、布尔、
+    数字、字符串、`null`）；
+  - 尾随垃圾（对象之后还有非空白内容，如 `{"skip_processors":true} x`）或超过 4096 字节。
+- JSON 对象前后的空白允许（如 ` { "skip_processors" : true } `）；`{}` 等价于默认。
+- **只借用、不保留**：解析在 `finalize` 调用线程、入队前完成，同步任务里只存解析后的
+  `bool skipProcessors`，不保留 `options_json` 指针；`options_json` 只需在调用期间有效且
+  以 NUL 结尾，`finalize` 返回后调用方不需要再保留该字符串。
+- **跳过只省略处理器阶段**：仍由 `capture.pipeline` 的同一个 worker 串行执行；仍取第一个
+  `shot.image_saver` 以 `directory=NULL, basename=NULL` 保存（格式、目录、质量、文件名仍
+  服从 `image_saver` 配置）；仍只发布一条 `capture.done {path,width,height,processors}`
+  （写回与事件里的 `processors` 都是 0）或 `capture.failed {stage:"save",reason}`；返回码
+  `0/2/3` 的语义与默认路径一致。
+- **日志**：非法 options 记一条简洁 WARN（只含 key/原因，不刷完整输入）；跳过时 worker 记
+  INFO 注明 `skip_processors=true`；成功日志的 `processors` 为 `0`（`已保存 ...，0 个处理器生效`）。
+
+### 3.3 调用示例
 
 调用方（外部插件的 worker 线程）通过宿主 `shot.host.capabilities` broker 按
 `shot.image_pipeline` 借能力表；`capability.self` 是提供者的不透明实例指针，原样回传：
@@ -94,29 +133,36 @@ if (ops == nullptr || !SHOT_HAS_FIELD(ops, ShotImagePipelineV1, finalize) ||
 }
 char path[1024] = {0};
 std::uint32_t processors = 0;
+// 默认：运行全部处理器（options_json 传 NULL / 空串 / {} / {"skip_processors":false} 等价）
 const std::int32_t rc =
-    ops->finalize(capability.self, &image, path, sizeof(path), &processors);
+    ops->finalize(capability.self, &image, nullptr, path, sizeof(path), &processors);
+// 可选：传 JSON 选项跳过全部处理器、直接交给 image_saver 保存（写回与事件里的 processors=0）
+// const std::int32_t rc =
+//     ops->finalize(capability.self, &image, "{\"skip_processors\":true}", path, sizeof(path),
+//                   &processors);
 // rc == 0：已落盘，path 是最终路径，processors 是成功处理的处理器数，capture.done 已发布
 // rc == 3：保存阶段失败，capture.failed {stage:"save"} 已发布，processors 是失败前已成功数
 // rc == 2：流水线不可用/正在停止/未运行/排队被取消——未执行，没有任何 capture.* 事件
-// rc == 1：参数非法（image/path/格式/尺寸/stride 等）——未入队，没有任何 capture.* 事件
+// rc == 1：参数非法（image/path/格式/尺寸/stride 或 options_json 不合规/超长）——未入队、
+//          不执行，没有任何 capture.* 事件
 ```
 
 `self` 必须原样传入从 broker / `query_interface` 拿到的实例指针，不能解引用、不能替换、
 不能为 NULL。
 
-### 3.3 返回码
+### 3.4 返回码
 
 | 返回码 | 含义 | 事件 |
 | --- | --- | --- |
-| `0` | 成功：已处理并保存，路径已写回 | 已发布 `capture.done {path,width,height,processors}` |
-| `1` | 参数非法：`image`/`path` 为空、`path_size==0`、`struct_size` 不够、非 BGRA8、通道数≠4、`data==NULL`、宽高≤0、`\|stride\| < width*4` 等 | 不入队、不发任何事件 |
+| `0` | 成功：已处理（或按选项跳过处理器）并保存，路径已写回 | 已发布 `capture.done {path,width,height,processors}`（跳过时 `processors=0`） |
+| `1` | 参数非法：`image`/`path` 为空、`path_size==0`、`struct_size` 不够、非 BGRA8、通道数≠4、`data==NULL`、宽高≤0、`\|stride\| < width*4`，或 `options_json` 超长/非法 JSON/非对象/尾随垃圾/未知 key/非 boolean | 不入队、不执行、不发任何事件 |
 | `2` | 流水线不可用（能力代理缺失）、正在停止、worker 未运行、排队阶段被取消，或入队分配失败 | 未入队或未执行、不发任何 `capture.*` 事件 |
 | `3` | 已执行到保存阶段失败（没有保存器或 `save` 返回非 0） | 已发布 `capture.failed {stage:"save",reason}` |
 
-处理器返回非 0 只 WARN 并继续，**不算整体失败**（也不计入 `processors`）。
+默认路径下处理器返回非 0 只 WARN 并继续，**不算整体失败**（也不计入 `processors`）；跳过
+处理器时完全不枚举/不调用处理器，也不产生这类 WARN。
 
-### 3.4 缓冲区、图像与 `processors`
+### 3.5 缓冲区、图像与 `processors`
 
 - `path` 必须非 NULL 且 `path_size > 0`；入口先写 `path[0] = '\0'`。
 - 成功时把保存器写回的路径复制给调用方：超过 `path_size-1` 字节时**截断**并保证 NUL 结尾
@@ -128,13 +174,16 @@ const std::int32_t rc =
   `pixel_format = SHOT_PIXEL_FORMAT_BGRA8`、`channels = 4`、非 NULL 的 `data`、
   `width/height > 0`；`stride` 按 `ShotImage` 契约允许负值（自底向上）或大于 `width*4`
   （行尾填充），但绝对值至少容纳一行有效像素（`width*4`）。
-- `processors` 可为 NULL；非 NULL 时写入成功处理的处理器个数：成功 0..N；保存失败时也写入
-  已成功数；参数非法时为 0。
+- `processors` 可为 NULL；非 NULL 时写入成功处理的处理器个数：默认路径成功 0..N；跳过处理器
+  （`skip_processors=true`）时恒为 0；保存失败时也写入已成功数；参数非法时先归零。
+- `options_json` 不保留指针：入队前解析完毕并只把 bool 存进同步任务，返回后调用方不必保留。
 
-### 3.5 线程与生命周期
+### 3.6 线程与生命周期
 
 - `finalize` 同步阻塞调用方线程，**只能在非宿主 main 线程调用**（典型是外部插件的 worker
   线程）；不得在流水线自己的 worker、处理器回调或保存器回调中重入调用（会自己等自己）。
+- `options_json` 的解析发生在进入等待前的调用方线程上（与参数校验同一阶段），只把解析后的
+  `bool skipProcessors` 挂进同步任务；`options_json` 只需在 `finalize` 返回前有效。
 - 允许排队多个调用，但由同一个 worker 串行执行：与普通 `capture.request` 共用队列与
   worker，因此处理器/保存器同一实例不会被并发调用；普通 `capture.request` 的事件发布
   仍是非阻塞入队。
@@ -158,7 +207,7 @@ const std::int32_t rc =
   - 普通异步 `capture.request`：上限 **4**。worker 串行执行，一张 4K 图要几百毫秒，队列再长
     只会让用户觉得"点了很多次怎么现在才截"。满了打 WARN 丢弃本次请求（语义不变）；
   - 同步 `finalize` 任务：不占这 4 条、不设上限、不丢弃；调用线程在条件变量上等自己的任务
-    完成或排队阶段被取消（见 §3.5）。
+    完成或排队阶段被取消（见 §3.6）。
 - `destroy`/`stop`：退订事件总线 → 置停止 → 取消尚未执行的同步任务并唤醒等待者 → 丢弃
   未开始的异步请求 → `join` worker（正在跑的那个任务会先走完并唤醒调用方）→ 等所有
   `finalize` 调用离开对象；之后才由插件释放实例。**截图 / 同步提交进行中禁用或卸载插件
@@ -249,6 +298,9 @@ Linux 都能编译；不含任何平台 API。
 - **不读宿主配置、不写宿主配置**：保存目录/格式仍归保存插件的配置项所有，本插件只传 NULL。
 - **不提供配置项**：行为参数（队列上限、内存上限、超时）都是旧实现里验证过的常量，没有用户
   可调项；要给用户开关请在新插件里做。
+- **不提供除 `skip_processors` 外的选项**：`options_json` v1 只有"跳过全部处理器直接保存"
+  一个开关；不支持按 key 挑选/禁用单个处理器，也不能覆盖保存目录/文件名/格式（仍服从
+  `image_saver` 配置）；未知 key 严格拒绝而不是忽略。
 - **不依赖 UI / 不直接调用其它插件**：入口只有事件与 `shot.image_pipeline` 能力，能力只经 broker。
 - **不缓存提供者表**：见 §1 最后一条。
 - **不做同步抓屏接口**：`finalize` 只接受调用方已拼好、已就绪的整图，不替调用方采集、拼接、
@@ -263,5 +315,7 @@ Linux 都能编译；不含任何平台 API。
 - [ ] `create` 里订阅、`destroy` 里退订 + join（热卸载不崩）；`shot.image_pipeline` 的静态能力表经 `query_interface` 可查
 - [ ] 三态负载语义没变，`capture.done/failed` 字段没变；两条入口共用 `finalizeImage`，不重复实现处理器/保存器逻辑
 - [ ] 同步入口返回码 0/1/2/3、路径截断与空路径规则、`processors` 计数、stop 取消/等待语义与 §3 一致
+- [ ] `options_json` 严格校验（NULL/空/空白/`{}`/false/true、4096 上限、未知 key/错类型/尾随垃圾→1）、
+      调用线程入队前只解析出 bool、跳过时 processors 写回与事件都是 0、仍保存并只发一条事件
 - [ ] 日志前缀 `[capture.pipeline]`、失败原因走插件语言表
 - [ ] 托盘/CLI 数据贡献的 owner 与插件 id 一致

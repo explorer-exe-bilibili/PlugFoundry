@@ -66,7 +66,9 @@ OpenCV 与 Pipeline SDK 都是**可选叠加**，不叠加时 `ShotPlugin.cmake`
 本 SDK 版本：**sdk_version = 0.3.0**（SDK 包版本未变），契约 **ABI 2.2**
 （`major=2` / `minor=2`）：ABI 2.1 追加了宿主能力代理 `shot.host.capabilities`（历史事实，
 仍是流水线借能力的入口），ABI 2.2 追加了插件提供的具名能力 `shot.image_pipeline`
-（`ShotImagePipelineV1`，由 `capture.pipeline` 提供，供长截图等已合成整图同步提交公共末端）。
+（`ShotImagePipelineV1`，由 `capture.pipeline` 提供，供长截图等已合成整图同步提交公共末端；
+`finalize` 的 `options_json` 默认运行全部处理器，仅按次 `{"skip_processors":true}` 跳过处理器，
+仍照常保存并只发一条事件、`processors=0`）。
 宿主最低版本字段仍为 **0.2.0**。这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
 
 > **文档与源码同步说明**：本文按仓库当前源码契约（ABI 2.2）同步；SDK 版本号仍为 0.3.0，
@@ -395,9 +397,12 @@ PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.f
 > `ShotModule` 能力目录里回答具名能力，让外部插件把已就绪数据同步交进来。第一方
 > `capture.pipeline` 的 `shot.image_pipeline`（`ShotImagePipelineV1::finalize`）就是例子：
 > 它把已拼好的 BGRA8 整图同步交给截图流水线自己的 worker，与 `capture.request` 共用公共
-> 末端（全部处理器 → 首个 `image_saver` → 发布 `capture.done`/`capture.failed`，保存器
-> 配置决定格式/目录/文件名）。这是插件提供的能力、不是宿主服务，也不需要改宿主；
-> 不用于每帧采集或录屏，且是否多入口/共用 worker 由各流水线自行决定（详见 `docs/PIPELINE.md`
+> 末端（默认全部处理器 → 首个 `image_saver` → 发布一条 `capture.done`/`capture.failed`，保存器
+> 配置决定格式/目录/文件名）。`finalize(self, image, options_json, path, path_size, processors)`
+> 的 `options_json`（JSON 选项 v1）默认传 `NULL`/`nullptr` 运行全部处理器；仅按次传
+> `{"skip_processors":true}` 时跳过全部处理器（不枚举、不调用，`processors=0`），但仍取首个
+> `image_saver`、同 worker 串行并只发一条事件。这是插件提供的能力、不是宿主服务，也不需要改
+> 宿主；不用于每帧采集或录屏，且是否多入口/共用 worker 由各流水线自行决定（详见 `docs/PIPELINE.md`
 > §5.3 与 `docs/CAPTURE.md` §1.2/§1.3）。
 
 ```text
@@ -458,11 +463,22 @@ PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
 
 消费已合成图公共末端（如长截图最终保存）时，在 metadata `consumes` 声明
 `shot.image_pipeline`，每次保存经 broker 取第一个可用提供者并同步调用
-`finalize(self, image, path, path_size, processors)`：返回 `0` 成功（已发 `capture.done`）、
-`1` 参数非法、`2` 不可用/停止/取消、`3` 保存失败（已发 `capture.failed {stage:"save"}`）；
-`image`/`data` 在返回前保持有效，不在流水线回调中重入（返回码/缓冲/线程细节见
-`docs/CAPTURE.md` §1.2）。要自己提供能力入口时按 `docs/PIPELINE.md` §4/§5.3：能力目录回答
-对应 id、metadata `interfaces` 声明它；契约已登记的 `shot.image_pipeline` 已包含在自检的
+`finalize(self, image, options_json, path, path_size, processors)`。`options_json`（JSON 选项 v1，
+`image` 之后、`path` 之前的第三个参数）：`NULL`、空串、纯 ASCII 空白、`{}` 或
+`{"skip_processors":false}` = 默认运行全部处理器；仅 `{"skip_processors":true}` = 跳过全部
+`shot.image_processor`（不枚举、不调用，`processors=0`），但仍由同一个 worker 串行交给首个
+`shot.image_saver`（`directory`/`basename` 为 `NULL`，格式/目录/质量/文件名服从保存器配置）保存，
+并照常只发一条 `capture.done` / `capture.failed {stage:"save"}`——跳过只省处理器阶段，不省 saver、
+事件或串行语义。非 `NULL` 时必须是 NUL 结尾、≤ 4096 字节（不含 NUL）的 UTF-8 JSON **对象**，只接受
+`skip_processors` 且值必须是 JSON boolean；未知 key、错类型、非对象、非法 JSON（含 UTF-8 BOM）、
+尾随垃圾、超长一律严格拒绝并返回 `1`（不入队、不执行、不发事件），不静默忽略。
+`options_json` 只在本次调用期间借用（调用线程入队前解析，只保留 bool），`finalize` 返回后调用方
+无需再保留该字符串；选项只影响本次调用，由调用来源按次选择，默认传 `NULL`/`nullptr` 运行全部
+处理器，不要默认跳过。返回码：`0` 成功（已发 `capture.done`，跳过时 `processors=0`）；`1` 参数/
+`options_json` 非法（未入队、未执行、不发事件）；`2` 不可用/停止/取消（未执行、不发事件）；
+`3` 保存失败（已发 `capture.failed {stage:"save"}`）。`image`/`data` 在返回前保持有效，不在流水线
+回调中重入（完整细节见 `docs/CAPTURE.md` §1.2）。要自己提供能力入口时按 `docs/PIPELINE.md` §4/§5.3：
+能力目录回答对应 id、metadata `interfaces` 声明它；契约已登记的 `shot.image_pipeline` 已包含在自检的
 7 个已知能力中，自定义前缀接口的契约由提供方与消费方自行发布。
 
 与其它两个包的关系：

@@ -45,13 +45,18 @@ using capture_pipeline::PluginInstance;
  *
  * @param[in]     self       不透明实例指针（PluginInstance*）。
  * @param[in,out] image      已就绪的 BGRA8 图像。
+ * @param[in]     options_json 可 NULL 的 UTF-8 JSON 选项字符串：NULL、空串、纯 ASCII 空白、
+ *                              {}、{"skip_processors":false} 为默认（运行全部处理器）；
+ *                              {"skip_processors":true} 跳过全部处理器直接保存。未知 key、
+ *                              非 boolean、非法 JSON、非对象、尾随垃圾或超长返回 1；
+ *                              入队前在调用线程解析，只把 bool 存进同步任务。
  * @param[out]    path       接收最终路径的缓冲。
  * @param[in]     path_size  path 的字节数。
  * @param[out]    processors 可 NULL；成功处理的处理器个数。
  * @return 0 成功 / 1 参数非法 / 2 未执行或被取消 / 3 保存阶段失败。
  */
-std::int32_t finalize_image(void* self, ShotImage* image, char* path, std::uint32_t path_size,
-                            std::uint32_t* processors) {
+std::int32_t finalize_image(void* self, ShotImage* image, const char* options_json, char* path,
+                            std::uint32_t path_size, std::uint32_t* processors) {
     auto* pipeline =
         static_cast<capture_pipeline::CapturePipeline*>(capture_pipeline::state_of(self));
     if (pipeline == nullptr) {
@@ -65,7 +70,7 @@ std::int32_t finalize_image(void* self, ShotImage* image, char* path, std::uint3
         return 2;
     }
     try {
-        return pipeline->finalize(image, path, path_size, processors);
+        return pipeline->finalize(image, options_json, path, path_size, processors);
     } catch (...) {
         // 异常绝不越过 DLL 边界（ABI 政策 §2.6）：参数/输出先兜底，再按不可用返回。
         if (path != nullptr && path_size > 0) {

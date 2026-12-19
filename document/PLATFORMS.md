@@ -23,9 +23,11 @@ Ubuntu 24.04 / X11 会话验证。macOS 从未真机运行，也没有成功的�
 > v0.1.0 的发布资产保留，0.2.0 另发。设计见 [`PIPELINE.md`](PIPELINE.md)。
 
 > **ABI 2.2（当前契约）· 长截图最终保存接入统一流水线**：`capture.pipeline` 新增插件能力
-> `shot.image_pipeline`（`ShotImagePipelineV1::finalize`，经 broker 借用，不是宿主服务），
+> `shot.image_pipeline`（`ShotImagePipelineV1::finalize(self, image, options_json, path, path_size, processors)`，经 broker 借用，不是宿主服务），
 > `long_capture` 在 Enter/保存时把最终画布转成 BGRA8 `ShotImage` 同步提交给同一 worker 的
-> 公共末端：全部 `image_processor` → 首个 `image_saver`（格式/目录/质量/文件名完全服从
+> 公共末端（`options_json` 传 `NULL`，默认运行全部 `image_processor`；JSON 选项 v1 仅在来源显式
+> 按次传 `{"skip_processors":true}` 时跳过处理器，仍照常保存并只发一条事件、`processors=0`）：
+> 全部 `image_processor` → 首个 `image_saver`（格式/目录/质量/文件名完全服从
 > `image_saver` 配置）→ 流水线发布唯一一条 `capture.done`（保存失败为
 > `capture.failed {stage:"save"}`）。`long_capture` 已删除自有 PNG 保存器与 `stb` 依赖，
 > 不再自读 `image_saver.main/directory`、不再自定固定长图 PNG 文件名、不再自己发布 `capture.*`；

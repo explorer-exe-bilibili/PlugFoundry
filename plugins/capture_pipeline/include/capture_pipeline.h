@@ -15,12 +15,14 @@
 //          │  main 线程分发回调：只拷贝负载 + 入队（非阻塞，队列满则 WARN 丢弃）
 //          │
 //    shot.image_pipeline::finalize（外部插件 worker 调用，ABI 2.2）
-//          │  参数校验后把同步任务挂进同一队列，调用线程阻塞等完成 / 被取消
+//          │  调用线程先严格解析 options_json 并校验参数，只把 skipProcessors 这个
+//          │  bool 存进同步任务挂进同一队列，然后阻塞等完成 / 被取消
 //          ▼
 //    [同一请求队列] ──► worker 线程（串行）：
 //          │            普通请求：capture → crop → 公共末端
 //          │            同步任务：已合成图像 → 公共末端（不采集、不裁剪）
-//          │            公共末端：全部 image_processor → 第一个 image_saver → 结果
+//          │            公共末端：全部 image_processor（可按选项跳过）→ 第一个 image_saver
+//          │                      → 结果
 //          ▼
 //    capture.done / capture.failed（worker 发布；总线只入队，订阅回调仍在 main）
 //
@@ -70,6 +72,8 @@ namespace capture_pipeline {
  *    region_selector 插件消费，**流水线直接忽略、不落盘**，否则会多存一张全屏图；
  *  - 图像处理：按加载顺序对**所有** shot.image_processor 提供者逐个 process；
  *    单个处理器失败只记警告，不影响整条流水线（两条入口共用 finalizeImage）；
+ *    同步 finalize 的 options_json 含 `{"skip_processors":true}` 时整步跳过：不枚举、
+ *    不调用任何处理器，processors 保持 0，仍照常保存并发事件；
  *  - 图像保存：broker 取**第一个** shot.image_saver 提供者，directory/basename 传 NULL。
  *
  * 线程模型：
@@ -117,15 +121,24 @@ public:
      * 失败返回 3（worker 已发布 capture.failed）；成功返回 0（worker 已发布 capture.done）。
      * 返回前不访问任何外部指针；调用方保证 image/path 在本函数返回前有效。
      *
+     * optionsJson 在这里（调用方线程、入队前）完成严格解析与长度校验：NULL、空串、纯
+     * ASCII 空白、{}、{"skip_processors":false} 为默认；{"skip_processors":true} 跳过全部
+     * 处理器直接保存；未知 key、非 boolean、非法 JSON、非对象、尾随垃圾、超过 4096 字节
+     * 返回 1（不入队、不执行、不发 capture.* 事件），并记一条只含原因的简洁 WARN。
+     * 入队时只把解析出的 bool 存进 SyncJob；本函数返回后调用方不需要再保留 optionsJson。
+     *
      * @param[in,out] image      已拼好、已就绪的 BGRA8 图像；处理器可原地修改像素。
+     * @param[in]     optionsJson 可 NULL 的 UTF-8 JSON 选项字符串（schema 见
+     *                           include/plugin_api/image_pipeline.h 与 ABI_POLICY.md §4.4）。
      * @param[out]    path       接收最终路径的缓冲；入口先写 path[0]='\0'。
      * @param[in]     path_size  path 的字节数；必须 > 0。
-     * @param[out]    processors 可 NULL；非 NULL 时写入成功处理的处理器个数（失败时也写）。
+     * @param[out]    processors 可 NULL；非 NULL 时写入成功处理的处理器个数（失败时也写；
+     *                           跳过处理器时为 0）。
      * @return 0 = 成功并已发布 capture.done；1 = 参数非法；2 = 未执行/被取消；
      *         3 = 保存阶段失败并已发布 capture.failed。
      */
-    std::int32_t finalize(ShotImage* image, char* path, std::uint32_t path_size,
-                          std::uint32_t* processors);
+    std::int32_t finalize(ShotImage* image, const char* optionsJson, char* path,
+                          std::uint32_t path_size, std::uint32_t* processors);
 
 private:
     /** @brief 一次流水线的结果（在 worker 线程上产生）。 */
@@ -148,6 +161,7 @@ private:
         ShotImage* image = nullptr;   /**< 调用方提交的已合成图像 */
         char* path = nullptr;         /**< 调用方路径缓冲（非空，pathSize > 0） */
         std::uint32_t pathSize = 0;   /**< path 的字节数 */
+        bool skipProcessors = false;  /**< 入队前解析好的选项：true = 跳过全部 image_processor */
         std::uint32_t processors = 0; /**< 结果：成功处理的处理器个数（失败时为已成功数） */
         std::int32_t code = 2;        /**< 结果：0 成功 / 2 未执行 / 3 保存阶段失败 */
         bool done = false;            /**< worker 已执行完并写好结果（含发布事件） */
@@ -207,14 +221,18 @@ private:
      * 都走这里，保证两条入口的处理器/保存器调用顺序、失败语义与事件负载只有一份实现。
      * 单个处理器返回非 0 只 WARN 并继续，不算整体失败；没有保存器或 save 返回非 0
      * 属于保存阶段失败，由调用方（worker）通过 publishResult 发布 capture.failed。
+     * skipProcessors=true 时完全跳过处理器阶段（不 count/get、不调用任何处理器，也不产生
+     * 处理器失败 WARN），processors 保持 0，随后照常取保存器保存并生成结果。
      *
      * @param[in,out] image      待处理图像；处理器可原地修改像素。
      * @param[out]    processors 成功处理的处理器个数；入口先写 0，每成功一个加一，
      *                           失败返回时也保留已成功数。
+     * @param[in]     skipProcessors true = 不枚举/不调用任何 shot.image_processor（仅同步入口
+     *                               的选项可置 true；普通 capture.request 恒传 false）。
      * @return 结果；ok=true 时带 savedPath/width/height/processors，ok=false 时带
      *         保存阶段失败信息（stage 恒为 "save"）。
      */
-    PipelineResult finalizeImage(ShotImage& image, std::uint32_t& processors);
+    PipelineResult finalizeImage(ShotImage& image, std::uint32_t& processors, bool skipProcessors);
 
     /**
      * @brief 发布 capture.done / capture.failed（worker 线程调用）。

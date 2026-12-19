@@ -72,7 +72,7 @@
 | `shot.configurable` | `ShotConfigurableV1` | 声明配置项 + 字符串读写；未知 key 返回负值；宿主自动渲染进设置页（脚本的配置项由 `script.host` 投影，无需写 C++） |
 | `shot.lib_provider` | `ShotLibProviderV1` | 只报告库名/版本；`metadata.provides` 提供依赖名 |
 | `shot.ui_provider` | `ShotUIProviderV1` | 宿主只调 `init`/`deinit`/`post_to_plugin`；窗口/线程全归插件 |
-| `shot.image_pipeline` | `ShotImagePipelineV1` | **由 `capture.pipeline` 提供（ABI 2.2 追加，非宿主服务）**：`finalize(self, image, path, path_size, processors)` 同步提交已拼好、已就绪的 BGRA8 `ShotImage`，在流水线 worker 上执行全部处理器 → 首个保存器（服从保存器配置）→ 发布 `capture.done` / `capture.failed {stage:"save"}`。返回 `0` 成功、`1` 参数非法、`2` 不可用/停止/取消（1/2 不入队执行、不发事件）、`3` 保存失败（已发 `capture.failed`）。调用方在 `consumes` 声明并每次经 broker 取，只在非 main 线程调用、不在处理器/保存器回调重入；只做已就绪整图的公共末端，不用于每帧采集/录屏，也不采集/裁剪/转格式 |
+| `shot.image_pipeline` | `ShotImagePipelineV1` | **由 `capture.pipeline` 提供（ABI 2.2 追加，非宿主服务）**：`finalize(self, image, options_json, path, path_size, processors)` 同步提交已拼好、已就绪的 BGRA8 `ShotImage`，在流水线 worker 上串行执行公共末端（默认全部处理器 → 首个保存器 → 发布唯一一条 `capture.done` / `capture.failed {stage:"save"}`）。`options_json`（JSON 选项 v1，`image` 之后、`path` 之前的第三个参数）：`NULL`、空串、纯 ASCII 空白、`{}` 或 `{"skip_processors":false}` = 默认运行全部处理器；仅 `{"skip_processors":true}` = 跳过全部 `shot.image_processor`（不枚举、不调用，`processors=0`），但**不跳过**首个 `shot.image_saver`（`directory`/`basename` 为 `NULL`，格式/目录/质量/文件名服从保存器配置）、同一个 worker 串行，并只发唯一一条事件。非 `NULL` 时必须是 NUL 结尾、≤ 4096 字节（不含 NUL）的 UTF-8 JSON **对象**，仅接受 `skip_processors` 且值必须是 JSON boolean；未知 key、错类型、非对象、非法 JSON（含 UTF-8 BOM）、尾随垃圾、超长一律严格拒绝并返回 `1`，不静默忽略。返回 `0` 成功且已发 `capture.done`（跳过时 `processors=0`）、`1` 参数/`options_json` 非法（不入队、不执行、不发事件）、`2` 不可用/停止/取消（未执行、不发事件）、`3` 保存失败且已发 `capture.failed`。`options_json` 在调用线程入队前解析，只保留 bool，返回后无需保留该字符串；选项只影响本次调用，按来源按次选择，默认传 `NULL`/`nullptr`，不要默认跳过。调用方在 `consumes` 声明并每次经 broker 取，只在非 main 线程调用、不在处理器/保存器回调重入；只做已就绪整图的公共末端，不用于每帧采集/录屏，也不采集/裁剪/转格式 |
 
 > 当前契约为 **ABI 2.2**：2.1 追加了宿主服务 broker `shot.host.capabilities` 与
 > `role`/`consumes`；2.2 只追加了插件能力 `shot.image_pipeline`（`include/plugin_api/image_pipeline.h`），
@@ -103,9 +103,13 @@
 | `plugin_children.set_enabled` | 设置页/任意插件 → `script.host` | `{"owner":"script.host","id":"<脚本 id>","enabled":true}` |
 
 `capture.done` / `capture.failed` 由 `capture.pipeline` 发布：普通 `capture.request` 与
-`shot.image_pipeline::finalize` 共用公共末端与同一负载 schema；`capture.failed.stage` 仍
-只有 `capture` / `save` 两值，`finalize` 只可能报 `save` 失败（返回 3）且已发事件；返回 1/2
-时不发任何 `capture.*` 事件。长截图最终保存自 ABI 2.2 起也由流水线发布这条事件。
+`shot.image_pipeline::finalize` 共用公共末端与同一负载 schema；`finalize` 的 `options_json` 默认
+（`NULL`/空串/纯 ASCII 空白/`{}`/`{"skip_processors":false}`）运行全部处理器，仅
+`{"skip_processors":true}` 按次跳过全部处理器（不枚举、不调用，写回与事件的 `processors` 都是 `0`），
+仍由同一 worker 串行保存并只发一条事件。`capture.failed.stage` 仍只有 `capture` / `save` 两值，
+`finalize` 只可能报 `save` 失败（返回 3）且已发事件；返回 1（含 `options_json` 非法/超长）或 2 时
+不发任何 `capture.*` 事件。长截图最终保存自 ABI 2.2 起也由流水线发布这条事件（`long_capture`
+调用时 `options_json` 传 `NULL`，默认全处理器）。
 
 限制：单条负载 ≤ **64 KiB**，队列 4096（脚本事件队列 2048）；订阅回调只在宿主 **main 线程**
 （脚本回调在脚本线程）执行；回调里不要阻塞。

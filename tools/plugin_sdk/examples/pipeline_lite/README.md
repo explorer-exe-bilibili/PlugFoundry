@@ -116,7 +116,10 @@ PlugFoundry.exe --publish example.pipeline_lite.request --expect example.pipelin
 - **多帧/录屏**：把单次 capture 换成循环 + 自己的编码器——这是新流水线，不是改本示例。
 - **多入口 / 已合成图能力入口**：本示例只做事件入口；若要让别的插件把已拼好的整图交给
   你的公共末端，可像 `capture.pipeline` 的 `shot.image_pipeline` 那样提供自己的具名能力
-  （或消费它的 `finalize`），见核心 SDK `docs/PIPELINE.md` §5.3 与 `docs/CAPTURE.md` §1.2。
+  （或消费它的 `finalize(self, image, options_json, path, path_size, processors)`），见核心 SDK
+  `docs/PIPELINE.md` §5.3 与 `docs/CAPTURE.md` §1.2。消费时 `options_json` 默认传 `nullptr`
+  （运行全部处理器）；只有确实要跳过全部处理器时才按次传 `"{\"skip_processors\":true}"`（仍由同一
+  worker 串行保存并只发一条事件，`processors=0`）；未知选项/错类型/超长等非法 JSON 会被严格拒绝并返回 `1`。
 
 ## 8. 已知限制 / 刻意不做
 

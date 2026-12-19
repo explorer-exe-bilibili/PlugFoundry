@@ -22,6 +22,20 @@
 入口；这是插件自己的能力，不是宿主服务，也不要求每条流水线都这样做（详见核心 SDK
 `docs/CAPTURE.md` 与 `docs/PIPELINE.md` §5.3）。
 
+> `shot.image_pipeline` 的调用签名为 `finalize(self, image, options_json, path, path_size, processors)`。
+> `options_json`（JSON 选项 v1，第三个参数）：`NULL`、空串、纯 ASCII 空白、`{}` 或
+> `{"skip_processors":false}` = 默认运行全部 `shot.image_processor`；仅 `{"skip_processors":true}` =
+> 跳过全部处理器（不枚举、不调用，`processors=0`）——仍由同一个 worker 串行交给首个
+> `shot.image_saver`（`directory`/`basename` 为 `NULL`，格式/目录/质量/文件名服从保存器配置）保存并只发
+> 一条 `capture.done` / `capture.failed {stage:"save"}`。非 `NULL` 时必须是 NUL 结尾、≤ 4096 字节
+> （不含 NUL）的 UTF-8 JSON **对象**，只接受 `skip_processors` 且值必须是 JSON boolean；未知 key、
+> 错类型、非对象、非法 JSON（含 UTF-8 BOM）、尾随垃圾、超长一律严格拒绝并返回 `1`（不入队、不执行、
+> 不发事件），不静默忽略。`0` = 成功且已发 `capture.done`（跳过时 `processors=0`）；`2` = 不可用/
+> 停止/取消（未执行、不发事件）；`3` = 保存失败且已发 `capture.failed`。`options_json` 在调用线程入队前
+> 解析，只保留 bool，返回后调用方无需保留该字符串；选项只影响本次调用，由来源按次选择，默认传
+> `NULL`/`nullptr` 运行全部处理器，不要默认跳过（详见核心 SDK `docs/CAPTURE.md` §1.2 与
+> `docs/ABI_POLICY.md` §4.4）。
+
 本叠加包提供写这类插件所需的全部内容：
 
 ```text

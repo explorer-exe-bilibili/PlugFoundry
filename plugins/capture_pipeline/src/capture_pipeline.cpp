@@ -1,6 +1,7 @@
 #include "capture_pipeline.h"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <deque>
@@ -20,8 +21,9 @@
 //
 //  数据流（详细线程/锁说明见 capture_pipeline.h 的文件头）：
 //    capture.request  ──main 分发回调──►  队列  ──worker──►  capture → crop → 公共末端
-//    shot.image_pipeline::finalize ──调用线程入队并等待──► 队列  ──worker──► 公共末端
-//    公共末端 = finalizeImage（pipeline_stages.cpp）：全部处理器 → 第一个保存器 → 结果
+//    shot.image_pipeline::finalize ──调用线程解析选项/入队并等待──► 队列 ──worker──► 公共末端
+//    公共末端 = finalizeImage（pipeline_stages.cpp）：全部处理器（可按选项跳过）→
+//               第一个保存器 → 结果
 //
 //  三条纪律（与旧宿主实现相同，别改）：
 //    1. main 线程的回调只做"拷贝负载 + 入队"，绝不跑插件；
@@ -33,6 +35,8 @@
 //  同步 finalize 的额外纪律：
 //    · 同步任务与异步请求共用同一个队列/worker，保证处理器、保存器同一实例不并发；
 //    · 同步任务不占 4 条异步上限、绝不被丢弃；调用线程只等自己的任务完成或被 stop 取消；
+//    · options_json 在调用线程、入队前严格解析，队列里只带解析后的 skipProcessors bool，
+//      不保留调用方字符串指针（返回后调用方不必再保留）；
 //    · stop() 取消未执行的同步任务并唤醒等待者，等在途任务完成后 join worker，最后等
 //      所有 finalize 调用离开对象（m_activeFinalizers 归零）才返回。
 // ============================================================================
@@ -55,6 +59,89 @@ constexpr std::int32_t kFinalizeOk = 0;               /**< 成功且已发布 ca
 constexpr std::int32_t kFinalizeInvalidArgument = 1;  /**< 参数非法：不入队、不发事件 */
 constexpr std::int32_t kFinalizeUnavailable = 2;      /**< 不可用/停止中/未运行/排队被取消 */
 constexpr std::int32_t kFinalizeSaveFailed = 3;       /**< 保存阶段失败，已发布 capture.failed */
+
+// finalize 的 options_json 长度上限（UTF-8 字节数，不含结尾 NUL；契约见 image_pipeline.h）。
+constexpr std::size_t kMaxFinalizeOptionsBytes = 4096;
+
+/**
+ * @brief options_json 的"空串/纯空白"判定所用的 ASCII 空白。
+ *
+ * 显式列出字节，不依赖 locale 的 isspace，避免不同运行环境对高位字节的判定漂移。
+ * @param[in] ch 待判定的字节。
+ * @return true = 空格、制表、换行、回车、垂直制表或换页。
+ */
+bool isAsciiWhitespace(unsigned char ch) {
+    return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\v' || ch == '\f';
+}
+
+/**
+ * @brief 严格解析 finalize 的 options_json（调用方线程、入队前执行）。
+ *
+ * 接受 NULL、空串、纯 ASCII 空白、{}、{"skip_processors":false} 与
+ * {"skip_processors":true}；其余一律拒绝：超长、非法 JSON、非对象、尾随垃圾、未知 key、
+ * skip_processors 值不是 JSON boolean。失败原因只返回固定文案，绝不回显调用方输入原文。
+ *
+ * @param[in]  optionsJson   调用方传入的选项字符串（可 NULL）。
+ * @param[out] skipProcessors 解析结果：true = 跳过全部处理器；默认 false（运行全部处理器）。
+ * @param[out] reason        失败（返回 false）时写入固定的中文原因，供外层记简洁 WARN。
+ * @return true = 合法（含默认）；false = 参数非法，应返回 1 且不入队、不执行、不发事件。
+ */
+bool parseFinalizeOptions(const char* optionsJson, bool& skipProcessors, const char*& reason) {
+    skipProcessors = false;
+    if (optionsJson == nullptr) {
+        return true;
+    }
+    // 有界扫描长度：不信任未以 NUL 结尾的输入；读到第 4097 个字节仍未结束就按超长拒绝。
+    std::size_t length = 0;
+    while (length <= kMaxFinalizeOptionsBytes && optionsJson[length] != '\0') {
+        ++length;
+    }
+    if (length > kMaxFinalizeOptionsBytes) {
+        reason = "options_json 超过 4096 字节上限";
+        return false;
+    }
+    bool whitespaceOnly = true;
+    for (std::size_t index = 0; index < length; ++index) {
+        if (!isAsciiWhitespace(static_cast<unsigned char>(optionsJson[index]))) {
+            whitespaceOnly = false;
+            break;
+        }
+    }
+    if (whitespaceOnly) {
+        return true;  // NULL、空串或纯空白 = 默认：运行全部处理器。
+    }
+    // nlohmann-json 默认跳过 UTF-8 BOM；BOM 不是 JSON 文本的一部分，契约要求严格 JSON 对象，
+    // 这里显式拒绝，避免带 BOM 的输入被静默接受。
+    if (length >= 3 && static_cast<unsigned char>(optionsJson[0]) == 0xEF &&
+        static_cast<unsigned char>(optionsJson[1]) == 0xBB &&
+        static_cast<unsigned char>(optionsJson[2]) == 0xBF) {
+        reason = "options_json 不接受 UTF-8 BOM";
+        return false;
+    }
+    // 严格 JSON：语法错误、尾随垃圾、非 UTF-8 都解析失败；allow_exceptions=false 不抛异常。
+    const nlohmann::json parsed =
+        nlohmann::json::parse(optionsJson, nullptr, /*allow_exceptions=*/false);
+    if (parsed.is_discarded()) {
+        reason = "options_json 不是合法的 UTF-8 JSON（或含尾随垃圾）";
+        return false;
+    }
+    if (!parsed.is_object()) {
+        reason = "options_json 必须是 JSON 对象";
+        return false;
+    }
+    for (const auto& item : parsed.items()) {
+        if (item.key() != "skip_processors") {
+            reason = "不支持的选项 key（仅支持 skip_processors）";
+            return false;
+        }
+        if (!item.value().is_boolean()) {
+            reason = "skip_processors 必须是 JSON boolean";
+            return false;
+        }
+        skipProcessors = item.value().get<bool>();
+    }
+    return true;
+}
 
 }  // namespace
 
@@ -217,14 +304,28 @@ bool CapturePipeline::enqueue(std::string payload) {
     return true;
 }
 
-std::int32_t CapturePipeline::finalize(ShotImage* image, char* path, std::uint32_t path_size,
-                                       std::uint32_t* processors) {
+std::int32_t CapturePipeline::finalize(ShotImage* image, const char* optionsJson, char* path,
+                                       std::uint32_t path_size, std::uint32_t* processors) {
     // 输出先归零：参数非法、排队取消、失败时调用方都拿到确定值（path 为空串）。
     if (path != nullptr && path_size > 0) {
         path[0] = '\0';
     }
     if (processors != nullptr) {
         *processors = 0;
+    }
+    // options_json 在本调用线程、入队前严格解析：非法返回 1（不入队、不执行、不发事件）。
+    // 解析结果只有 skipProcessors 这个 bool 会进入同步任务，不保留 optionsJson 指针。
+    bool skipProcessors = false;
+    const char* optionsError = nullptr;
+    if (!parseFinalizeOptions(optionsJson, skipProcessors, optionsError)) {
+        try {
+            shot::Logger(m_host).warn(
+                std::string("[capture.pipeline] image_pipeline 选项非法：") +
+                ((optionsError != nullptr) ? optionsError : "未知原因"));
+        } catch (...) {
+            // 日志字符串分配失败不改变返回码：仍是参数非法（1），不入队。
+        }
+        return kFinalizeInvalidArgument;
     }
     if (image == nullptr || path == nullptr || path_size == 0) {
         return kFinalizeInvalidArgument;
@@ -251,6 +352,7 @@ std::int32_t CapturePipeline::finalize(ShotImage* image, char* path, std::uint32
     job.image = image;
     job.path = path;
     job.pathSize = path_size;
+    job.skipProcessors = skipProcessors;
     std::uint64_t sequence = 0;
     std::size_t queued = 0;
     {
@@ -342,6 +444,7 @@ void CapturePipeline::runSyncJob(SyncJob* job, std::uint64_t sequence) {
     shot::Logger log(m_host);
     const auto startedAt = std::chrono::steady_clock::now();
     const std::uint32_t pathSize = job->pathSize;  // done 之后不能再解引用 job（调用方随时返回）
+    const bool skipProcessors = job->skipProcessors;  // 入队前已解析；不保留调用方 options 指针
     try {
         log.info("[capture.pipeline] image_pipeline worker: 开始 #" + std::to_string(sequence));
     } catch (...) {
@@ -356,7 +459,7 @@ void CapturePipeline::runSyncJob(SyncJob* job, std::uint64_t sequence) {
             // 没有能力代理 = 流水线不可用：不执行处理器/保存器，也不发任何 capture.* 事件。
             code = kFinalizeUnavailable;
         } else {
-            PipelineResult result = finalizeImage(*job->image, processed);
+            PipelineResult result = finalizeImage(*job->image, processed, skipProcessors);
             if (result.ok) {
                 savedPath = result.savedPath;
                 code = kFinalizeOk;

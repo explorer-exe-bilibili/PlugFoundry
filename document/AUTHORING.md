@@ -47,7 +47,7 @@
 | 可配置 | `shot.configurable` | 声明配置项，宿主自动渲染进设置页并持久化 |
 | 运行库提供者 | `shot.lib_provider` | 只管把 OpenCV 之类运行库带进进程 |
 | UI 提供者 | `shot.ui_provider` | 自己建窗口/托盘，宿主只转发生命周期事件 |
-| 图像流水线（已合成图提交） | `shot.image_pipeline` | 由 `capture.pipeline` 插件提供（ABI 2.2，非宿主服务）：把已拼好、已就绪的 BGRA8 整图同步交给统一流水线的公共末端——全部处理器 → 首个保存器 → 发布 `capture.done`/`capture.failed`；不采集、不裁剪、不转格式；经 broker 借用 |
+| 图像流水线（已合成图提交） | `shot.image_pipeline` | 由 `capture.pipeline` 插件提供（ABI 2.2，非宿主服务）：把已拼好、已就绪的 BGRA8 整图同步交给统一流水线的公共末端——默认全部处理器 → 首个保存器 → 发布唯一一条 `capture.done`/`capture.failed`；`options_json` 仅按次 `{"skip_processors":true}` 时跳过全部处理器（仍照常保存并只发一条事件，`processors=0`）；不采集、不裁剪、不转格式；经 broker 借用 |
 
 **触发与扩展面**：订阅事件（`capture.request/done/failed`、`settings.open`、`config.applied`、
 `lists.changed`、`plugins.changed`、`app.quit`）；贡献数据列表（`tray_command_list` 托盘菜单、
@@ -519,21 +519,34 @@ void on_capture_done(void* user, const char* /*topic*/, const void* data, uint32
 
 - `path` 是**最终绝对路径**（保存器写回的）；可能为空（保存器没写回时宿主只警告）。
 - `width/height` 是最终图像尺寸（区域截图是裁剪后的）。
-- `processors` 是成功处理过这张图的处理器个数。
+- `processors` 是成功处理过这张图的处理器个数；同步入口传 `{"skip_processors":true}` 时恒为
+  `0`（写回调用方与事件字段都是 `0`）。
 - `capture.done` / `capture.failed` 由 `capture.pipeline` 发布；普通 `capture.request` 与
   `shot.image_pipeline::finalize` 两条入口共用负载 schema 与语义（长截图最终整图的处理器
   同样计入 `processors`）。
+- `shot.image_pipeline::finalize(self, image, options_json, path, path_size, processors)` 的
+  `options_json`（JSON 选项 v1，`image` 之后、`path` 之前的第三个参数）：`NULL`、空串、纯 ASCII
+  空白、`{}` 或 `{"skip_processors":false}` = 默认运行全部处理器；仅 `{"skip_processors":true}` =
+  跳过全部 `shot.image_processor`（不枚举、不调用，`processors=0`），但仍由同一个 worker 串行交给
+  首个 `shot.image_saver`（`directory`/`basename` 为 `NULL`，格式/目录/质量/文件名服从保存器配置）
+  保存，并照常只发一条 `capture.done` 或 `capture.failed`——跳过只省处理器，不省 saver、事件或
+  串行语义。非 `NULL` 时必须是 NUL 结尾、≤ 4096 字节（不含 NUL）的 UTF-8 JSON 对象，只接受
+  `skip_processors` 且值必须是 JSON boolean；未知 key、错类型、非对象、非法 JSON（含 BOM）、
+  尾随垃圾、超长一律严格拒绝并返回 `1`，不静默忽略。
+- `options_json` 在调用线程、入队前解析，只保留 bool；`finalize` 返回后调用方无需再保留该字符串
+  （`image`/`data` 仍需保持到返回）。选项只影响本次调用，由调用来源按次选择，默认传
+  `NULL`/`nullptr` 运行全部处理器，不要默认跳过（`long_capture` 传 `nullptr`）。
 - `capture.failed.stage`：`"capture"`（抓屏失败；仅普通 `capture.request`）或 `"save"`
-  （无保存插件/保存返回非 0；两条入口共用）。`shot.image_pipeline::finalize` 保存失败返回
-  `3` 并已发 `capture.failed(stage="save")`；能力不可用/取消返回 `2`、参数非法返回 `1`，
-  均不发任何 `capture.*` 事件。
+  （无保存插件/保存返回非 0；两条入口共用）。返回码：`0` 成功且已发 `capture.done`（跳过时
+  `processors=0`）；`1` 参数/`options_json` 非法（不入队、不执行、不发事件）；`2` 能力不可用/
+  停止/取消（未执行、不发事件）；`3` 已执行到保存失败并已发 `capture.failed(stage="save")`。
 
 ### 8.3 线程模型
 
 | 代码位置 | 线程 | 注意 |
 | --- | --- | --- |
 | `image_processor::process`、`image_saver::save`、`screen_capture::describe/capture` | 采集 worker（串行、一次一张） | 不做 UI、不阻塞；按 stride 逐行写 |
-| `shot.image_pipeline::finalize` | 调用方自己的线程（非宿主 main；典型是外部插件 worker/会话线程） | 同步阻塞到本次任务完成或取消；不得在流水线 worker、处理器/保存器回调里重入；`image`/`data` 保持有效到返回 |
+| `shot.image_pipeline::finalize` | 调用方自己的线程（非宿主 main；典型是外部插件 worker/会话线程） | 同步阻塞到本次任务完成或取消；不得在流水线 worker、处理器/保存器回调里重入；`options_json` 在调用线程入队前解析（只保留 bool，返回后无需保留该字符串）；`image`/`data` 保持有效到返回；`{"skip_processors":true}` 只省处理器，仍照常保存并只发一条事件 |
 | `shot.configurable::set_config` | 宿主 main 线程（启动回灌/设置页） | 与 worker 共享的状态要同步 |
 | 事件订阅回调 | 宿主 main 线程 | 只入队/拷贝 |
 | 插件自建线程 | 自己的 | `destroy` 里停 + `join` |

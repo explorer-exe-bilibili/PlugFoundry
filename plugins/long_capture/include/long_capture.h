@@ -181,9 +181,12 @@ private:
      *
      * 画布内部是 RGBA8；本方法在会话线程上转换成 BGRA8 的 ShotImage，经
      * shot.host.capabilities 实时取第一个可用的 shot.image_pipeline 提供者并调用其
-     * finalize：由流水线执行全部 image_processor、调用首个 image_saver，并负责发布
-     * 唯一一条 capture.done / capture.failed。本插件不编码文件、不读 image_saver 配置、
-     * 不发布 capture.* 事件；processors 由流水线统计并经 finalize 写回。
+     * finalize(self, image, nullptr, path, path_size, processors)：options_json 传
+     * nullptr = 默认选项（运行全部 image_processor），由流水线调用首个 image_saver 并
+     * 负责发布唯一一条 capture.done / capture.failed。本插件不编码文件、不读
+     * image_saver 配置、不发布 capture.* 事件；processors 由流水线统计并经 finalize
+     * 写回。将来若需按来源改变处理行为，可把这里的 nullptr 换成 JSON 选项字符串
+     * （如 {"skip_processors":true} 跳过全部处理器）。
      *
      * @param[in]  canvas 已定稿的画布（RGBA8）。
      * @param[out] path   成功时是 finalize 写回的最终文件路径（UTF-8）。

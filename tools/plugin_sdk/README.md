@@ -9,7 +9,9 @@
 
 > **当前契约 ABI 2.2**：文档与仓库契约头同步（2.1 追加 broker `shot.host.capabilities`；
 > 2.2 追加由 `capture.pipeline` 提供的 `shot.image_pipeline`，供长截图等已合成 BGRA8 整图
-> 同步走公共末端）。SDK 包版本仍 `0.3.0`；已打包的 SDK zip 不会随文档改动自动重建，
+> 同步走公共末端；其 `finalize(self, image, options_json, path, path_size, processors)` 的
+> `options_json`（JSON 选项 v1）默认运行全部处理器，仅 `{"skip_processors":true}` 按次跳过处理器，
+> 仍照常保存并只发一条事件、`processors=0`）。SDK 包版本仍 `0.3.0`；已打包的 SDK zip 不会随文档改动自动重建，
 > 发布前需重跑 `package_sdk`。§8 是各时间点的历史验证记录，不代表当前 zip 已按 2.2 重打。
 
 ## 1. 目录

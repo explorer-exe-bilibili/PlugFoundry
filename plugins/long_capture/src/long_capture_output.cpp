@@ -5,9 +5,10 @@
 // main 线程上被调用，内部不持有线程与窗口。
 //
 // 关键约束：最终保存完全交给统一截图流水线的公共末端（shot.image_pipeline 的
-// finalize）：由流水线执行全部 image_processor、调用首个 image_saver，并负责发布
-// 唯一一条 capture.done / capture.failed。本文件不编码图片、不读 image_saver 配置、
-// 不发布 capture.* 事件，也不假设保存目录、格式或文件名。
+// finalize）：调用时 options_json 传 nullptr = 默认选项，由流水线执行全部
+// image_processor、调用首个 image_saver，并负责发布唯一一条 capture.done /
+// capture.failed。本文件不编码图片、不读 image_saver 配置、不发布 capture.* 事件，
+// 也不假设保存目录、格式或文件名。
 
 #include "long_capture.h"
 
@@ -122,9 +123,11 @@ bool LongCapture::saveCanvas(const StitchCanvas& canvas, std::string& path, std:
     image.channels = 4;
 
     // ---- 3) 交给流水线公共末端：目录/文件名传 NULL（完全用 image_saver 自己的配置）----
+    // options_json 传 nullptr = 默认（运行全部 image_processor）；将来若要按来源传选项，
+    // 可在这里改传 JSON 字符串（例如 {"skip_processors":true} 跳过处理器）。
     char savedPath[kSavedPathSize] = {};
     std::uint32_t processors = 0;
-    const std::int32_t rc = pipelineOps->finalize(pipelineSelf, &image, savedPath,
+    const std::int32_t rc = pipelineOps->finalize(pipelineSelf, &image, nullptr, savedPath,
                                                   static_cast<std::uint32_t>(sizeof(savedPath)),
                                                   &processors);
 

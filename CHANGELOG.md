@@ -1,5 +1,55 @@
 # 更新日志
 
+## 未发布 — 2026-12-20（`shot.image_pipeline::finalize` 增加 `options_json`，支持跳过处理器）
+
+> 仍在 **0.3.0 / ABI 2.2** 内修订尚未随发布冻结的新接口：不新增 `finalize_ex`、不改结构体
+> 布局/大小（仍 16 字节）、不提高 `SHOT_ABI_MINOR`、不改宿主代码；`capture.pipeline` 与
+> 调用方（`long_capture` 及未来标注等来源）按下文新签名一起重建。
+
+### 行为
+
+- `ShotImagePipelineV1::finalize` 改为：
+  `finalize(self, ShotImage* image, const char* options_json, char* path, uint32_t path_size, uint32_t* processors)`。
+  `options_json` 为可 NULL 的 UTF-8 JSON 对象，**按次决定**是否运行处理器——不再为每加一个
+  选项改 ABI 结构/升 minor；释放后不保留字符串指针（入队前解析，只把 bool 存进同步任务）。
+- schema v1：`NULL`、空串、纯 ASCII 空白、`{}`、`{"skip_processors":false}` = 默认（跑全部
+  `shot.image_processor`）；`{"skip_processors":true}` = **完全不枚举、不调用任何处理器**，
+  `processors` 写回与 `capture.done.processors` 均为 `0`，像素不被处理器改写，也不产生处理器
+  失败 WARN。其余流程不变：同一 worker 串行、仍调用第一个 `shot.image_saver`（目录/格式/
+  质量/文件名服从其配置）、仍只发一条 `capture.done` 或 `capture.failed {stage:"save"}`；
+  返回码仍 `0/1/2/3`，跳过不改变保存/失败/取消/不可用语义。
+- **严格校验**：输入必须是 NUL 结尾、长度（不含 NUL）≤ **4096 字节**的 JSON 对象；仅允许
+  key `skip_processors` 且值必须为 JSON boolean；未知 key、非对象、非 boolean、非法 JSON、
+  BOM 前缀、尾随垃圾、超长一律返回 `1`（不入队、不执行、不发 `capture.*` 事件），并记一条
+  只含固定原因（不回显输入）的 WARN——不静默忽略未知/错误选项，避免旧提供者悄悄跳过失败。
+  同名重复 key 未单独拒绝，按 nlohmann-json 后者覆盖前者。
+- `long_capture` 调用改传 `nullptr`（默认全部处理器），生产行为与上一提交一致；
+  `capture.pipeline` 公共 `finalizeImage(..., bool skipProcessors)`：普通 `capture.request`
+  恒传 `false`，仅同步入口按选项传值。`document/ABI_POLICY.md` §4.4 与相关 README、
+  `CAPTURE/PIPELINE/README_SDK/AUTHORING/PLATFORMS`、SDK 文档、skills、根 README/AGENTS
+  已同步（`PLUGIN_TEST.md` 无需改；`long_capture` 未来可按来源传 JSON 选项；标注等直接
+  保存来源可传 skip）。
+
+### 验证（本机）
+
+- `bash tools/verify/build.sh --clean-first` 全量构建 **exit 0**；全部 15 个插件
+  `--test-plugin` **PASS / fail 0 / warn 0**；WSL Ubuntu 24.04 默认配置增量构建 **exit 0**。
+- 真实长截图默认回归（`long_capture` 传 NULL）：隔离宿主选窗 + Enter 保存，`image_saver`
+  配置 JPEG/自定义目录/文件名 → `long_e2e_20261220_001628.jpg` 62,057 字节、`FF D8 FF E0`、
+  `processors=2`、`capture.done` 正常；普通路径 `smoke_capture.ps1` **8/8**、
+  `e2e_hotkey_capture.ps1` **6/6**。
+- 临时调用方探针（放 `build/verify`、运行后已从宿主 plugins 移除，不入库）经
+  `shot.host.capabilities` 取得 `capture.pipeline`（count=1、get=0）并真机调用新签名：
+  - `NULL`、`{}`、空串、纯空白、`{"skip_processors":false}`：**6 次有效保存**全部 rc=0；
+    默认/空对象/false/空串/空白的 5 次 `processors=2`，输出像素被 invert+grayscale 处理为
+    `(233,233,233)`；`{"skip_processors":true}`（带首尾空白）rc=0、`processors=0`，输出像素
+    保持原始 `(30,20,10)`（证明处理器未运行、像素未被改写且仍由 `image_saver` 落盘）；
+  - 8 种非法输入（数值/字符串类型、未知 key、尾随垃圾、非对象、残缺 JSON、UTF-8 BOM、超
+    4096 字节）全部 rc=1、`processors=0`、`path` 为空、无文件、无 `capture.done/failed`、
+    日志各一条原因 WARN；有效案例共产生 6 条 `capture.done`（notify/clipboard 收到）、
+    0 条 `capture.failed`，全部以 `image_saver` 的 PNG 配置/独立目录/文件名模板保存。
+- 未重打 SDK/发布包（旧 `sdk/` 仍非当前文档/契约）；未做并发压力测试。
+
 ## 未发布 — 2026-12-19（ABI 2.2：`shot.image_pipeline` 与长截图接入统一流水线）
 
 > 版本仍为 **0.3.0**；纯追加 ABI 2.2（`SHOT_ABI_MINOR` 1→2），不改已有结构体、宿主服务或

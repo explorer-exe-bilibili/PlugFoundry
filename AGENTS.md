@@ -168,6 +168,9 @@ capture.request（事件，插件在 main 线程只入队） → 插件 worker �
 `screen_capture`、不做裁剪，但复用同一公共末端（全部 `image_processor` → 首个 `image_saver`
 → 发布一条 `capture.done` / `capture.failed`）。`long_capture` 已删除自有 PNG 保存器，
 不再读 `image_saver` 配置，也不再自己发 `capture.*` 事件；普通 `capture.request` 路径不变。
+`finalize` 另收 `const char* options_json`（UTF-8 JSON 对象，NULL/空白/`{}` 为默认）：
+当前支持 `{"skip_processors":true}` 跳过全部处理器直接保存，`processors=0`；未知/错误
+选项返回 1（不入队/不发事件）；以后扩展参数走 JSON schema，不再改 ABI 布局。
 
 `capture.request` 负载三态（**别改**）：
 
@@ -686,6 +689,11 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     本地化错误失败且不落盘。改长截图保存或新增其它已合成图来源时先看 `document/CAPTURE.md`
     与 `document/PIPELINE.md`；改公开 `shot.*` 契约后正式构建仍应重编宿主，但宿主运行逻辑
     不需要认识新接口（broker 只传表）。新增 interface 时别忘了插件自检 `isKnownInterface` 表。
+    `finalize` 的 `options_json` 是按次传入的 UTF-8 JSON 对象（NULL/空/纯空白/`{}` 默认；
+    上限 4096 字节；当前仅 `skip_processors` 布尔，`true` 跳过全部处理器、`processors=0`，
+    仍经同一 image_saver 保存/发一条事件）；未知 key、错类型、非法 JSON、BOM/尾随垃圾一律
+    返回 1 且不入队、不发事件——不要改成静默忽略未知选项，否则旧提供者会悄悄不跳过处理器。
+    新选项只扩 JSON schema（文档/实现/测试），不要为此加 options struct 字段或涨 ABI minor。
 
 ---
 

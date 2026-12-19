@@ -45,10 +45,10 @@
    - 相邻两帧至少间隔 60ms；HUD 以 5Hz 刷新缩略图与状态行（缩略图由自带采集的帧
      拼出的画布生成）。
 4. Enter / HUD「保存」：把最终画布（内部 RGBA8 转成契约要求的 BGRA8 `ShotImage`）提交给
-   `shot.image_pipeline`；统一流水线依次执行全部 `image_processor`、调用首个
-   `image_saver` 落盘，然后由流水线发布**唯一一条** `capture.done`（失败发布
-   `capture.failed`）。成功后 HUD 显示「已保存：路径」2 秒后关闭，路径取 `finalize`
-   写回的最终文件路径（用于 HUD / 日志 / 托盘提示）。
+   `shot.image_pipeline`（`options_json` 传 `nullptr` = 默认选项）；统一流水线依次执行全部
+   `image_processor`、调用首个 `image_saver` 落盘，然后由流水线发布**唯一一条**
+   `capture.done`（失败发布 `capture.failed`）。成功后 HUD 显示「已保存：路径」2 秒后关闭，
+   路径取 `finalize` 写回的最终文件路径（用于 HUD / 日志 / 托盘提示）。
 5. Esc / HUD「取消」：丢弃画布，不调用流水线、不落盘、不发事件。
 
 拼接规则：三种算法都输出 0..1 的匹配分数，`< 0.90`、参与打分的重叠行不足 64 行，
@@ -135,9 +135,12 @@
   连续的 BGRA8 `ShotImage`（`pixel_format=SHOT_PIXEL_FORMAT_BGRA8`、`stride=width*4`、
   `channels=4`），再通过 `shot.host.capabilities` 能力代理实时取第一个可用的
   `shot.image_pipeline` 提供者（每次保存重新枚举，不缓存表/`self`），调用
-  `finalize(self, &image, pathBuffer, sizeof(pathBuffer), &processors)`。
+  `finalize(self, &image, nullptr, pathBuffer, sizeof(pathBuffer), &processors)`。
+  `options_json` 传 `nullptr` 表示**默认选项：运行全部 `image_processor`**（不跳过）。
   `finalize` 期间 `ShotImage.data` 保持有效，返回后 long_capture 不再使用流水线持有的
-  任何指针，也不再发布事件。
+  任何指针，也不再发布事件。`options_json` 只在调用期间借用，流水线入队前解析完毕，
+  long_capture 无需在返回后保留任何选项字符串；将来可按长截图来源选择传 JSON 选项
+  （如 `{"skip_processors":true}`），当前一律保持默认、不跳过处理器。
 - **保存目录、格式、质量、文件名模板全部由 `image_saver` 插件配置决定**：调用
   `finalize` 时目录/文件名传 `NULL`，不传 `shot_long_*` 文件名、不固定 PNG、不假设扩展名。
   以仓库自带的 `image_saver.main` 为例，可在设置页配置 `directory`（空 = 系统图片目录）、
@@ -153,7 +156,8 @@
 ```
 
   - `processors` 是流水线实际成功执行的处理器个数（失败/跳过的处理器不计入；由
-    `finalize` 写回，long_capture 只记日志）。
+    `finalize` 写回，long_capture 只记日志）。long_capture 传 `nullptr` 选项，因此默认
+    路径会运行全部处理器；若将来按来源传 `{"skip_processors":true}`，这里会是 `0`。
   - `width` / `height` 是流水线处理并实际保存的图像尺寸；long_capture 日志里的画布
     尺寸是提交给流水线时的尺寸。
 - **失败与取消**：
@@ -204,6 +208,9 @@
    **不会回退到自己编码/写文件**；启用/恢复该插件后再次保存即可。普通截图与长截图共用
    同一个流水线末端：在 `capture.pipeline` 里启用的 `image_processor` 会同样作用于长图，
    `image_saver` 的目录/格式/质量/文件名配置也同时决定普通截图与长图的落盘结果。
+   long_capture 调用 `finalize` 时 `options_json` 固定传 `nullptr`（默认选项），因此
+   长图仍会经过全部已启用的 `image_processor`；将来若按来源传入
+   `{"skip_processors":true}` 才会跳过处理器，保存器与事件语义不变。
 10. **提交时多一份 BGRA8 转换缓冲**：画布内部是 RGBA8，提交前要生成一份同尺寸的连续
     BGRA8 缓冲，保存期间峰值内存约为画布的两倍（见 §3 的 `max_height` 内存说明）；这是
     `ShotImage` 要求 BGRA8、而画布沿用 RGBA8 的取舍。`finalize` 返回后该缓冲即释放。
@@ -228,7 +235,7 @@ bash tools/verify/build.sh --target long_capture
 | `src/plugin_entry.cpp` | 唯一导出符号、能力目录、配置转发、create/destroy |
 | `src/long_capture.cpp` | 生命周期、配置、事件订阅、命令标志、会话调度、选择握手 |
 | `src/long_capture_session.cpp` | 一次会话：等选择 → HUD/气泡 → 自带采集 → 拼接 → 保存/取消 |
-| `src/long_capture_output.cpp` | 把最终画布（RGBA8→BGRA8）提交给 `shot.image_pipeline`（`finalize`）、文案与托盘气泡 |
+| `src/long_capture_output.cpp` | 把最终画布（RGBA8→BGRA8）提交给 `shot.image_pipeline`（`finalize`，`options_json=nullptr` = 默认运行全部处理器）、文案与托盘气泡 |
 | `src/long_capture_i18n.cpp` | 中英文语言表（含保存失败原因） |
 | `src/capture_windows.cpp` | Windows GDI 采集层（BitBlt 目标区域、BGRA→RGBA、DPI 兜底） |
 | `src/stitch_canvas.cpp` | 定宽可双端生长的 RGBA8 画布 |

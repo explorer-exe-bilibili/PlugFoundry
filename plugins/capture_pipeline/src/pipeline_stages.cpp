@@ -19,11 +19,14 @@
 //    · 区域裁剪：带 region 的请求抓整屏后由这里按行裁（裁剪失败按全屏继续）；
 //    · 公共末端 finalizeImage（阶段 2 + 3）：
 //        - 处理：按宿主加载顺序调用**全部** shot.image_processor，单个失败只 WARN；
+//          仅同步入口的 options_json 可要求 skip_processors=true：整步跳过（不枚举、
+//          不调用任何处理器，也不产生处理器失败 WARN），processors 保持 0；
 //        - 保存：取第一个能用的 shot.image_saver，directory/basename 传 NULL = 用
 //          保存插件自己的配置。
 //      普通 capture.request 在采集/裁剪后调用它；shot.image_pipeline 的同步 finalize
 //      直接把调用方提交的整图交给它（不采集、不裁剪）。两条入口共用这一份实现，
-//      处理器/保存器顺序、失败语义与事件负载不会漂移。
+//      处理器/保存器顺序、失败语义与事件负载不会漂移；跳过处理器时仍走同一保存器与
+//      同一套结果生成/事件发布。
 //
 //  失败语义与旧实现一致：capture 阶段失败 stage="capture"，save 阶段失败
 //  stage="save"；两者都会带一条本地化 reason 交给 publishResult。
@@ -137,35 +140,44 @@ CapturePipeline::PipelineResult CapturePipeline::runPipeline(const std::string& 
     }
 
     // ---- 阶段 2 + 3：公共末端（全部处理器 → 第一个保存器） ----
-    // 同步 finalize 路径在 runSyncJob 里调用同一个 finalizeImage，事件与失败语义完全一致。
+    // 同步 finalize 路径在 runSyncJob 里调用同一个 finalizeImage，事件与失败语义完全一致；
+    // 普通 capture.request 没有选项，恒传 skipProcessors=false（运行全部处理器）。
     std::uint32_t processed = 0;
-    return finalizeImage(image, processed);
+    return finalizeImage(image, processed, false);
 }
 
 CapturePipeline::PipelineResult CapturePipeline::finalizeImage(ShotImage& image,
-                                                               std::uint32_t& processors) {
+                                                               std::uint32_t& processors,
+                                                               bool skipProcessors) {
     shot::Logger log(m_host);
     PipelineResult result;
     processors = 0;  // 失败返回时也要让调用方看到"已成功处理了几个"
 
     // ---- 阶段 2：处理。单个处理器失败只警告：整条流水线不因一个插件而报废 ----
-    const std::uint32_t processorCount = m_broker.count(SHOT_IFACE_IMAGE_PROCESSOR);
-    for (std::uint32_t index = 0; index < processorCount; ++index) {
-        CapabilityRef processorRef;
-        if (!m_broker.get(SHOT_IFACE_IMAGE_PROCESSOR, index, processorRef)) {
-            log.warn("[capture.pipeline] 第 " + std::to_string(index) +
-                     " 个图像处理器取不到能力表，跳过");
-            continue;
-        }
-        const auto* ops = static_cast<const ShotImageProcessorV1*>(processorRef.table);
-        if (!SHOT_HAS_FIELD(ops, ShotImageProcessorV1, process) || ops->process == nullptr) {
-            log.warn("[capture.pipeline] 处理器 " + processorRef.owner + " 缺 process，跳过");
-            continue;
-        }
-        if (ops->process(processorRef.self, &image) == 0) {
-            ++processors;
-        } else {
-            log.warn("[capture.pipeline] 处理器 " + processorRef.owner + " 失败，继续用当前图像保存");
+    if (skipProcessors) {
+        // 选项 skip_processors=true：整步跳过。不 count/get、不调用任何 shot.image_processor，
+        // 也不产生处理器失败 WARN；processors 保持 0，下面照常取保存器保存并生成结果。
+        log.info("[capture.pipeline] 已按 skip_processors=true 跳过全部图像处理器，直接保存");
+    } else {
+        const std::uint32_t processorCount = m_broker.count(SHOT_IFACE_IMAGE_PROCESSOR);
+        for (std::uint32_t index = 0; index < processorCount; ++index) {
+            CapabilityRef processorRef;
+            if (!m_broker.get(SHOT_IFACE_IMAGE_PROCESSOR, index, processorRef)) {
+                log.warn("[capture.pipeline] 第 " + std::to_string(index) +
+                         " 个图像处理器取不到能力表，跳过");
+                continue;
+            }
+            const auto* ops = static_cast<const ShotImageProcessorV1*>(processorRef.table);
+            if (!SHOT_HAS_FIELD(ops, ShotImageProcessorV1, process) || ops->process == nullptr) {
+                log.warn("[capture.pipeline] 处理器 " + processorRef.owner + " 缺 process，跳过");
+                continue;
+            }
+            if (ops->process(processorRef.self, &image) == 0) {
+                ++processors;
+            } else {
+                log.warn("[capture.pipeline] 处理器 " + processorRef.owner +
+                         " 失败，继续用当前图像保存");
+            }
         }
     }
 
