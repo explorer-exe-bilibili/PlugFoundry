@@ -8,6 +8,12 @@
 第一次读建议顺序：§1 为什么 → §2 broker 接口 → §3 metadata 的 `role`/`consumes` →
 §5 写一条流水线（含录屏伪代码）→ §7 常见错误。
 
+> **版本坐标**：当前契约是 **ABI 2.2**。broker `shot.host.capabilities` 是 **ABI 2.1 追加**
+> 的宿主服务（历史事实，仍是流水线借能力的唯一入口）；ABI 2.2 只追加了插件提供的能力
+> `shot.image_pipeline`（由 `capture.pipeline` 实现、经同一个 broker 枚举/借用），
+> **没有新增宿主服务**。一条流水线可以有多个入口：事件入口（异步）+ 外部插件带入已合成图
+> 的能力入口（同步，如 `capture.pipeline` 的 `shot.image_pipeline`，见 §5.3）。
+
 ## 1. 为什么把流水线变成插件
 
 | 0.1.0（宿主内置） | 0.2.0（插件 + broker） |
@@ -21,7 +27,7 @@
 事件总线 / 列表 / 配置服务 → 分发事件、处理启停。**"谁消费谁、按什么顺序执行、失败怎么报"
 由流水线插件自己决定。**
 
-## 2. broker：`shot.host.capabilities`（ABI 2.1）
+## 2. broker：`shot.host.capabilities`（ABI 2.1 追加的宿主服务）
 
 宿主服务 id：`SHOT_HOST_IFACE_CAPABILITIES = "shot.host.capabilities"`
 （登记见 [`ABI_POLICY.md`](ABI_POLICY.md)，头文件在 `include/plugin_api/host_services.h`）。
@@ -44,6 +50,11 @@ typedef struct ShotHostCapabilitiesV1 {
 } ShotHostCapabilitiesV1;
 ```
 
+> broker 是**通用代理**：按 id 枚举"加载顺序里实现了该接口的已加载插件"，把提供者的
+> `query_interface` 返回值原样交回；它**不解释任何能力表**，也不硬编码
+> `shot.image_pipeline`（后者与 `shot.screen_capture` / `shot.image_processor` /
+> `shot.image_saver` 一样，只是某个插件在 `query_interface` 里回答的具名能力表）。
+
 获取方式（C）：
 
 ```c
@@ -58,7 +69,8 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
 
 - **枚举顺序 = 宿主插件加载顺序**（目录扫描 + 依赖拓扑排序后的创建顺序）。"第一个提供者
   生效、其余作为替补"是调用方的策略，broker 不替你做选择；`capture.pipeline` 对采集/保存
-  取第 0 个、对处理器取全部。
+  取第 0 个、对处理器取全部；`long_capture` 等消费方对 `shot.image_pipeline` 取第一个可用
+  提供者（ABI 2.2）。
 - **`count`/`get` 任意线程可调**：流水线通常在自己的 worker 线程里取表，不需要回 main 线程。
   但 `get` 返回的是**提供者插件拥有的内存**：
   - `*out_table` 只在**该提供者加载期间**有效；提供者被禁用/卸载后立即失效；
@@ -70,9 +82,12 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
   由**调用方**自己判空。
 - **`min_version`**：请求某接口的最低结构版本，传 `1` 拿 V1 表。老插件可能在表里没有新加的
   函数指针，调用前用 `SHOT_HAS_FIELD` 判空（例如老 `screen_capture` 没有可选的新函数）。
-- **ABI 兼容**：broker 是 2.1 追加的服务，`SHOT_ABI_MAJOR` 仍是 2、`minor` 2.0→2.1；
-  **旧 ABI 2.0 插件二进制仍可加载**（major 相同），只是拿不到 broker；新插件在 2.0 宿主上
-  会看到 `query_interface` 返回 `NULL`，必须降级而不是崩。
+- **ABI 兼容**：broker 是 **2.1 追加**的宿主服务（当前契约 2.2；2.2 追加的是插件能力
+  `shot.image_pipeline`，没有新增宿主服务），`SHOT_ABI_MAJOR` 仍是 2、`minor`
+  2.0→2.1→2.2；**旧 ABI 2.0 / 2.1 插件二进制仍可加载**（major 相同），只是 2.0 插件拿不到
+  broker、2.1 及更老宿主上没有 `shot.image_pipeline`。新插件在 2.0 宿主上会看到
+  `query_interface` 返回 `NULL`，必须降级而不是崩；用到 `shot.image_pipeline` 的入口在
+  2.1 及更老宿主上按 §3.2/§5.3 的不可用路径处理。
 
 > 实现位置（宿主侧，仅供维护者参考）：`include/host/hostCapabilityBroker.h` +
 > `src/host/hostCapabilityBroker.cpp`，由 `HostRuntime` 持有；枚举走
@@ -95,15 +110,15 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
 ```json
 {
   "schema": 1,
-  "abi": { "major": 2, "minor": 1 },
+  "abi": { "major": 2, "minor": 2 },
   "plugins": [
     {
       "id": "capture.pipeline",
       "name": "Capture Pipeline",
-      "version": "1.0.0",
-      "description": "把采集 / 处理 / 保存编排成一次截图（消费其它插件能力）",
+      "version": "0.2.0",
+      "description": "截图流水线：订阅 capture.request，并通过 shot.image_pipeline 同步接受已合成图像",
       "role": "pipeline_host",
-      "interfaces": [],
+      "interfaces": ["shot.image_pipeline"],
       "consumes": ["shot.screen_capture", "shot.image_processor", "shot.image_saver"],
       "requires": ["core>=0.2.0"],
       "provides": []
@@ -114,6 +129,10 @@ if (broker == NULL || !SHOT_HAS_FIELD(broker, ShotHostCapabilitiesV1, get)) {
 
 > 第一方 `capture.pipeline` 的 `requires` 写 `core>=0.2.0`：它离不开 broker，老宿主上
 > 直接不加载比"加载后每次截图失败"更清楚。新流水线同理，依赖 broker 就写 `core>=0.2.0`。
+> 它自己的 `interfaces` 声明 ABI 2.2 追加的 `shot.image_pipeline`（作为提供者，供长截图等
+> 已合成图像入口同步提交整图，见 §5.3）；`consumes` 仍是它借用的三类阶段能力，`abi.minor`
+> 写当前契约的 2。消费方 `plugins/long_capture` 在自己的 metadata 写
+> `consumes: ["shot.image_pipeline"]`。
 
 | 字段 | 语义 |
 | --- | --- |
@@ -152,6 +171,11 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 - **反向不再级联**：禁用阶段子插件（如 `screen_capture.main`）不被拒绝、也不会连带禁用
   入口——这是**软依赖**，入口下次执行时按既有路径报 `capture.failed`
   （`no_capture_plugin` / `no_saver_plugin` 等）。
+- **消费方不是阶段子插件**：`long_capture` 声明 `consumes: ["shot.image_pipeline"]` 是为了让
+  提供者 `capture.pipeline` 先加载、自己先销毁；它不提供 `capture.pipeline` 所消费的接口，
+  因此禁用 `capture.pipeline` 时不会级联禁用 `long_capture`。后者留在已加载列表里，最终
+  保存经 broker 找不到可用提供者，按本地化"截图流水线不可用，无法保存长图"报错、不落盘、
+  不发 `capture.*` 事件（见 [`CAPTURE.md`](CAPTURE.md) §1.2 与 `plugins/long_capture/README.md`）。
 - 这是**产品保护**，不是 ABI 强制：`disableOne` 里不再有"被依赖则拒绝"的检查，
   `plugin.error.required_by` 不再产生（宿主已删除该 i18n 键）。
 - **级联启用不受影响**：启用 consumer 时宿主仍会先启用它 `requires` 的提供者（`requires`
@@ -163,14 +187,17 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 宿主 `PluginManager::unloadAll()`（退出、以及批量热卸载）销毁实例改为**逆加载顺序**：
 
 ```
-加载顺序：screen_capture → image_saver → capture.pipeline → clipboard → tray ...
-卸载顺序：... tray → clipboard → capture.pipeline → image_saver → screen_capture
+加载顺序：screen_capture → image_saver → capture.pipeline → long_capture → clipboard → tray ...
+卸载顺序：... tray → clipboard → long_capture → capture.pipeline → image_saver → screen_capture
 ```
 
 消费者先死、提供者后死。`capture.pipeline` 的 `destroy()` 会退订事件、置停止、丢弃未开始的
-请求、`join` worker——正在执行的那张图走完才返回；此时三个提供者还活着，所以能力调用不会
-落到已卸载的代码上。**这是"流水线执行期间插件不被卸掉"的真正机制**：插件自己拿不到宿主
-生命周期锁，顺序是宿主给的，`consumes` 是顺序的依据。
+请求、取消排队同步任务、`join` worker，并等所有在途 `finalize` 调用离开对象——正在执行的
+那张图/同步任务走完才返回；此时三个提供者还活着，所以能力调用不会落到已卸载的代码上。
+`long_capture` 等 `shot.image_pipeline` 消费者先于 `capture.pipeline` 销毁（其 `consumes`
+让提供者排在它之前创建）。**这是"流水线执行期间插件不被卸掉"的真正机制**：插件自己拿不到
+宿主生命周期锁，顺序是宿主给的，`consumes` 是顺序的依据；处理器/保存器同一实例由
+`capture.pipeline` 自己的同一个 worker 串行调用，不会并发。
 
 > UI 插件的 `host.shutdown` / `deinit` 通知顺序保持 0.1.0 的行为不变（先通知 UI 收尾），
 > 之后才按逆加载顺序销毁实例。
@@ -189,6 +216,16 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 - **`shot.*` 是保留前缀**：`interfaces` 里的 `shot.*` id 必须是契约头里真实存在的能力；
   第三方插件想定义自己的新能力，用**自己的前缀**，例如 `acme.screen_recorder`、
   `acme.ocr_provider`。
+- **插件提供的能力也在同一个 broker 里**：`shot.image_pipeline`（ABI 2.2，契约
+  `include/plugin_api/image_pipeline.h`）就是第一方例子——它**不是宿主服务**，而是
+  `capture.pipeline` 在自己的能力目录/`query_interface` 里回答、并在 metadata `interfaces`
+  声明的能力表；宿主不硬编码它的语义，broker 只按 id 枚举并把表与 `self` 交给调用方。
+  消费方 `long_capture` 声明 `consumes: ["shot.image_pipeline"]`，保存时经 broker 实时取表
+  调用 `ShotImagePipelineV1::finalize`（见 [`CAPTURE.md`](CAPTURE.md) §1.2）。
+- **第三方接口的提供者与消费者都在插件之间**，机制完全相同：提供者用自己前缀的 interface id
+  回答 `query_interface`，消费者把它写进 `consumes` 并经 broker 取表；宿主不认识它，也不做
+  类型校验，表结构由接口定义方自己发布（在 README/SDK 里写清 `struct_size`、版本、返回码、
+  线程模型）。不要因为要加新能力就新增宿主服务或改 broker。
 - `cmake/ValidatePluginMeta.cmake` 的校验规则（构建期失败，不用等运行期）：
   - `shot.*`：必须能在契约头里找到对应 interface id 宏；
   - 其它前缀：匹配 `^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$`，且**不能以 `shot.` 开头**；
@@ -206,12 +243,22 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 叠加包里的 `pipeline/templates/pipeline_host/`，获取方式见 [`README_SDK.md`](README_SDK.md)；
 最小可编译参考实现就是 `plugins/capture_pipeline`）。
 
+一条流水线**可以有多个入口**：除了事件主题入口（异步、回调只入队），还可以暴露自己的
+具名能力，让外部插件把**已经就绪的数据**同步交进来。第一方 `capture.pipeline` 就是两入口
+样板：入口 A 是 `capture.request` 事件，入口 B 是 ABI 2.2 的 `shot.image_pipeline`
+（`ShotImagePipelineV1::finalize`，见 §5.3 与 [`CAPTURE.md`](CAPTURE.md) §1.2）。是否共用
+worker/末端、是否提供能力入口，都由流水线插件自己决定；宿主与 broker 不规定也不解释。
+
 ### 5.1 步骤
 
-1. **起插件包**：`metadata.json` 声明 `id`、`role: "pipeline_host"`、`interfaces: []`、
-   `consumes: ["<要消费的接口 id>"...]`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`；
+1. **起插件包**：`metadata.json` 声明 `id`、`role: "pipeline_host"`、`interfaces: []`
+   （只在你自己提供具名能力时才列，例如 `capture.pipeline` 在 2.2 写 `["shot.image_pipeline"]`）、
+   `consumes: ["<要消费的接口 id>"...]`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`（最低：
+   broker 自 ABI 2.1 起；当前契约 ABI 2.2，写最低需要即可，仅实现 2.2 新增的
+   `shot.image_pipeline` 时才需要写 2）；
 2. **写入口**：唯一导出 `shot_module_entry`；`create()` 里取 `host`、订阅自己的触发主题、
-   启动 worker 线程；`destroy()` 里退订 → 置停止 → 丢弃未开始请求 → `join`；
+   启动 worker 线程；`destroy()` 里退订 → 置停止 → 丢弃未开始请求 → `join`（有同步能力
+   入口时还要取消未执行的同步任务、唤醒等待者并等在途调用离开，见 §5.3）；
 3. **取能力**：worker 里用 `shot.host.capabilities` 的 `count/get` 拿提供者表，**每次执行
    重新取**；判空（`SHOT_HAS_FIELD`）后调用；
 4. **发结果**：用事件总线发布自己的结果主题；大对象（像素/帧）不放总线，写文件或走自己的
@@ -235,6 +282,7 @@ A 之前创建；多个提供者全部加边。这样流水线 `create()` 时所
 // metadata.json（关键字段）
 // {"id":"acme.recorder","role":"pipeline_host","interfaces":[],
 //  "consumes":["shot.screen_capture"],"requires":["core>=0.2.0"],"abi":{"major":2,"minor":1}}
+//  ↑ 录屏只用 broker 借采集，abi.minor 写最低需要 1（broker 自 ABI 2.1 起）；当前契约为 2.2
 // 插件贡献的别名（在 create() 里 publish）：
 //   {"list":"cli_command_list","owner":"acme.recorder","items":[
 //     {"id":"record","event":"acme.recorder.start","data":"{\"seconds\":3}",
@@ -296,6 +344,57 @@ worker.join();                            // 4. 正在录的那段走完再返�
   插件（§3.2），不会出现"采集没了、录屏还在跑"的半坏状态。**反向是软依赖**：用户单独禁用
   采集插件不被拒绝、也不连带禁用入口，录屏插件下次启动时按自己的失败路径报错。这是声明
   `consumes` 的第二个好处。
+- **录屏/连拍不要改走 `shot.image_pipeline`**：每帧需要原始像素的流水线直接循环借
+  `shot.screen_capture`（本伪代码就是如此）并在自己的 worker 编码；`shot.image_pipeline`
+  只接收"已经拼好、已经就绪"的整张 BGRA8 图交给公共末端，不用于每帧采集，也不是录屏的
+  必经通道。
+
+### 5.3 多入口示例：事件入口 + `shot.image_pipeline`（已合成图提交）
+
+`capture.pipeline` 同时有两条入口，二者都**不需要宿主为它们加代码**：
+
+| 入口 | 触发者/调用者 | 形态 | 交给流水线的内容 | 实现位置 |
+| --- | --- | --- | --- | --- |
+| A：`capture.request` | 托盘/热键/`region_selector`/CLI 别名/`--publish` → 事件总线 | 异步事件；回调只拷贝负载入队 | 空（整屏）或 `region` 负载；流水线自己借 `shot.screen_capture` 采集并裁剪 | `plugins/capture_pipeline` |
+| B：`shot.image_pipeline` | 外部插件（`long_capture` 等）的 worker/会话线程 → broker 取表 | 同步能力调用 `finalize`；阻塞到完成/取消 | 调用方已拼好、已就绪的 BGRA8 `ShotImage`；流水线不采集、不裁剪、不转格式 | `plugins/capture_pipeline` 的 `ShotImagePipelineV1` |
+
+入口 B 的调用方（示意，完整返回码/缓冲语义见 [`CAPTURE.md`](CAPTURE.md) §1.2）：
+
+```cpp
+// metadata.json: "consumes": ["shot.image_pipeline"]（提供者先加载、消费者先销毁）
+// 每次保存都重新经 broker 取表；capability 来自 ShotHostCapabilitiesV1::get
+const auto* ops = static_cast<const ShotImagePipelineV1*>(capability.table);
+if (ops != nullptr && SHOT_HAS_FIELD(ops, ShotImagePipelineV1, finalize) &&
+    ops->finalize != nullptr) {
+    char path[1024] = {};
+    std::uint32_t processors = 0;
+    const std::int32_t rc =
+        ops->finalize(capability.self, &image, path, sizeof(path), &processors);
+    // 0 = 成功且流水线已发布 capture.done；3 = 保存失败且已发布 capture.failed(stage=save)
+    // 1 = 参数非法、2 = 不可用/停止/排队取消：未入队或未执行，不发任何 capture.* 事件
+} else {
+    // 老宿主没有 shot.image_pipeline（ABI 2.2 追加）或提供者缺失：按不可用降级，不要崩
+}
+```
+
+提供者一侧要做的只是像任何插件能力一样：在自己的 `ShotIfaceEntry kIfaces[]` 里回答
+`SHOT_IFACE_IMAGE_PIPELINE`（`ShotImagePipelineV1`，v1）、在 metadata `interfaces` 声明它，
+并在 `create` 时把能力回调要用到的状态准备好（`self` 是提供者不透明实例指针）。宿主
+`PluginManager`/broker 不认识这个具体接口：`count/get("shot.image_pipeline", 1, i)` 只是
+枚举在 `query_interface` 里回答了该 id 的已加载插件，把它给的 `table` 与 `self` 原样转交。
+
+第一方实现里，入口 A 与入口 B **共用同一个 worker、同一个 FIFO 队列和同一个公共末端**
+（全部 `image_processor` → 第一个 `image_saver` → 发布 `capture.done`/`capture.failed`），
+所以同一处理器/保存器实例不会并发调用；同步任务不占异步队列上限 4、绝不因满丢弃，`stop()`
+取消未执行同步任务并唤醒调用者，等在途 `finalize` 离开对象后才返回（细节见
+[`CAPTURE.md`](CAPTURE.md) §8.1）。这些**是 `capture.pipeline` 的实现选择**；新的流水线
+可以只有一个事件入口，也可以按需再提供自己的具名能力入口（第三方接口用作者前缀，例如
+`acme.recorder.frame_source`），不要求照搬两入口或共用 worker。
+
+`shot.image_pipeline` 的定位只有"已就绪 BGRA8 整图的公共末端"：长截图的每帧采集/拼接仍在
+`long_capture` 自己线程与内存里完成（自带 GDI 采集），只在最终保存提交一次整图；录屏/连拍
+每帧也不经过它。若需求是"每帧都走同一处理/保存链"，那是另一条流水线/另一项设计，不是
+ABI 2.2 这个能力的语义。
 
 ## 6. 权限与信任模型（必须写清）
 
@@ -311,8 +410,10 @@ worker.join();                            // 4. 正在录的那段走完再返�
   "没有入口、子插件孤零零加载"的无意义状态；恶意插件想绕过完全可以自己调能力（或者直接
   崩掉进程）。真正的边界是"别装不信任的插件"。
 - **ABI 兼容是硬边界**：`abi_major` 不同（例如 2.x 插件装进 3.0 宿主）宿主拒绝加载；
-  `abi_minor` 偏大只 INFO 并只请求宿主认识的版本。老 2.0 插件在 2.1 宿主上照常工作，
-  只是没有 broker（用到 broker 的新插件必须判 `NULL` 降级）。
+  `abi_minor` 偏大只 INFO 并只请求宿主认识的版本。当前契约为 2.2：老 2.0 插件在 2.2 宿主
+  上照常工作（只是没有 broker）；只用 broker 的 2.1 插件在 2.2 宿主照常工作，但没有
+  `shot.image_pipeline`（ABI 2.2 追加、由 `capture.pipeline` 提供）——用到该能力的入口
+  （如长截图最终保存）在老宿主上必须按"不可用/未取到表"降级，不能假设一定有提供者。
 
 ## 7. 常见错误
 
@@ -327,8 +428,10 @@ worker.join();                            // 4. 正在录的那段走完再返�
 | 两条流水线互相抢请求 | 两条流水线订阅了同一个入口主题（事件总线是广播，不是队列） | 各自用自己前缀的入口/结果主题 |
 | 流水线回调里卡住整个 UI | 在事件订阅回调里做了采集/编码等耗时工作 | 回调只拷贝 + 入队，执行放自己的 worker 线程 |
 | 像素数据发事件失败/被丢 | 单条负载上限 64 KiB | 像素落文件或走自己的 frame 接口，事件只带路径/元数据 |
-| 卸载时崩 / 宿主退出卡住 | `destroy()` 没退订、没 `join`，或 worker 在等一个不会来的任务 | `destroy` 顺序：退订 → 置停止 → 丢弃未开始 → `join` |
-| 老宿主上插件显示降级 | 宿主 ABI 2.0 没有 broker / 某些新服务 | `query_interface` 返回 `NULL` 时按"没有该能力"处理，不要解引用 |
+| 卸载时崩 / 宿主退出卡住 | `destroy()` 没退订、没 `join`，或 worker 在等一个不会来的任务；有同步能力入口时没唤醒被取消的调用者/没等在途调用离开 | `destroy` 顺序：退订 → 置停止 → 丢弃未开始 → `join`；同步入口再取消未执行任务、唤醒等待者并等在途 `finalize` 归还（[`CAPTURE.md`](CAPTURE.md) §8.1） |
+| 老宿主上插件显示降级 | 宿主 ABI 2.0 没有 broker，或 ABI 2.1 及更老没有 `shot.image_pipeline` / 某些新服务 | `query_interface`/broker 找不到时按"没有该能力"处理，不要解引用；长截图保存报本地化不可用错误、不落盘不发事件 |
+| `finalize` 卡住 / 死锁 / 返回后崩 | 在宿主 main 线程同步调用，或在流水线 worker/处理器/保存器回调里重入；或返回后继续保留 `image`/`data` 之外的流水线指针 | 只在外部插件自己的非 main 线程调用；`image`/`data` 保持有效到返回；不同时在回调里重入；同步任务不占异步上限 4、不丢弃，`stop` 会取消未执行任务（返回 2）并等在途调用离开 |
+| 长截图最终保存仍落成固定 PNG / 处理器不生效 / 收到两条 `capture.done` | 还在用自写保存器、自读 `image_saver.main/directory` 或自发布 `capture.*` | 改用 `shot.image_pipeline::finalize` 公共末端：`directory/basename=NULL` 服从保存器配置，流水线执行全部处理器并发布唯一一条事件；`capture.pipeline` 缺失/禁用时只报不可用错误、不再回退自写 |
 
 ## 8. 检查清单（提交新流水线前）
 
@@ -338,6 +441,12 @@ worker.join();                            // 4. 正在录的那段走完再返�
 - [ ] 插件 id 全局唯一、不是宿主保留名；接口/主题用自己前缀，不占用 `shot.*`、`capture.*`。
 - [ ] `create` 里订阅、`destroy` 里退订并 `join` 线程；回调只入队。
 - [ ] 每次执行重新 `count/get` broker，调用前 `SHOT_HAS_FIELD` 判空，不缓存表。
+- [ ] 消费 `shot.image_pipeline` 的入口在 `consumes` 声明它、只在非 main 线程同步调用
+      `finalize`、按返回码 0/1/2/3 处理并保持 `image`/`data` 到返回；不把每帧采集或录屏
+      接进 `shot.image_pipeline`。
+- [ ] 若你自己提供具名能力入口（例如 `shot.image_pipeline`，需要 `abi.minor` 至少 2）：
+      metadata `interfaces` 声明它、能力目录回答它；同步任务与 `stop()` 的取消/唤醒/等在途
+      调用离开语义写清并自测（可参考 `plugins/capture_pipeline`）。
 - [ ] 失败有明确的失败主题/日志（不要冒用 `capture.failed` 的 `stage` 语义）。
 - [ ] 事件负载 < 64 KiB；像素走文件/frame 服务。
 - [ ] CLI 别名 / 托盘 / 热键贡献都登记在 [`LISTS.md`](LISTS.md) 对应 schema 里且 owner 正确。

@@ -32,10 +32,12 @@ using nlohmann::json;
 constexpr MessageText kMessages[] = {
     {"plugin.name", "截图流水线", "Capture Pipeline"},
     {"plugin.description",
-     "截图流水线：订阅 capture.request，在自建 worker 线程上调用采集 / 处理 / 保存插件，"
-     "发布 capture.done 或 capture.failed",
-     "Screenshot pipeline: subscribes to capture.request, drives the capture / process / save "
-     "plugins on its own worker thread, and publishes capture.done or capture.failed"},
+     "截图流水线：订阅 capture.request 处理常规截图，并通过 shot.image_pipeline 同步接受"
+     "已合成图像，在自建 worker 线程上串行调用处理 / 保存插件，发布 capture.done 或 "
+     "capture.failed",
+     "Screenshot pipeline: subscribes to capture.request, accepts ready-made images "
+     "synchronously through shot.image_pipeline, drives the process / save plugins on its own "
+     "worker thread, and publishes capture.done or capture.failed"},
     {"tray.capture.fullscreen", "截屏", "Capture screen"},
     {"tray.capture.region", "区域截屏", "Capture region"},
     {"capture.error.capabilities_unavailable", "宿主未提供能力代理服务（宿主版本过旧？）",

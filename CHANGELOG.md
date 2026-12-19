@@ -1,5 +1,82 @@
 # 更新日志
 
+## 未发布 — 2026-12-19（ABI 2.2：`shot.image_pipeline` 与长截图接入统一流水线）
+
+> 版本仍为 **0.3.0**；纯追加 ABI 2.2（`SHOT_ABI_MINOR` 1→2），不改已有结构体、宿主服务或
+> 普通 `capture.request` 负载。本轮同步了宿主自检的已知接口表，宿主二进制按正式契约版本重建。
+
+### 新增 / 行为
+
+- **追加能力 `shot.image_pipeline`**（`include/plugin_api/image_pipeline.h`，`ShotImagePipelineV1`）：
+  - 由 `plugins/capture_pipeline` 提供（metadata `interfaces` 增加该 id，`query_interface` 返回
+    静态能力表）；`finalize(self, ShotImage* image, char* path, uint32_t path_size,
+    uint32_t* processors)` 同步接收一张**已合成、已就绪的 BGRA8** 图像，不经过
+    `screen_capture`、不做裁剪。
+  - 同一 pipeline worker 串行执行全部 `shot.image_processor`（单个失败只 WARN 继续）→
+    第一个 `shot.image_saver`（`directory=NULL, basename=NULL`，完全服从保存插件自己的目录/
+    格式/质量/文件名配置）→ 发布 `capture.done {path,width,height,processors}` 或
+    `capture.failed {stage:"save",reason:<本地化>}`。
+  - 返回码：`0` 成功（已发 `capture.done`）；`1` 参数非法（不入队/不发事件）；`2` 流水线
+    不可用、worker 未运行/正在停止/排队被取消（不执行/不发事件）；`3` 保存阶段失败（已发
+    `capture.failed`）。处理器失败不算整体失败；保存器成功但空路径沿用 WARN+仍成功。
+  - 线程/队列：同步任务与普通 `capture.request` 共用同一 worker 和公共末端（抽取
+    `finalizeImage`），处理器/保存器同一实例不会并发调用；同步任务不占普通请求上限 4、
+    不因队列满被丢弃；调用方必须保持图像内存在返回前有效，pipeline 不保留指针。`stop()`
+    拒绝新提交、取消未执行的同步任务并唤醒为返回 2、在途同步任务走完后 join，再等活跃
+    `finalize` 调用退出。日志前缀 `image_pipeline` 记录提交/开始/完成与处理器数。
+  - ABI：`SHOT_IFACE_IMAGE_PIPELINE` 加入 `interfaces.h`，`plugin_api.h` 汇总头纳入新子头，
+    `abi_layout.h` 增加 `sizeof(ShotImagePipelineV1)==16` / `offsetof(finalize)==8` 断言；
+    `SHOT_ABI_MINOR=2`；`document/ABI_POLICY.md` 登记。宿主运行逻辑不需要认识该接口（broker
+    只传表），但 `src/pluginTest/pluginTestChecks.cpp` 的 `isKnownInterface` 增加新 id，避免
+    `--test-plugin` 对合法 metadata 报 WARN。
+- **长截图最终保存交给统一 pipeline**（`plugins/long_capture`）：
+  - 会话结束把内部 RGBA8 画布转为连续 BGRA8 `ShotImage`，经 `shot.host.capabilities` 每次
+    实时取第一个 `shot.image_pipeline` 提供者并同步调用 `finalize`（会话线程，不阻塞宿主
+    main）；成功路径取回写路径供 HUD/托盘/日志显示，失败按返回码显示本地化文案；
+  - **删除 `long_image_saver.cpp/.h`、stb/ole32 依赖、固定 PNG 编码、`shot_long_*.png`
+    文件名、`image_saver.main/directory` 读取与自有 `capture.done` 发布**；最终目录/格式/
+    质量/文件名由 `image_saver` 配置决定，所有 `image_processor` 作用于长图一次，事件只由
+    pipeline 发一条，`capture.done.processors` 为真实成功处理器数；
+  - metadata 增加 `consumes: ["shot.image_pipeline"]`；`capture.pipeline` 未加载/被禁用时
+    保存失败“截图流水线不可用，无法保存长图”（新增中/英 i18n key），不落盘、不静默回退；
+  - 每帧仍由 `long_capture` 自带 GDI 采集在内存中连续抓帧与拼接，不经过 pipeline，也不
+    每帧落盘/发事件；`region_selector` 选区握手、HUD 与主题色逻辑不变。
+
+### 验证（本机）
+
+- `bash tools/verify/build.sh --clean-first` 全量重建 **exit 0**（ABI 2.2、7 个已知能力、
+  15 个 Windows 插件产物）；随后增加自检已知接口修正后增量构建 exit 0。
+- 全部 15 个插件 `--test-plugin` **PASS**（fail 0；`capture.pipeline` 为 12 pass / 0 fail /
+  3 skip / **0 warn**，`declaredInterfaces=["shot.image_pipeline"]`、Generic 加载）。
+- 普通截图路径回归：`smoke_capture.ps1` **8/8**（`capture.done` 正常，processors=1）、
+  `e2e_hotkey_capture.ps1` **6/6**、`smoke_region_window.ps1` **11/11**。
+- 真实宿主隔离数据目录长截图保存探针（`capture.pipeline` 启用）：
+  - 配置 `image_saver.main/format=format.jpeg`、独立输出目录、`filename=long_e2e_%Y%m%d_%H%M%S`；
+    真实 `long_capture` 会话选窗 (882x591)，Enter 保存：日志
+    `[capture.pipeline] 已保存 ...\long_e2e_20261219_232409.jpg（882x591，2 个处理器生效）`、
+    `[long_capture] 截图流水线保存成功...（2 个处理器生效，提供者 capture.pipeline）`；
+    文件 61,812 字节、魔数 `FF D8 FF E0`（JPEG），`clipboard` / `notify` 各收到一次
+    `capture.done`；图像为经 invert+grayscale 处理后的灰度反色画面（两处理器确实生效）；
+    HUD 显示保存 2 秒后退出；
+  - 失败路径：隔离配置禁用 `capture.pipeline` 后再保存，日志
+    `保存失败：没有可用的 shot.image_pipeline 提供者（count=0），请启用 capture.pipeline` /
+    `会话失败：截图流水线不可用，无法保存长图`，输出目录无文件。
+  - 保存阶段失败路径：隔离配置禁用 `image_saver.main` 后再保存，pipeline 发布
+    `capture.failed（没有可用的图像保存插件）`，`finalize` 返回 3，`long_capture` 报
+    “保存失败（详见日志）”，输出目录无文件。
+- WSL Ubuntu 24.04 默认 Linux 配置（`SHOT_ENABLE_OPENCV=OFF`）重新 configure + 增量构建
+  **exit 0**（`capture.pipeline` 等跨平台目标与宿主自检编译通过，已知能力 7 个）。
+- 未重打 SDK zip / 发布包；未做多调用并发压测（stop 并发行为按代码与静态编译验证）。
+
+### 文档
+
+- 同步 `document/ABI_POLICY.md`（§4.4 完整语义/返回码/线程/生命周期与布局）、
+  `document/CAPTURE.md`、`document/PIPELINE.md`、`document/PLATFORMS.md`、
+  `document/PLUGIN_TEST.md`、`document/README_SDK.md`、`document/AUTHORING.md`、
+  `tools/plugin_sdk/**/*.md`、两套 `skills/plugfoundry-dev` 副本、插件 README、
+  根 README/README.en、`AGENTS.md`、本条目。文档按源码同步；`sdk/` 旧生成物仍是 ABI 2.1，
+  发布前需重跑 `export_sdk`/`package_sdk`。
+
 ## 未发布 — 2026-12-19（主题色接入长截图 HUD 与设置页强调色）
 
 > 版本仍为 **0.3.0**；本次不新增 ABI/宿主服务，只在第一方插件内补齐 `core/theme_color` 的使用。

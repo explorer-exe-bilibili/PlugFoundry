@@ -67,8 +67,9 @@ Details: [`document/AUTHORING.md`](document/AUTHORING.md), [`document/PLUGIN_TES
 
 > **0.3.0 is the rename release**: the product moves from Plugin-shot to **PlugFoundry**, the
 > executable becomes `PlugFoundry.exe` and the config directory `%LOCALAPPDATA%\PlugFoundry`; the
-> contract is unchanged at **ABI 2.1** (since 0.2.0, so old 2.0 plugins still load). The 0.2.0
-> breaking changes (no built-in screenshot pipeline, `--capture` as a plugin-contributed alias,
+> contract is now **ABI 2.2** (2.1 appended the generic capability broker; 2.2 appends
+> `shot.image_pipeline` for submitting an already composed image; old 2.0/2.1 plugins still load).
+> The 0.2.0 breaking changes (no built-in screenshot pipeline, `--capture` as a plugin-contributed alias,
 > the generic capability broker `shot.host.capabilities` and the generic CLI) stay as they are.
 > See [CHANGELOG.md](CHANGELOG.md). 0.2.0 was never separately published (its changes are included
 > in 0.3.0); the 0.1.0 assets remain in the Releases history under the old name.
@@ -138,7 +139,7 @@ capability. Screenshots are the current main line.
 | Capability query `query_interface("shot.image_processor", 1)` | ✅ working |
 | Screen capture `shot.screen_capture` (`plugins/screen_capture`, GDI over the virtual desktop in **physical pixels**; optional mouse-cursor compositing via the `include_cursor` config item, on by default; mixed-DPI dual-screen 3584x1600 verified; Wayland uses portal ScreenCast + PipeWire; Linux X11 uses `XShmGetImage` first with `XGetImage` fallback plus XFixes cursor compositing; both Linux paths are now verified on real hardware: portal ScreenCast full screen on Ubuntu 26 Wayland and single-monitor capture on Ubuntu 24.04 X11) | ✅ working (Windows / Linux single-monitor; `document/CAPTURE.md`) |
 | Image saving `shot.image_saver` (`plugins/image_saver`, PNG/JPEG plus four config items) | ✅ working (`document/CAPTURE.md`) |
-| Capture → process → save pipeline (**since 0.2.0 a plugin, `plugins/capture_pipeline`**: worker thread + bounded queue of 4, uses `shot.host.capabilities` to resolve the capture/process/save capabilities; `capture.request` / `capture.done` / `capture.failed` topics and payloads unchanged) | ✅ working (Windows / Linux; `document/CAPTURE.md`, [`document/PIPELINE.md`](document/PIPELINE.md)) |
+| Capture → process → save pipeline (**since 0.2.0 a plugin, `plugins/capture_pipeline`**: worker thread + bounded queue of 4; two entries share the same worker and final stages — `capture.request` captures/crops via `screen_capture`, and `shot.image_pipeline` (ABI 2.2) synchronously accepts prepared images such as a finished long-screenshot canvas; resolves processors/savers via `shot.host.capabilities`; `capture.request` / `capture.done` / `capture.failed` topics and payloads unchanged) | ✅ working (Windows / Linux; `document/CAPTURE.md`, [`document/PIPELINE.md`](document/PIPELINE.md)) |
 | Script-plugin host `plugins/script_host` (id `script.host`, `role=script_host`; native Lua 5.5 interpreter host loading `scripts/<id>/{metadata.json,main.lua}`: processor scripts provide `shot.image_processor`, action scripts contribute tray/hotkey/CLI/config; zero compilation, error isolation, instruction budget; vcpkg `lua` dependency) | ✅ working (builds on Windows / Linux; `--test-plugin` PASS 13 passed / 0 failed / 5 skipped; `document/SCRIPTING.md`) |
 | Grouped plugin page (pipeline top-level groups → `consumes` capability sections → providers; shared providers are marked "shared" with synchronised checkboxes; `script.host` sits in Public plugins plus script subgroups; falls back to the flat table when no `pipeline_host` exists) | ✅ working (`document/SETTINGS.md` §6.2, `plugins/settings_ui/README.md` §4.4/§4.5) |
 | Windows static hybrid layout (default): host/ordinary plugins fully static, `bin/` has zero third-party DLLs, the only dynamic libraries live in `plugins/opencv_provider/runtime/`; portable package ~7 MB | ✅ available (`build/Windows`; verified on the dev machine: 0 root DLLs, 20 OpenCV runtime DLLs, `--test-plugin` / e2e all PASS; see AGENTS §6.1.1) |
@@ -161,7 +162,7 @@ capability. Screenshots are the current main line.
 | Clipboard plugin `plugins/clipboard` (subscribes to `capture.done` → CF_DIB / optional CF_HDROP; config items `enabled` / `also_file_drop`; Linux uses an X11 selection (direct on X11 / through XWayland on Wayland), verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Global hotkey plugin `plugins/hotkey` (**list-driven**: feature plugins add entries to the contributory `hotkey_list`, and `hotkey.main` only reads the snapshot and registers them; built-in `capture` / `region` / `settings` → `capture.request` / `settings.open`, defaults Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O; the settings window records a combo with the `options="hotkey"` control and stores it as `hotkey.main/<id>`; conflicts are first-wins in list order and later ones WARN; Windows uses `RegisterHotKey`; Linux uses X11 `XGrabKey` (lock-modifier variants, `BadAccess` conflict WARN, self-pipe event loop, suspend/resume), verified on real hardware on Ubuntu 24.04 (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O all trigger); pure Wayland (no X11 display) degrades at run time to exposing the list and config items without registering, pointing at `session_control` with a WARN) | ✅ working (Windows; Linux X11) |
 | Linux session-control plugin `plugins/session_control` (exposes `org.plugfoundry.Control` on the session bus (renamed in 0.3.0; the old `org.pluginshot.Control` is no longer registered, so existing desktop shortcuts must update their `gdbus call`); `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` map to existing events; Wayland has no global-hotkey API, so the desktop's custom shortcut runs `gdbus call`; config item `enabled`; Linux only) | ✅ working (Linux): D-Bus triggering verified on real hardware under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland); see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
-| Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online, Enter to save; config item `max_height`; contributes the `--long-capture` alias since 0.2.0; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save) and it publishes a single `capture.done` only on save; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
+| Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online; the final canvas is converted to BGRA8 and submitted to `shot.image_pipeline`, where the shared pipeline runs every processor and the first `image_saver` and publishes the result; config item `max_height`; contributes the `--long-capture` alias since 0.2.0; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save); saving obeys the image_saver directory/format/quality/filename settings and processors apply, emitting a single `capture.done`; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | Theme color (`core/theme_color`, 6 presets + custom color; read by the region-selection border/corners, the long-capture outer border and HUD primary accents, and the settings window's interactive accents; semantic warning/success/error colors stay fixed) | ✅ working (`document/SETTINGS.md` §5/§6) |
 | Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §5.1) |
 | Settings-window DPI (dual-screen 150%+100%: live rescale while dragging across monitors, geometry clamped to the target screen's DPI, non-accumulating; other DPI mixes / 3+ screens unverified) | ✅ working (`document/SETTINGS.md` §6.1) |
@@ -321,7 +322,8 @@ The generic list protocol adds no new dependency: a list snapshot is just JSON s
 `region_selector` reuses `imgui` / `glfw3` / `nlohmann-json`; the 0.3.0 `script_host` adds the
 single new dependency `lua`. `session_control` and the Linux
 backend of `tray` only need the system `gio-2.0` development package (Ubuntu:
-`libglib2.0-dev`, via `pkg-config`), while `long_capture` reuses `stb` / `nlohmann-json`. The
+`libglib2.0-dev`, via `pkg-config`), while `long_capture` reuses `nlohmann-json` (final saving is
+delegated to `image_saver`; its own PNG saver and `stb` dependency were removed). The
 Linux X11 branch uses system X11 development packages (`libx11-dev` / `libxext-dev` /
 `libxfixes-dev` / `libxrandr-dev`, see Platforms), which are not vcpkg dependencies either.
 The Linux side has been compiled under WSL Ubuntu 24.04, and the full Windows build exits 0.
@@ -561,6 +563,7 @@ know the contents in advance, and `plugins[]` in `metadata.json` maps index for 
 | `shot.image_processor` | `ShotImageProcessorV1` | processes one image: `process(self, ShotImage*)`, 0 means success |
 | `shot.screen_capture` | `ShotScreenCaptureV1` | screen capture: `describe` reports the virtual-desktop geometry (**physical pixels**, multi-monitor combined), `capture` writes BGRA8 pixels into the allocated `ShotImage`; region captures are cropped by the pipeline plugin from the full-screen grab, see `document/CAPTURE.md` |
 | `shot.image_saver` | `ShotImageSaverV1` | image saving: writes a `ShotImage` to disk and returns the final path; format/quality/directory come from the plugin's config items; see `document/CAPTURE.md` |
+| `shot.image_pipeline` | `ShotImagePipelineV1` | prepared-image entry (ABI 2.2; provided by `capture.pipeline`): synchronously submits a BGRA8 `ShotImage`, runs all processors then the first saver on the same worker and publishes `capture.done` / `capture.failed`; no capture or crop step, see `document/ABI_POLICY.md` §4.4 |
 | `shot.configurable` | `ShotConfigurableV1` | declares and reads/writes configuration items, see below |
 | `shot.lib_provider` | `ShotLibProviderV1` | says "I am a runtime provider" and reports library name/version; the host registers it as `PluginType::Lib` |
 | `shot.ui_provider` | `ShotUIProviderV1` | the plugin creates and owns its window/tray; the host only calls `init` / `deinit` / `post_to_plugin` |
@@ -571,11 +574,12 @@ know the contents in advance, and `plugins[]` in `metadata.json` maps index for 
 | `shot.host.plugin_lists` | `ShotHostPluginListsV1` | **host service**: generic lists, returns a read-only JSON snapshot per list id (`config_list` / `tray_command_list`), see `document/LISTS.md` |
 | `shot.host.plugin_registry` | `ShotHostPluginRegistryV1` | **host service**: installed plugin states and asynchronous enable/disable |
 
-Current contract version `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 1`: 2.0 removed the old config
+Current contract version `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 2`: 2.0 removed the old config
 catalog service and replaced it with the generic list service `shot.host.plugin_lists` (list data is
 a JSON snapshot; registration, value writes and committing all go through `lists.*` events);
 2.1 only **appends** `shot.host.capabilities` (the capability broker) and the optional metadata
-fields `role` / `consumes`. Removing a published service is a breaking change, hence major 2;
+fields `role` / `consumes`; 2.2 only appends `shot.image_pipeline` (handing a prepared composed
+image to the shared pipeline tail). Removing a published service is a breaking change, hence major 2;
 **since 2.0 a new kind of UI/host data no longer changes the ABI** — a new list id + JSON schema is enough.
 **Old ABI 2.0 plugin binaries still load** (same major; a smaller minor only means they cannot reach
 the new service).

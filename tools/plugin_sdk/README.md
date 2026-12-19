@@ -7,6 +7,11 @@
 > （`<SDK>/pipeline/`，再打成 `plugfoundry-pipeline-sdk-<版本>-win64.zip`）。
 > 插件作者看的是导出后的 `<SDK>/README.md` 与 `<SDK>/docs/AUTHORING.md`，**不是**本文件。
 
+> **当前契约 ABI 2.2**：文档与仓库契约头同步（2.1 追加 broker `shot.host.capabilities`；
+> 2.2 追加由 `capture.pipeline` 提供的 `shot.image_pipeline`，供长截图等已合成 BGRA8 整图
+> 同步走公共末端）。SDK 包版本仍 `0.3.0`；已打包的 SDK zip 不会随文档改动自动重建，
+> 发布前需重跑 `package_sdk`。§8 是各时间点的历史验证记录，不代表当前 zip 已按 2.2 重打。
+
 ## 1. 目录
 
 ```text
@@ -216,8 +221,10 @@ build\Windows\bin\PlugFoundry.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 ## 8. 验证现状（2026-11-14，Windows 开发机）
 
 > **历史记录说明**：本节是 0.3.0 开发过程陆续做的验证记录；下文资产名统一按现行
-> `plugfoundry-*` 书写，版本号保留当时的。当前正式资产名与获取方式见 `skills/` 里的
-> sdk-acquire 与 `examples/fetch.ps1|fetch.sh`（固定使用现行名，不回退旧资产名或旧环境变量）。
+> `plugfoundry-*` 书写，版本号保留当时的（记录中的 ABI 2.1 等是当时契约/模板的值，当前
+> 契约为 ABI 2.2）。当前正式资产名与获取方式见 `skills/` 里的 sdk-acquire 与
+> `examples/fetch.ps1|fetch.sh`（固定使用现行名，不回退旧资产名或旧环境变量）。文档同步
+> 不等于 SDK zip 已重新打包；发布前重跑 `package_sdk`。
 
 用 `dist/plugfoundry-sdk-0.1.0-win64.zip` 解压出的 SDK、MSVC 19.51 + CMake 4.4.0-rc1
 + Ninja 实测：
@@ -319,4 +326,6 @@ build\Windows\bin\PlugFoundry.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 - [ ] 改了 `pipeline/` 后，同步改 `document/README_SDK.md` §6.5、`document/SDK_DOCS.md`
       映射表与 `cmake/package_sdk.cmake` 的 Pipeline 门禁，并重跑 `package_sdk` 验证第三个 zip
 - [ ] 每次改完至少用 SDK zip 跑一次 §8 的六工程编译 + 两个 demo 自检 + pipeline 模板离线编译
+- [ ] 改了契约/能力/只改文档时：不要声称尚未重新打包的 SDK zip 已包含新 ABI；发布前重跑
+      `export_sdk` / `package_sdk`，并把内嵌 `skills/` 与 `dsh-plugin-plugfoundry-dev/` 的副本保持逐字节一致
 - [ ] 未完成项写成代码里的 `// TODO:`，不要写在本文件

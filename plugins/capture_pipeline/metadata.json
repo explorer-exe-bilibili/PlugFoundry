@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "abi": { "major": 2, "minor": 1 },
+  "abi": { "major": 2, "minor": 2 },
   "plugins": [
     {
       "id": "capture.pipeline",
       "name": "Capture Pipeline",
       "version": "0.2.0",
-      "description": "截图流水线：订阅 capture.request，在自建 worker 线程上按旧版宿主的顺序调用采集 / 处理 / 保存插件，发布 capture.done 或 capture.failed（第一方 pipeline_host）",
-      "interfaces": [],
+      "description": "截图流水线：订阅 capture.request 处理常规截图，并通过 shot.image_pipeline 同步接受长截图等已合成图像，在自建 worker 线程上串行调用处理 / 保存插件，发布 capture.done 或 capture.failed（第一方 pipeline_host）",
+      "interfaces": ["shot.image_pipeline"],
       "role": "pipeline_host",
       "consumes": ["shot.screen_capture", "shot.image_processor", "shot.image_saver"],
       "requires": ["core>=0.2.0"],

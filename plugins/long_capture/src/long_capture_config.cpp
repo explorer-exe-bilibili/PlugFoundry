@@ -38,7 +38,7 @@ const char kDefaultMaxHeight[] = "30000";
 
 // 高度上限：下限保证至少能放进一屏；默认 30000（约 122MB/1020px 宽），用户可在设置页
 // 调到 120000（约 490MB）——不设无穷大是硬约束：画布是整张 RGBA，保存时还要再分配一份
-// PNG 编码缓冲，超过这个量级普通机器会明显卡顿甚至 OOM，而用户此时已经滚了很久。
+// BGRA8 提交缓冲，超过这个量级普通机器会明显卡顿甚至 OOM，而用户此时已经滚了很久。
 constexpr int kMinHeight = 1000;
 constexpr int kMaxHeight = 120000;
 

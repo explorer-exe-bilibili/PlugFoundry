@@ -3,9 +3,12 @@
 // 一个 DLL = 一个插件包：
 //   · kEntries 的顺序就是 create(index) 的索引，必须与 metadata.json 的
 //     plugins[] 顺序一一对应（本包只有一个插件，对应关系仍然保留）；
-//   · 本插件没有具名能力（metadata.interfaces 为空），能力目录 kIfaces 是空表：
-//     宿主按 PluginType::Generic 包装，create 里的订阅与 worker 线程才是它的全部行为；
-//   · 宿主拿到的 instance 是一个不透明指针：插件自己分配、自己释放；
+//   · 本插件提供 shot.image_pipeline 能力（ABI 2.2 追加）：能力目录 kIfaces 里有一张
+//     静态 ShotImagePipelineV1 表，调用方（长截图等已合成图像的外部插件）同步提交整图；
+//     它在宿主侧仍按 PluginType::Generic 包装（宿主不解释这张表），create 里的订阅与
+//     worker 线程是它的主体行为；
+//   · 宿主拿到的 instance 是一个不透明指针：插件自己分配、自己释放；能力回调收到的
+//     self 也是这个指针，所以 finalize_image 先 state_of(self) 取回 CapturePipeline 状态；
 //   · 用户可见文案的语言表由 src/pipeline_i18n.cpp 提供，create 拿到宿主服务表后
 //     立即加载（设置页/托盘才能把 key 解析成当前语言）。
 //
@@ -33,8 +36,55 @@ constexpr std::uint32_t kEntryCount = static_cast<std::uint32_t>(std::size(kEntr
 
 using capture_pipeline::PluginInstance;
 
-// 空能力目录：必须以 { nullptr, 0, nullptr } 结尾，shot_query_interface 靠它停下。
+/**
+ * @brief shot.image_pipeline 的 finalize：提交已合成图像（ABI 回调，异常不越界）。
+ *
+ * self 是宿主从 create() 拿到并回传的不透明实例指针（PluginInstance*），不是
+ * CapturePipeline 状态本身；先 state_of 取回状态。参数校验、入队、等待与返回码
+ * 全部由 CapturePipeline::finalize 负责（语义见 include/plugin_api/image_pipeline.h）。
+ *
+ * @param[in]     self       不透明实例指针（PluginInstance*）。
+ * @param[in,out] image      已就绪的 BGRA8 图像。
+ * @param[out]    path       接收最终路径的缓冲。
+ * @param[in]     path_size  path 的字节数。
+ * @param[out]    processors 可 NULL；成功处理的处理器个数。
+ * @return 0 成功 / 1 参数非法 / 2 未执行或被取消 / 3 保存阶段失败。
+ */
+std::int32_t finalize_image(void* self, ShotImage* image, char* path, std::uint32_t path_size,
+                            std::uint32_t* processors) {
+    auto* pipeline =
+        static_cast<capture_pipeline::CapturePipeline*>(capture_pipeline::state_of(self));
+    if (pipeline == nullptr) {
+        // self 为空/实例状态不可用：先把输出清干净，再按"流水线不可用"返回，不发事件。
+        if (path != nullptr && path_size > 0) {
+            path[0] = '\0';
+        }
+        if (processors != nullptr) {
+            *processors = 0;
+        }
+        return 2;
+    }
+    try {
+        return pipeline->finalize(image, path, path_size, processors);
+    } catch (...) {
+        // 异常绝不越过 DLL 边界（ABI 政策 §2.6）：参数/输出先兜底，再按不可用返回。
+        if (path != nullptr && path_size > 0) {
+            path[0] = '\0';
+        }
+        if (processors != nullptr) {
+            *processors = 0;
+        }
+        return 2;
+    }
+}
+
+// 静态能力表：SHOT_OPS 填对 struct_size / version（漏填等于整张表不存在）。
+const ShotImagePipelineV1 kImagePipelineOps =
+    SHOT_OPS(ShotImagePipelineV1, .finalize = &finalize_image);
+
+// 能力目录：必须以 { nullptr, 0, nullptr } 结尾，shot_query_interface 靠它停下。
 const ShotIfaceEntry kIfaces[] = {
+    {SHOT_IFACE_IMAGE_PIPELINE, 1, &kImagePipelineOps},
     {nullptr, 0, nullptr},
 };
 
@@ -49,7 +99,7 @@ void* create_state() {
 
 void destroy_state(void* self) {
     auto* pipeline = static_cast<capture_pipeline::CapturePipeline*>(self);
-    delete pipeline;  // 析构里 stop()：退订 → 置停止 → 丢弃队列 → join worker
+    delete pipeline;  // 析构里 stop()：退订 → 取消排队任务 → join worker → 等在途 finalize 退出
 }
 
 void* create_instance(std::uint32_t index, const ShotHostServices* host) {

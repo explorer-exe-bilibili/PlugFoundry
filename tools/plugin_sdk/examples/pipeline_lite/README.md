@@ -5,7 +5,8 @@
 > **类型**：`role: "pipeline_host"`（不实现任何具名能力，用 `shot.host.capabilities`
 > 代理消费 `shot.screen_capture` 与 `shot.image_saver`）
 >
-> 需要 **宿主 0.2.0+（ABI 2.1）**；只依赖核心 SDK，不需要 OpenCV / vcpkg。
+> 需要 **宿主 0.2.0+（`shot.host.capabilities` broker 自 ABI 2.1 追加；当前契约 ABI 2.2 兼容）**；
+> 只依赖核心 SDK，不需要 OpenCV / vcpkg。
 
 ## 1. 它做什么
 
@@ -113,6 +114,9 @@ PlugFoundry.exe --publish example.pipeline_lite.request --expect example.pipelin
 - **区域截图**：请求负载里加 `region`，capture 前按行裁剪（同样参考 `capture_pipeline`）。
 - **自定义保存策略**：请求负载的 `directory`/`basename` 已经透传给保存插件。
 - **多帧/录屏**：把单次 capture 换成循环 + 自己的编码器——这是新流水线，不是改本示例。
+- **多入口 / 已合成图能力入口**：本示例只做事件入口；若要让别的插件把已拼好的整图交给
+  你的公共末端，可像 `capture.pipeline` 的 `shot.image_pipeline` 那样提供自己的具名能力
+  （或消费它的 `finalize`），见核心 SDK `docs/PIPELINE.md` §5.3 与 `docs/CAPTURE.md` §1.2。
 
 ## 8. 已知限制 / 刻意不做
 

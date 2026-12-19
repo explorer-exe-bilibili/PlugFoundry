@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -15,12 +16,12 @@
 #include "shot_plugin_helpers.h"
 
 // ============================================================================
-//  capture_pipeline.cpp —— 流水线生命周期、有界队列与 worker 循环
+//  capture_pipeline.cpp —— 流水线生命周期、队列、worker 循环与同步 finalize 入口
 //
 //  数据流（详细线程/锁说明见 capture_pipeline.h 的文件头）：
-//    capture.request  ──main 分发回调──►  有界队列  ──worker──►  capture → crop
-//                                                                 → process → save
-//                                                                 → 发布结果
+//    capture.request  ──main 分发回调──►  队列  ──worker──►  capture → crop → 公共末端
+//    shot.image_pipeline::finalize ──调用线程入队并等待──► 队列  ──worker──► 公共末端
+//    公共末端 = finalizeImage（pipeline_stages.cpp）：全部处理器 → 第一个保存器 → 结果
 //
 //  三条纪律（与旧宿主实现相同，别改）：
 //    1. main 线程的回调只做"拷贝负载 + 入队"，绝不跑插件；
@@ -28,6 +29,12 @@
 //       逆序卸载），本插件不再自己持宿主生命周期锁；
 //    3. worker 发布的 capture.done / capture.failed 走事件总线（只入队、非阻塞），
 //       订阅回调仍然在 main 线程执行 —— 所以 worker 永远不需要等 main。
+//
+//  同步 finalize 的额外纪律：
+//    · 同步任务与异步请求共用同一个队列/worker，保证处理器、保存器同一实例不并发；
+//    · 同步任务不占 4 条异步上限、绝不被丢弃；调用线程只等自己的任务完成或被 stop 取消；
+//    · stop() 取消未执行的同步任务并唤醒等待者，等在途任务完成后 join worker，最后等
+//      所有 finalize 调用离开对象（m_activeFinalizers 归零）才返回。
 // ============================================================================
 
 namespace capture_pipeline {
@@ -38,9 +45,16 @@ constexpr char kCaptureRequestTopic[] = "capture.request";
 constexpr char kCaptureDoneTopic[] = "capture.done";
 constexpr char kCaptureFailedTopic[] = "capture.failed";
 
-// 请求队列上限：worker 串行执行，一张 4K 图要几百毫秒；队列再长只会让用户觉得
+// 普通异步请求队列上限：worker 串行执行，一张 4K 图要几百毫秒；队列再长只会让用户觉得
 // "点了很多次怎么现在才截"。4 条足够吸收连点，超出的丢弃并 WARN（验收要求有日志）。
+// 只约束 capture.request；同步 finalize 任务不占这 4 条、不设上限、绝不丢弃。
 constexpr std::size_t kMaxQueuedRequests = 4;
+
+// shot.image_pipeline::finalize 的返回码（契约见 include/plugin_api/image_pipeline.h）。
+constexpr std::int32_t kFinalizeOk = 0;               /**< 成功且已发布 capture.done */
+constexpr std::int32_t kFinalizeInvalidArgument = 1;  /**< 参数非法：不入队、不发事件 */
+constexpr std::int32_t kFinalizeUnavailable = 2;      /**< 不可用/停止中/未运行/排队被取消 */
+constexpr std::int32_t kFinalizeSaveFailed = 3;       /**< 保存阶段失败，已发布 capture.failed */
 
 }  // namespace
 
@@ -111,28 +125,41 @@ bool CapturePipeline::start(const ShotHostServices* host) {
 }
 
 void CapturePipeline::stop() {
-    // 顺序有讲究：先退订（之后不会再有新回调进来），再置停止并丢弃未开始的请求，
-    // 最后 join —— 正在执行的那张图会先走完，worker 退出后宿主才继续销毁插件。
+    // 顺序有讲究：先退订（之后不会再有新的异步回调进来），再置停止、取消/丢弃未开始的
+    // 排队任务并唤醒等待者，然后 join —— 正在执行的那个任务会先走完，worker 退出后
+    // 宿主才继续销毁插件。最后等所有已进入的 finalize 调用离开本对象再返回。
     if (m_subscribed) {
         shot::EventBus bus(m_host);
         bus.unsubscribe(this);
         m_subscribed = false;
     }
-    std::deque<PendingRequest> abandoned;
+    std::deque<QueuedJob> abandoned;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_workerRunning) {
             return;  // 没启动过 / 已停止：重复调用是空操作
         }
         m_stopping = true;
-        abandoned.swap(m_queue);  // 宿主退出/插件禁用：没开始的请求不再执行
+        abandoned.swap(m_queue);  // 宿主退出/插件禁用：没开始的任务不再执行
+        m_asyncQueued = 0;
+        // 尚未执行的同步任务：标记取消，由等待者自己返回 2（未执行、不发事件）。
+        // 正在执行的那个不在队列里，不能在这里动它——由 worker 走完后唤醒等待者。
+        for (QueuedJob& job : abandoned) {
+            if (job.sync != nullptr) {
+                job.sync->cancelled = true;
+            }
+        }
     }
-    m_requestCv.notify_all();
+    m_requestCv.notify_all();  // worker 醒来：看到 stopping + 空队列后退出
+    m_doneCv.notify_all();     // 被取消的 finalize 等待者立即醒来返回 2
     if (m_worker.joinable()) {
         m_worker.join();
     }
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
+        // worker 已退出：在途的同步任务一定已经写回结果并唤醒调用方。这里再等这些
+        // 调用方把 m_activeFinalizers 归还（它们此后不再访问本对象），之后才能销毁。
+        std::unique_lock<std::mutex> lock(m_mutex);
+        m_finalizersCv.wait(lock, [this] { return m_activeFinalizers == 0; });
         m_workerRunning = false;
         m_stopping = false;
     }
@@ -165,7 +192,14 @@ bool CapturePipeline::enqueue(std::string payload) {
                 "[capture.pipeline] capture.request 被丢弃：工作线程未启动（宿主还在初始化或已退出）");
             return false;
         }
-        if (m_queue.size() >= kMaxQueuedRequests) {
+        if (m_stopping) {
+            // stop() 已经清过队列：不能在这之后才入队，否则请求会残留在无人执行的队列里。
+            shot::Logger(m_host).warn(
+                "[capture.pipeline] capture.request 被丢弃：流水线正在停止");
+            return false;
+        }
+        // 上限只数异步请求：同步 finalize 任务也在 m_queue 里，但不占这 4 条。
+        if (m_asyncQueued >= kMaxQueuedRequests) {
             // 验收要求：队列满必须留下明确日志，用户/开发者能看出"这次点击被丢了"。
             shot::Logger(m_host).warn(
                 "[capture.pipeline] capture.request 队列已满（上限 " +
@@ -173,7 +207,8 @@ bool CapturePipeline::enqueue(std::string payload) {
             return false;
         }
         sequence = ++m_nextSequence;
-        m_queue.push_back(PendingRequest{sequence, std::move(payload)});
+        m_queue.push_back(QueuedJob{sequence, std::move(payload), nullptr});
+        ++m_asyncQueued;
         queued = m_queue.size();
     }
     m_requestCv.notify_one();
@@ -182,9 +217,83 @@ bool CapturePipeline::enqueue(std::string payload) {
     return true;
 }
 
+std::int32_t CapturePipeline::finalize(ShotImage* image, char* path, std::uint32_t path_size,
+                                       std::uint32_t* processors) {
+    // 输出先归零：参数非法、排队取消、失败时调用方都拿到确定值（path 为空串）。
+    if (path != nullptr && path_size > 0) {
+        path[0] = '\0';
+    }
+    if (processors != nullptr) {
+        *processors = 0;
+    }
+    if (image == nullptr || path == nullptr || path_size == 0) {
+        return kFinalizeInvalidArgument;
+    }
+    // 只接受已就绪的 BGRA8 四通道整图：不采集、不裁剪、不转换格式，字段不全/非法直接拒绝，
+    // 不入队也不发任何 capture.* 事件。
+    if (!SHOT_HAS_FIELD(image, ShotImage, channels) || image->data == nullptr ||
+        image->width <= 0 || image->height <= 0 ||
+        image->pixel_format != SHOT_PIXEL_FORMAT_BGRA8 || image->channels != 4) {
+        return kFinalizeInvalidArgument;
+    }
+    // stride 按 ShotImage 契约允许负值（自底向上）或大于 width*4（行尾填充），但行距
+    // 绝对值必须至少容纳一行有效像素；用 int64 取绝对值，避免 -INT32_MIN 溢出。
+    const std::int64_t rowBytes = static_cast<std::int64_t>(image->width) * 4;
+    const std::int64_t stride = static_cast<std::int64_t>(image->stride);
+    const std::int64_t absStride = (stride < 0) ? -stride : stride;
+    if (absStride < rowBytes) {
+        return kFinalizeInvalidArgument;
+    }
+
+    // 同步任务对象在本调用方栈上：任务完成（worker 写回结果并置 done）或排队阶段被
+    // stop 取消之前，本函数不会返回，所以队列里的 SyncJob* 一直有效。
+    SyncJob job;
+    job.image = image;
+    job.path = path;
+    job.pathSize = path_size;
+    std::uint64_t sequence = 0;
+    std::size_t queued = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_workerRunning || m_stopping) {
+            return kFinalizeUnavailable;
+        }
+        sequence = ++m_nextSequence;
+        try {
+            m_queue.push_back(QueuedJob{sequence, std::string{}, &job});
+        } catch (...) {
+            // 入队分配失败等同于流水线不可用：未执行、不发任何 capture.* 事件。
+            return kFinalizeUnavailable;
+        }
+        ++m_activeFinalizers;
+        queued = m_queue.size();
+    }
+    m_requestCv.notify_one();
+    try {
+        shot::Logger(m_host).info("[capture.pipeline] image_pipeline 提交入队：序号 #" +
+                                  std::to_string(sequence) + "（排队 " +
+                                  std::to_string(queued) + "）");
+    } catch (...) {
+        // 日志字符串分配失败不影响本次提交：后面照常等待任务完成。
+    }
+
+    std::unique_lock<std::mutex> lock(m_mutex);
+    m_doneCv.wait(lock, [&job] { return job.done || job.cancelled; });
+    const bool cancelled = job.cancelled;
+    if (!cancelled && processors != nullptr) {
+        *processors = job.processors;
+    }
+    const std::int32_t code = cancelled ? kFinalizeUnavailable : job.code;
+    --m_activeFinalizers;
+    // 仍在持锁时通知；stop() 看到计数归零后可能立刻销毁本对象，此后不得再访问成员。
+    m_finalizersCv.notify_all();
+    lock.unlock();
+    return code;
+}
+
 void CapturePipeline::workerLoop() {
     for (;;) {
-        PendingRequest request;
+        QueuedJob job;
         std::size_t remaining = 0;
         {
             std::unique_lock<std::mutex> lock(m_mutex);
@@ -192,21 +301,29 @@ void CapturePipeline::workerLoop() {
             if (m_queue.empty()) {
                 return;  // m_stopping 且队列已清空：退出（stop 负责 join）
             }
-            request = std::move(m_queue.front());
+            job = std::move(m_queue.front());
             m_queue.pop_front();
+            if (job.sync == nullptr) {
+                --m_asyncQueued;  // 同步任务不占 4 条异步上限
+            }
             remaining = m_queue.size();
         }
 
+        if (job.sync != nullptr) {
+            runSyncJob(job.sync, job.sequence);
+            continue;
+        }
+
         shot::Logger log(m_host);
-        log.info("[capture.pipeline] capture worker: 开始 #" + std::to_string(request.sequence) +
+        log.info("[capture.pipeline] capture worker: 开始 #" + std::to_string(job.sequence) +
                  "（排队 " + std::to_string(remaining) + "）");
         const auto startedAt = std::chrono::steady_clock::now();
-        const PipelineResult result = runPipeline(request.payload);
+        const PipelineResult result = runPipeline(job.payload);
         if (result.skipped) {
             // 区域框选占位请求：不采集、不落盘、不发任何 capture.* 事件。
             // debug 级别是刻意的：用户正常工作路径，不该刷 info 日志。
             log.debug("[capture.pipeline] capture worker: 完成 #" +
-                      std::to_string(request.sequence) +
+                      std::to_string(job.sequence) +
                       "：区域框选请求交给 region_selector，流水线不采集");
         } else {
             publishResult(result);
@@ -215,9 +332,92 @@ void CapturePipeline::workerLoop() {
                     std::chrono::steady_clock::now() - startedAt)
                     .count();
             log.info("[capture.pipeline] capture worker: 完成 #" +
-                     std::to_string(request.sequence) + "：" + (result.ok ? "成功" : "失败") +
+                     std::to_string(job.sequence) + "：" + (result.ok ? "成功" : "失败") +
                      "，用时 " + std::to_string(elapsedMs) + " ms");
         }
+    }
+}
+
+void CapturePipeline::runSyncJob(SyncJob* job, std::uint64_t sequence) {
+    shot::Logger log(m_host);
+    const auto startedAt = std::chrono::steady_clock::now();
+    const std::uint32_t pathSize = job->pathSize;  // done 之后不能再解引用 job（调用方随时返回）
+    try {
+        log.info("[capture.pipeline] image_pipeline worker: 开始 #" + std::to_string(sequence));
+    } catch (...) {
+        // 日志失败不影响任务执行；下面仍会写回结果并唤醒调用方。
+    }
+
+    std::uint32_t processed = 0;
+    std::int32_t code = kFinalizeSaveFailed;
+    std::string savedPath;
+    try {
+        if (!m_broker.available()) {
+            // 没有能力代理 = 流水线不可用：不执行处理器/保存器，也不发任何 capture.* 事件。
+            code = kFinalizeUnavailable;
+        } else {
+            PipelineResult result = finalizeImage(*job->image, processed);
+            if (result.ok) {
+                savedPath = result.savedPath;
+                code = kFinalizeOk;
+            } else {
+                code = kFinalizeSaveFailed;
+            }
+            // 成功发 capture.done；保存失败发 capture.failed（stage="save"）。事件都在 worker
+            // 上发布，调用方不另发；先发布再唤醒调用方，保证 finalize 返回 0/3 时事件已入总线。
+            publishResult(result);
+        }
+    } catch (...) {
+        // 异常不能逃出 worker，更不能让同步调用方永久阻塞：按保存阶段失败收尾并唤醒。
+        // processed 保留抛出前已成功的处理器个数（契约要求失败时也写回）。
+        savedPath.clear();
+        code = kFinalizeSaveFailed;
+        try {
+            log.error("[capture.pipeline] 同步提交执行异常，按保存阶段失败返回");
+        } catch (...) {
+            // 日志也不允许再抛：后面必须写回结果并通知等待者。
+        }
+    }
+
+    bool truncated = false;
+    if (code == kFinalizeOk) {
+        // 保存器写回的路径可能比调用方缓冲长：截断到 pathSize-1 并保证 NUL 结尾。
+        const std::size_t capacity = static_cast<std::size_t>(pathSize - 1);
+        const std::size_t length = (savedPath.size() < capacity) ? savedPath.size() : capacity;
+        if (length > 0) {
+            std::memcpy(job->path, savedPath.data(), length);
+        }
+        job->path[length] = '\0';
+        truncated = length < savedPath.size();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        job->processors = processed;
+        job->code = code;
+        job->done = true;
+    }
+    m_doneCv.notify_all();
+
+    // 调用方可能已经醒来并返回（栈上的 SyncJob 随之失效）：此后只使用局部变量。
+    try {
+        const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - startedAt)
+                                   .count();
+        if (code == kFinalizeUnavailable) {
+            log.warn("[capture.pipeline] image_pipeline worker: 完成 #" +
+                     std::to_string(sequence) + "：流水线不可用（未执行，返回 2）");
+        } else {
+            log.info("[capture.pipeline] image_pipeline worker: 完成 #" +
+                     std::to_string(sequence) + "：" +
+                     (code == kFinalizeOk ? "成功" : "保存失败") + "，用时 " +
+                     std::to_string(elapsedMs) + " ms");
+        }
+        if (truncated) {
+            log.warn("[capture.pipeline] 最终路径超过调用方缓冲（" + std::to_string(pathSize) +
+                     " 字节），已截断");
+        }
+    } catch (...) {
+        // 任务已完成且调用方已唤醒；日志失败不影响结果。
     }
 }
 

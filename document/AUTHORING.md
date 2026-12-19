@@ -47,12 +47,13 @@
 | 可配置 | `shot.configurable` | 声明配置项，宿主自动渲染进设置页并持久化 |
 | 运行库提供者 | `shot.lib_provider` | 只管把 OpenCV 之类运行库带进进程 |
 | UI 提供者 | `shot.ui_provider` | 自己建窗口/托盘，宿主只转发生命周期事件 |
+| 图像流水线（已合成图提交） | `shot.image_pipeline` | 由 `capture.pipeline` 插件提供（ABI 2.2，非宿主服务）：把已拼好、已就绪的 BGRA8 整图同步交给统一流水线的公共末端——全部处理器 → 首个保存器 → 发布 `capture.done`/`capture.failed`；不采集、不裁剪、不转格式；经 broker 借用 |
 
 **触发与扩展面**：订阅事件（`capture.request/done/failed`、`settings.open`、`config.applied`、
 `lists.changed`、`plugins.changed`、`app.quit`）；贡献数据列表（`tray_command_list` 托盘菜单、
 `hotkey_list` 热键、`i18n_source_list` 文案）；调用宿主服务（config / event_bus /
-plugin_lists / plugin_registry）。**数据形状不进 ABI**：要新增一类 UI 数据就定义新 list id +
-JSON schema，不新增结构体/服务。
+plugin_lists / plugin_registry / capabilities 能力代理 broker）。**数据形状不进 ABI**：
+要新增一类 UI 数据就定义新 list id + JSON schema，不新增结构体/服务。
 
 **不能做什么**：录屏/多帧（契约单帧）；OCR/识别（无引擎、无模型）；标注编辑器（重型 UI）；
 上传（需要凭据与网络策略，能做但不是"一句话"）；改采集/区域/多屏逻辑或新增能力 = 改宿主源码。
@@ -76,6 +77,7 @@ JSON schema，不新增结构体/服务。
 | 加设置项 | `shot.configurable` | 任意 | `examples/action_archive` / `processor_mosaic` |
 | 把 OpenCV 带进进程供别的插件用 | `shot.lib_provider` | `lib_provider` | 无（模板已是最小实现） |
 | 新增一条流水线（借采集/处理/保存能力做编排） | `role: "pipeline_host"` + `shot.host.capabilities` broker | `pipeline_host`（叠加包） | `examples/pipeline_lite` |
+| 把已拼好的整图交给统一流水线末端处理/保存（如长截图最终保存） | `shot.image_pipeline`（经 broker 借用的既有能力，由 `capture.pipeline` 提供） | 无模板（消费既有能力） | 宿主仓库 `plugins/long_capture`；契约见 `docs/CAPTURE.md` §1.2 |
 | 自定义窗口/覆盖层/托盘、替换抓屏 | `shot.ui_provider` / `shot.screen_capture` | 无模板 | `examples/capture_gdi`（仅 Windows） |
 
 判断流程：
@@ -303,6 +305,9 @@ void* query_instance(void* handle, const char* id, uint32_t version) {
 - `shot_query_interface()` 只回答"不高于请求版本"的能力；老宿主请求 1 时返回版本 1 的表。
 - 没有的能力返回 `NULL`，宿主安静跳过；**不要**为了多拿服务假装有能力。
 - `struct_size` 漏填 = 整张表不存在（宿主用 `SHOT_HAS_FIELD` 判否）。
+- 能力表既可被宿主直接调用（如处理器/保存器），也可被其它插件经 broker 借用（如
+  `capture.pipeline` 提供的 `shot.image_pipeline`）；提供者只需按契约的 interface id 与版本
+  回答，宿主不需要为它认识接口语义。
 
 ### 4.4 跨边界纪律
 
@@ -515,13 +520,20 @@ void on_capture_done(void* user, const char* /*topic*/, const void* data, uint32
 - `path` 是**最终绝对路径**（保存器写回的）；可能为空（保存器没写回时宿主只警告）。
 - `width/height` 是最终图像尺寸（区域截图是裁剪后的）。
 - `processors` 是成功处理过这张图的处理器个数。
-- `capture.failed.stage`：`"capture"`（抓屏失败）或 `"save"`（无保存插件/保存返回非 0）。
+- `capture.done` / `capture.failed` 由 `capture.pipeline` 发布；普通 `capture.request` 与
+  `shot.image_pipeline::finalize` 两条入口共用负载 schema 与语义（长截图最终整图的处理器
+  同样计入 `processors`）。
+- `capture.failed.stage`：`"capture"`（抓屏失败；仅普通 `capture.request`）或 `"save"`
+  （无保存插件/保存返回非 0；两条入口共用）。`shot.image_pipeline::finalize` 保存失败返回
+  `3` 并已发 `capture.failed(stage="save")`；能力不可用/取消返回 `2`、参数非法返回 `1`，
+  均不发任何 `capture.*` 事件。
 
 ### 8.3 线程模型
 
 | 代码位置 | 线程 | 注意 |
 | --- | --- | --- |
 | `image_processor::process`、`image_saver::save`、`screen_capture::describe/capture` | 采集 worker（串行、一次一张） | 不做 UI、不阻塞；按 stride 逐行写 |
+| `shot.image_pipeline::finalize` | 调用方自己的线程（非宿主 main；典型是外部插件 worker/会话线程） | 同步阻塞到本次任务完成或取消；不得在流水线 worker、处理器/保存器回调里重入；`image`/`data` 保持有效到返回 |
 | `shot.configurable::set_config` | 宿主 main 线程（启动回灌/设置页） | 与 worker 共享的状态要同步 |
 | 事件订阅回调 | 宿主 main 线程 | 只入队/拷贝 |
 | 插件自建线程 | 自己的 | `destroy` 里停 + `join` |
@@ -756,7 +768,14 @@ log.debug("archived " + path);
 | --- | --- | --- | --- |
 | 宿主版本 | 0.3.0 | exe / git tag | 产品发布节奏 |
 | SDK 包版本 | 与宿主同版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
-| ABI 版本 | **2.1** | `include/plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加能力 = minor+1；破坏 = major+1 |
+| ABI 版本 | **2.2** | `include/plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加能力 = minor+1；破坏 = major+1 |
+
+当前契约为 **ABI 2.2**（`SHOT_ABI_MAJOR=2` / `SHOT_ABI_MINOR=2`）：2.1 追加了宿主能力代理
+`shot.host.capabilities`（broker，历史事实，仍是流水线借能力的入口）；2.2 追加了插件提供的
+能力 `shot.image_pipeline`（由 `capture.pipeline` 实现，经 broker 借用，不是宿主服务）。
+SDK 包版本仍是 0.3.0；两者是不同的版本轴。`metadata.abi.minor` 按实际需要的最低 minor 写
+（例如只用 broker 的插件/模板写 1 仍合法；要声明提供 ABI 2.2 新增的 `shot.image_pipeline`
+时写 2），校验要求 minor ≤ SDK 头 minor。
 
 加载规则：
 
@@ -804,8 +823,8 @@ log.debug("archived " + path);
 | `docs/ABI_POLICY.md` | 只追加规则、版本规则、interface id / 配置 key 登记 |
 | `docs/LISTS.md` | 列表协议、各 list id schema、owner/order/清理 |
 | `docs/EVENT_BUS.md` | 主题约定、线程模型、64 KiB 限制 |
-| `docs/CAPTURE.md` | 采集流水线插件（`plugins/capture_pipeline`）、`capture.*` 负载、失败语义、CLI 别名 |
-| `docs/PIPELINE.md` | 通用流水线（0.2.0+）：能力代理 `shot.host.capabilities`、`role`/`consumes`、零宿主改动新增流水线 |
+| `docs/CAPTURE.md` | 采集流水线插件（`plugins/capture_pipeline`）：`capture.request` 与 `shot.image_pipeline` 两条入口、公共末端、同步线程/停止、`capture.*` 负载、失败语义、CLI 别名 |
+| `docs/PIPELINE.md` | 通用流水线（0.2.0+）：能力代理 `shot.host.capabilities`（ABI 2.1 追加）、`role`/`consumes`、多入口（事件 + `shot.image_pipeline`）、第三方接口、零宿主改动新增流水线 |
 | `docs/I18N.md` | 语言表、`i18n_source_list` / `i18n_list`、回退链 |
 | `docs/SETTINGS.md` | `config_list` schema、控件映射、应用/取消语义 |
 | `docs/PLATFORMS.md` | Windows/Linux 平台支持矩阵与已知限制 |

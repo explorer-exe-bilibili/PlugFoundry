@@ -3,8 +3,9 @@
 // 采集路径（本版核心变化）：
 //   用户先在 region_selector 里点选窗口/拖出区域，本插件收到 region.selected 后
 //   用 ScreenGrabber 直接 BitBlt 目标区域。帧数据只进 ScrollStitcher/StitchCanvas，
-//   **不再每帧发 capture.request、不再每帧落 PNG、不再每帧发 capture.done**；
-//   只有最终保存时 saveCanvas() 才写一张 PNG 并发布一条 capture.done。
+//   **不再每帧发 capture.request、不再每帧落盘、不再每帧发 capture.done**；
+//   只有最终保存时 saveCanvas() 才把画布交给统一截图流水线（shot.image_pipeline），
+//   由流水线处理、保存并发布 capture.done / capture.failed。
 //
 // 串行节流：相邻两帧至少间隔 kFrameIntervalMs（60ms）。这个间隔足够 5Hz HUD 刷新与
 // 正常滚动速度，同时避免把 CPU 花在抓屏/拼接上。
@@ -235,7 +236,7 @@ void LongCapture::runSession() {
             warning += duplicates;
         }
         hud.setStatus(status, warning);
-        // 缩略图来自自带采集拼出的画布（不再读流水线落盘的 PNG）；5Hz 刷新。
+        // 缩略图来自自带采集拼出的画布（不经过截图流水线）；5Hz 刷新。
         std::vector<std::uint8_t> preview;
         int previewWidth = 0;
         int previewHeight = 0;

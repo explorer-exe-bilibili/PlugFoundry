@@ -17,8 +17,8 @@ namespace capture_pipeline {
 /**
  * @brief 插件侧对一个插件的完整描述：身份证 + 能力目录 + 生命周期。
  *
- * 本插件没有具名能力（metadata.interfaces 为空），所以 ifaces 是空目录；它靠
- * create 里的订阅与 worker 线程参与协作，宿主按 PluginType::Generic 包装。
+ * 本插件提供 shot.image_pipeline（ABI 2.2）一个具名能力，ifaces 目录只有这一项；
+ * 它同时靠 create 里的订阅与 worker 线程参与协作，宿主按 PluginType::Generic 包装。
  */
 struct PluginEntry {
     const char* id;                /**< 全局唯一 id（"作者.名字"），必须与 metadata.json 一致。 */

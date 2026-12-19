@@ -4,9 +4,10 @@
 //   · 本文件：start/stop、配置转发、事件订阅、命令标志、会话线程调度、
 //     region.select.request / region.selected 握手；
 //   · long_capture_session.cpp：一次会话（等选择 → HUD/气泡 → 自带采集 → 拼接 → 保存/取消）；
-//   · long_capture_output.cpp：保存、config_list 目录解析、文案与托盘气泡；
+//   · long_capture_output.cpp：把最终画布提交给统一截图流水线（shot.image_pipeline）、
+//     文案与托盘气泡；
 //   · long_capture_i18n.cpp：中英文语言表；
-//   · stitch_canvas / scroll_stitcher / long_image_saver：平台无关算法；
+//   · stitch_canvas / scroll_stitcher：平台无关算法；
 //   · capture_windows / hud_windows / global_keys_windows / tray_hint_windows：平台实现。
 //
 // 线程模型：
@@ -16,8 +17,8 @@
 //
 // 事件：
 //   · 订阅 region.selected（选择结果）、long_capture.start（托盘/hotkey）、app.quit；
-//   · 发布 lists.add（托盘命令 + hotkey_list 贡献）、region.select.request、
-//     capture.done（只在最终保存时发一条）。
+//   · 发布 lists.add（托盘命令 + hotkey_list 贡献）、region.select.request；
+//   · 不发布 capture.done / capture.failed：最终保存交给统一流水线后由它发布。
 
 #include "long_capture.h"
 

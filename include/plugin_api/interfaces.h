@@ -52,6 +52,17 @@
 #define SHOT_IFACE_IMAGE_SAVER      "shot.image_saver"
 
 /**
+ * @brief 图像流水线能力：提交一张已合成图像，由流水线执行公共末端并发布结果，
+ *        对应结构体 ShotImagePipelineV1（ABI 2.2 追加）。
+ *
+ * 由 capture.pipeline 插件提供（不是宿主服务）：长截图等已经自己拼好整图的入口用它
+ * 把图交给流水线自己的 worker 串行执行「全部 image_processor → 第一个 image_saver →
+ * 发布 capture.done / capture.failed」，不再经过 shot.screen_capture，也不做裁剪。
+ * 调用是同步的：返回时本次任务已完成或被取消，语义与返回码见 ShotImagePipelineV1。
+ */
+#define SHOT_IFACE_IMAGE_PIPELINE   "shot.image_pipeline"
+
+/**
  * @brief 宿主配置服务：向宿主 query_interface 索取 ShotHostConfigV1。
  *
  * 与上面四个不同，这个 id 由【宿主】实现、插件来问；version 传 1。

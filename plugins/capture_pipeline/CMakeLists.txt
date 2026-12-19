@@ -1,10 +1,11 @@
 # ============================================================================
 #  capture_pipeline —— 截图流水线插件（Generic；metadata.role = pipeline_host）
 #
-#  它没有具名能力（interfaces 为空）：宿主只把它当普通订阅者加载，流水线本身
-#  由本插件自己的 worker 线程驱动。插件实例在 create 里订阅 capture.request、
-#  贡献托盘命令与 CLI 别名；worker 上用宿主 broker（shot.host.capabilities）
-#  借到采集 / 处理 / 保存三个能力表并逐个调用——插件之间不直接互调。
+#  它提供 shot.image_pipeline（ABI 2.2，供长截图等已合成图像的入口同步提交整图），
+#  宿主仍把它按普通插件加载，流水线本身由本插件自己的 worker 线程驱动。插件实例在
+#  create 里订阅 capture.request、贡献托盘命令与 CLI 别名；worker 上用宿主 broker
+#  （shot.host.capabilities）借到采集 / 处理 / 保存三个能力表并逐个调用——插件之间
+#  不直接互调。普通请求与同步提交共用同一个 worker 与同一段公共末端。
 #
 #  只用标准库 + plugin_api + shot_plugin_helpers + nlohmann-json，Windows 与
 #  Linux 都能编译（不含任何平台 API）。

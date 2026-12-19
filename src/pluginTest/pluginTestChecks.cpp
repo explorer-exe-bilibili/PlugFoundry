@@ -189,7 +189,8 @@ const char* typeName(Plugin::PluginType type) {
 bool isKnownInterface(const std::string& iface) {
     return iface == SHOT_IFACE_IMAGE_PROCESSOR || iface == SHOT_IFACE_IMAGE_SAVER ||
            iface == SHOT_IFACE_SCREEN_CAPTURE || iface == SHOT_IFACE_LIB_PROVIDER ||
-           iface == SHOT_IFACE_UI_PROVIDER || iface == SHOT_IFACE_CONFIGURABLE;
+           iface == SHOT_IFACE_UI_PROVIDER || iface == SHOT_IFACE_CONFIGURABLE ||
+           iface == SHOT_IFACE_IMAGE_PIPELINE;
 }
 
 /** @brief 接口 id 对应的宿主包装类型；configurable / 未知接口返回 None。 */

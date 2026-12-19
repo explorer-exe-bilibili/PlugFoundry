@@ -16,6 +16,12 @@
 2. 它消费的子插件（`shot.screen_capture`、`shot.image_processor`、`shot.image_saver`，
    或你自己的第三方接口）。
 
+一条流水线也可以有**多个入口**：除了事件入口，还可提供自己的具名能力让外部插件把已就绪
+数据交进来。第一方 `capture.pipeline` 在 ABI 2.2 就同时提供 `capture.request` 事件入口与
+`shot.image_pipeline`（`ShotImagePipelineV1::finalize`，已合成 BGRA8 整图同步提交）能力
+入口；这是插件自己的能力，不是宿主服务，也不要求每条流水线都这样做（详见核心 SDK
+`docs/CAPTURE.md` 与 `docs/PIPELINE.md` §5.3）。
+
 本叠加包提供写这类插件所需的全部内容：
 
 ```text
@@ -43,8 +49,9 @@ pipeline/
 | --- | --- |
 | 叠加位置 | `<核心 SDK 根>/pipeline/`（与 `include/`、`cmake/`、`templates/` 同级） |
 | 最低 SDK / 宿主版本 | `sdk_version >= 0.2.0`，宿主 `>= 0.2.0`（`manifest.host_min_version = 0.2.0`） |
-| 契约 ABI | **2.1**（`SHOT_ABI_MAJOR=2` / `SHOT_ABI_MINOR=1`），2026-11 ABI 2.0 之后只追加 |
-| 新增的宿主服务 | `shot.host.capabilities`（`ShotHostCapabilitiesV1` + `ShotHostCapabilityV1`） |
+| 契约 ABI（当前） | **2.2**（`SHOT_ABI_MAJOR=2` / `SHOT_ABI_MINOR=2`），只追加。本模板/叠加包的最低要求是 ABI 2.1（broker 自 2.1 起） |
+| broker（ABI 2.1 追加的宿主服务） | `shot.host.capabilities`（`ShotHostCapabilitiesV1` + `ShotHostCapabilityV1`）；当前 ABI 2.2 没有新增宿主服务 |
+| ABI 2.2 追加的插件能力 | `shot.image_pipeline`（`ShotImagePipelineV1`，由 `capture.pipeline` 提供、经 broker 借用；不是宿主服务；见核心 `docs/CAPTURE.md` §1.2 与 `docs/ABI_POLICY.md` §4.4） |
 | 新增的 metadata 字段 | `plugins[].role`（如 `pipeline_host`）、`plugins[].consumes`（接口 id 数组） |
 | 构建方式 | 完全复用核心 SDK 的 `cmake/ShotPlugin.cmake` 与 `tools/new_plugin.cmake` |
 | 版本校验 | 叠加包与核心包必须**同版本**；核心 SDK 的 `manifest.json` 里有 `"pipeline_sdk": true` 标记 |
@@ -118,6 +125,7 @@ PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
 | `role: "pipeline_host"` | 声明"我会代理消费其它插件能力"（展示 + 加载顺序语义） | `docs/METADATA.md` |
 | `consumes: ["shot.image_processor", ...]` | 声明消费哪些接口：提供者先加载；**禁用本插件（入口）时**设置页先确认，确认后宿主先禁用入口、再一并禁用它的阶段子插件；反向禁用子插件不级联、不被拒绝（软依赖，入口运行期报 `capture.failed`） | `docs/METADATA.md` §4 |
 | 第三方接口 | 非 `shot.*` 前缀的 id 用于作者自己的子插件（如 `acme.recorder.frame_source`） | `docs/PIPELINE.md` §3 |
+| 多入口 | 事件入口（异步通知）+ 插件能力入口（外部插件经 broker 借用你的能力表，如 `capture.pipeline` 的 `shot.image_pipeline`）；是否共用 worker/末端由流水线自己决定 | `docs/PIPELINE.md` §5.3、`docs/CAPTURE.md` §1 |
 | 事件驱动 | 请求走事件总线；回调只入队，重活在自己的 worker 线程 | `docs/EVENT_BUS.md` |
 
 仲裁 broker 调用示例（模板 `runChildWorkers()` 的等价片段）：
@@ -141,10 +149,13 @@ for (uint32_t i = 0; i < n; ++i) {
 - 本模板与核心 SDK 一起在 Windows 开发机上做过**离线编译**验证：解压核心包 +
   叠加 `pipeline/`，用 `new_plugin.cmake` 生成工程，MSVC + Ninja Release 构建 exit 0
   （详见 `document/README_SDK.md` 的「验证」小节与发布记录）。
-- 模板的 `metadata.json` 是 `abi 2.1` / `requires: ["core>=0.2.0"]`：ABI 2.0 的旧宿主
-  不会加载它（宿主按 `requires` 预筛），这是预期行为。
+- 模板的 `metadata.json` 写 `abi 2.1` / `requires: ["core>=0.2.0"]`：这是模板的**最低**
+  ABI 要求（broker 自 ABI 2.1 起）；当前契约头为 ABI 2.2，校验允许 minor ≤ 头 minor，
+  模板写 2.1 仍可编译加载。ABI 2.0 的旧宿主不会加载它（宿主按 `requires` 预筛），这是预期行为。
 - 叠加包不含 `PlugFoundry.exe`：插件要真跑起来仍需要与 SDK 同版本（0.2.0+）的宿主；
   离线自检用宿主的 `--test-plugin <dll>`。
+- 本文档已按当前契约 ABI 2.2 同步（包含 `shot.image_pipeline` 的多入口说明）；文档同步
+  不会自动重建 SDK zip，发布前维护者需重跑 `package_sdk` 重新导出。
 
 ## 7. 已知限制
 

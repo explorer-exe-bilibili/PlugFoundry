@@ -6,8 +6,9 @@
 >
 > 上一任负责人（AI）的上下文快满了，这份是交接。当前基线：`main` 分支、
 > **版本 0.3.0（未发布，见 CHANGELOG；0.3.0 起产品更名为 PlugFoundry，旧名 Plugin-shot）**、
-> 契约 **ABI 2.1**、16 个插件工程（含 Windows 专用的自动更新 `auto_update` 与重构后的通用通知 `notify`）；截图流水线
-> 已插件化（`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`），0.3.0 新增
+> 契约 **ABI 2.2**、16 个插件工程（含 Windows 专用的自动更新 `auto_update` 与重构后的通用通知 `notify`）；截图流水线
+> 已插件化（`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`；2.2 追加已合成图像提交能力
+> `shot.image_pipeline`，长截图最终保存统一走该入口），0.3.0 新增
 > 脚本插件宿主 `script_host`（Lua，零编译）、插件页分组树与插件目录热重扫；本轮新增 Windows 便携包自动更新
 > （`auto_update` + 独立 `PlugFoundryUpdater.exe`）、设置页「软件更新」区块与按类型独立开关的通用通知。
 
@@ -30,7 +31,7 @@
 | 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
 | 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugfoundry-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugfoundry-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
 | 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/PlugFoundry-<版本>-win64.zip` + `.sha256` + `update.json`（自动更新清单；见 `tools/package/README.md`） |
-| 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.1**） |
+| 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.2**） |
 
 最小验证（本机路径见 §8）：
 
@@ -123,7 +124,7 @@ STYLE.md            ★ 代码风格与工程约定（硬约定）
 插件 DLL ──(唯一导出符号 shot_module_entry)──► ShotModule{get_info, create, destroy, query_interface}
                                                       │
                           查询能力：shot.image_processor / shot.screen_capture /
-                                    shot.image_saver / shot.configurable /
+                                    shot.image_saver / shot.image_pipeline / shot.configurable /
                                     shot.lib_provider / shot.ui_provider
 ```
 
@@ -162,6 +163,12 @@ capture.request（事件，插件在 main 线程只入队） → 插件 worker �
 **宿主不再订阅 `capture.request`、不再有 `Host::CapturePipeline`**；`--capture` 等别名由插件
 通过 `cli_command_list` 贡献，宿主只保留通用 `--publish/--expect/--fail`（见 §0 CLI）。
 
+**ABI 2.2 的第二个入口 `shot.image_pipeline`**（由 `capture.pipeline` 提供）：长截图等
+自己完成选区/抓帧/拼接的来源，把最终 BGRA8 `ShotImage` 同步提交给同一个 worker；它不经过
+`screen_capture`、不做裁剪，但复用同一公共末端（全部 `image_processor` → 首个 `image_saver`
+→ 发布一条 `capture.done` / `capture.failed`）。`long_capture` 已删除自有 PNG 保存器，
+不再读 `image_saver` 配置，也不再自己发 `capture.*` 事件；普通 `capture.request` 路径不变。
+
 `capture.request` 负载三态（**别改**）：
 
 - 空 / 非 region → 整屏采集；
@@ -177,7 +184,7 @@ capture.request（事件，插件在 main 线程只入队） → 插件 worker �
   改契约 = 改对应子头，**不要**把内容塞回汇总头；子头之间用 `#include "plugin_api/xxx.h"`。
 - 契约头 **只追加**：末尾加字段、加新 interface id + 新结构体；
   永不重排/改类型/删字段。破坏性变更才涨 `SHOT_ABI_MAJOR`（当前 2）；追加能力涨
-  `SHOT_ABI_MINOR`（当前 1）。
+  `SHOT_ABI_MINOR`（当前 2）。
 - 每个跨边界结构体第一个字段是 `struct_size`；读取前用 `SHOT_HAS_FIELD`。
 - `abi_minor`：追加能力时 +1；`cmake/ValidatePluginMeta.cmake` 要求
   **metadata.abimajor == 头文件 major** 且 **minor ≤ 头文件 minor**。
@@ -298,7 +305,9 @@ plugins/<name>/{CMakeLists.txt, metadata.json, README.md, include/, src/}
 2. `SHOT_ABI_MINOR` +1；所有插件 `metadata.json` 的 `abi.minor` 可以不跟（校验只要求 ≤）；
 3. `document/ABI_POLICY.md` §4/§6 登记；
 4. 宿主 `PluginManager::createPlugin` 识别能力并记 `PluginType`；只有 UI 能力需要 `UIProvider` 包装（init/deinit），处理器/采集/保存/库提供者不建包装，自检时直接查 ABI 表；
-5. 新插件实现它并在 README 写清线程/返回码语义。
+5. 新插件实现它并在 README 写清线程/返回码语义；同步把新 `shot.*` id 加进
+   `src/pluginTest/pluginTestChecks.cpp` 的 `isKnownInterface`（否则 `--test-plugin` 会对
+   metadata 报 WARN，即使宿主运行时不解释接口表）。
 
 ### 5.7 UI 插件的热卸载要求（硬要求）
 
@@ -666,6 +675,17 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     `hash`/`correlate`/`phase`、archive `copy`/`move`）不再接受，**唯一例外是 `long_capture` 的
     `auto`/`algorithm.auto` 预留值必须保留**；SDK fetch 只认 `PLUGFOUNDRY_FETCH_*` 与
     `plugfoundry-sdk-*` 资产名。清理轮细节见 CHANGELOG“清理轮”条目。
+36. **多入口共享末端用同步能力提交（ABI 2.2 `shot.image_pipeline`）**：`capture.pipeline`
+    暴露 `ShotImagePipelineV1::finalize`（`ABI_POLICY.md` §4.4），`long_capture` 在会话线程
+    把最终画布转成 BGRA8 后经 broker 同步提交。长截图每帧仍自带 GDI 采集并在内存拼接，
+    **不要每帧走 pipeline，也不要把它伪装成 `shot.screen_capture`**；只有最终保存提交一次。
+    该入口与普通 `capture.request` 共用同一 worker，处理器/保存器同一实例不会并发调用；
+    同步任务不占普通队列上限 4、不得在 worker/处理器/保存器回调里重入，`stop()` 会取消未
+    执行任务（返回 2）、完成在途任务并唤醒调用者。`long_capture` 不得再自写 PNG、自读
+    `image_saver.main/directory` 或自发布 `capture.done`；`capture.pipeline` 缺失/禁用时按
+    本地化错误失败且不落盘。改长截图保存或新增其它已合成图来源时先看 `document/CAPTURE.md`
+    与 `document/PIPELINE.md`；改公开 `shot.*` 契约后正式构建仍应重编宿主，但宿主运行逻辑
+    不需要认识新接口（broker 只传表）。新增 interface 时别忘了插件自检 `isKnownInterface` 表。
 
 ---
 

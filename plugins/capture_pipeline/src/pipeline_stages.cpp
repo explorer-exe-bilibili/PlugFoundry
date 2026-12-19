@@ -11,15 +11,19 @@
 #include "shot_plugin_helpers.h"
 
 // ============================================================================
-//  pipeline_stages.cpp —— 一次流水线的三个阶段（采集 → 区域裁剪 → 处理 → 保存）
+//  pipeline_stages.cpp —— 采集流水线的阶段（采集 → 区域裁剪 → 公共末端：处理 → 保存）
 //
 //  逐条移植旧宿主 src/capturePipeline.cpp 的 runPipelineLocked：
 //    · 采集：取第一个能用的 shot.screen_capture 提供者，describe 后自己分配整屏
 //      BGRA8 缓冲，再让插件写像素（插件从不分配图像内存，没有跨 DLL 所有权问题）；
 //    · 区域裁剪：带 region 的请求抓整屏后由这里按行裁（裁剪失败按全屏继续）；
-//    · 处理：按宿主加载顺序调用**全部** shot.image_processor，单个失败只 WARN；
-//    · 保存：取第一个能用的 shot.image_saver，directory/basename 传 NULL = 用
-//      保存插件自己的配置。
+//    · 公共末端 finalizeImage（阶段 2 + 3）：
+//        - 处理：按宿主加载顺序调用**全部** shot.image_processor，单个失败只 WARN；
+//        - 保存：取第一个能用的 shot.image_saver，directory/basename 传 NULL = 用
+//          保存插件自己的配置。
+//      普通 capture.request 在采集/裁剪后调用它；shot.image_pipeline 的同步 finalize
+//      直接把调用方提交的整图交给它（不采集、不裁剪）。两条入口共用这一份实现，
+//      处理器/保存器顺序、失败语义与事件负载不会漂移。
 //
 //  失败语义与旧实现一致：capture 阶段失败 stage="capture"，save 阶段失败
 //  stage="save"；两者都会带一条本地化 reason 交给 publishResult。
@@ -132,8 +136,19 @@ CapturePipeline::PipelineResult CapturePipeline::runPipeline(const std::string& 
         }
     }
 
-    // ---- 阶段 2：处理。单个处理器失败只警告：整条流水线不因一个插件而报废 ----
+    // ---- 阶段 2 + 3：公共末端（全部处理器 → 第一个保存器） ----
+    // 同步 finalize 路径在 runSyncJob 里调用同一个 finalizeImage，事件与失败语义完全一致。
     std::uint32_t processed = 0;
+    return finalizeImage(image, processed);
+}
+
+CapturePipeline::PipelineResult CapturePipeline::finalizeImage(ShotImage& image,
+                                                               std::uint32_t& processors) {
+    shot::Logger log(m_host);
+    PipelineResult result;
+    processors = 0;  // 失败返回时也要让调用方看到"已成功处理了几个"
+
+    // ---- 阶段 2：处理。单个处理器失败只警告：整条流水线不因一个插件而报废 ----
     const std::uint32_t processorCount = m_broker.count(SHOT_IFACE_IMAGE_PROCESSOR);
     for (std::uint32_t index = 0; index < processorCount; ++index) {
         CapabilityRef processorRef;
@@ -148,7 +163,7 @@ CapturePipeline::PipelineResult CapturePipeline::runPipeline(const std::string& 
             continue;
         }
         if (ops->process(processorRef.self, &image) == 0) {
-            ++processed;
+            ++processors;
         } else {
             log.warn("[capture.pipeline] 处理器 " + processorRef.owner + " 失败，继续用当前图像保存");
         }
@@ -182,6 +197,8 @@ CapturePipeline::PipelineResult CapturePipeline::runPipeline(const std::string& 
         setFailure(result, "save", "capture.error.save_failed", std::to_string(saveRc));
         return result;
     }
+    // 契约要求保存器写回 NUL 结尾的路径；这里再兜一次底，避免不守约的保存器让 std::string 越界读。
+    path[kSavePathSize - 1] = '\0';
     const std::string savedFile(path);
     if (savedFile.empty()) {
         // 契约说成功时 path 里是最终路径；空路径信息量不够，但文件可能已经写成了，
@@ -193,7 +210,7 @@ CapturePipeline::PipelineResult CapturePipeline::runPipeline(const std::string& 
     result.savedPath = savedFile;
     result.width = image.width;
     result.height = image.height;
-    result.processors = processed;
+    result.processors = processors;
     return result;
 }
 

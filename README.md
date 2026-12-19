@@ -63,9 +63,10 @@
 | `dsh-plugin-plugfoundry-dev-0.3.0.zip` | 可选 DSH 技能 bundle（技能 `plugfoundry-dev`）；解压后在 DSH「设置 → 插件 → 添加插件」选择该目录（不走 npm，见 bundle README） |
 
 > **0.3.0 是改名版本**：产品由 Plugin-shot 更名为 **PlugFoundry**（「插件工坊」），可执行文件变为
-> `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`；契约不变，仍是 **ABI 2.1**（0.2.0 起
-> 就是 2.1，旧 2.0 插件仍可加载）。0.2.0 的 Breaking 变化（宿主不再内置截图流水线、`--capture`
-> 变成插件贡献的别名、新增能力代理 `shot.host.capabilities` 与通用 CLI）保持不变。详见
+> `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`；契约当前为 **ABI 2.2**（2.1 追加通用能力
+> 代理，2.2 追加 `shot.image_pipeline` 已合成图像提交入口；旧 2.0/2.1 插件仍可加载）。0.2.0 的
+> Breaking 变化（宿主不再内置截图流水线、`--capture` 变成插件贡献的别名、新增能力代理
+> `shot.host.capabilities` 与通用 CLI）保持不变。详见
 > [CHANGELOG.md](CHANGELOG.md)。0.2.0 未单独发布（变更并入 0.3.0）；0.1.0 的旧名资产保留在 Releases 历史中。
 
 每个 zip 都有同名 `.sha256`。**预编译包只提供 Windows**（0.2.0 起）；**Linux 已在 Ubuntu 24.04
@@ -124,7 +125,7 @@
 | 能力查询 `query_interface("shot.image_processor", 1)` | ✅ 可用 |
 | 屏幕采集 `shot.screen_capture`（`plugins/screen_capture`，GDI 抓虚拟桌面**物理像素**；可选把鼠标光标合成进截图（`include_cursor` 配置，默认开）；混合 DPI 双屏实测 3584x1600；Wayland 走 portal ScreenCast + PipeWire；Linux X11 用 `XShmGetImage` 优先 / `XGetImage` 回退 + XFixes 光标合成；两条 Linux 分支均已真机验证：Ubuntu 26 Wayland 的 portal ScreenCast 全屏与 Ubuntu 24.04 X11 单显示器采集） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md`） |
 | 图像保存 `shot.image_saver`（`plugins/image_saver`，PNG / JPEG + 四个配置项） | ✅ 可用（`document/CAPTURE.md`） |
-| 采集 → 处理 → 保存流水线（**0.2.0 起是插件 `plugins/capture_pipeline`**：worker 线程 + 有界队列 4，经 `shot.host.capabilities` 取采集/处理/保存能力；`capture.request` / `capture.done` / `capture.failed` 主题与负载不变） | ✅ 可用（Windows / Linux；`document/CAPTURE.md`、[`document/PIPELINE.md`](document/PIPELINE.md)） |
+| 采集 → 处理 → 保存流水线（**0.2.0 起是插件 `plugins/capture_pipeline`**：worker 线程 + 有界队列 4；两个入口共用同一 worker 与公共末端——`capture.request` 经 `screen_capture` 抓屏/裁剪，`shot.image_pipeline`（ABI 2.2）同步接收长截图等已合成图像；经 `shot.host.capabilities` 取处理器/保存器；`capture.request` / `capture.done` / `capture.failed` 主题与负载不变） | ✅ 可用（Windows / Linux；`document/CAPTURE.md`、[`document/PIPELINE.md`](document/PIPELINE.md)） |
 | 脚本插件宿主 `plugins/script_host`（id `script.host`，`role=script_host`；原生 Lua 5.5 解释器宿主，加载 `scripts/<id>/{metadata.json,main.lua}`：processor 脚本提供 `shot.image_processor`、动作脚本贡献托盘/热键/CLI/配置；零编译、错误隔离、指令预算；vcpkg `lua` 依赖） | ✅ 可用（Windows / Linux 构建；`--test-plugin` PASS 13 通过 / 0 失败 / 5 跳过；`document/SCRIPTING.md`） |
 | 插件页分组树（pipeline 一级组 → `consumes` 能力小节 → 提供者；共享提供者灰字「共享」且勾选同步；`script.host` 固定公共插件一行 + 脚本子组；无 `pipeline_host` 时回落平铺表） | ✅ 可用（`document/SETTINGS.md` §6.2、`plugins/settings_ui/README.md` §4.4/§4.5） |
 | Windows 静态混合布局（默认）：宿主/普通插件全静态，`bin/` 根目录零第三方 DLL，唯一动态库在 `plugins/opencv_provider/runtime/`；便携包约 7 MB | ✅ 可用（`build/Windows`；本机真机验证：根目录 0 DLL、OpenCV runtime 20 个 DLL、`--test-plugin`/e2e 全 PASS；见 AGENTS §6.1.1） |
@@ -148,7 +149,7 @@
 | 全局热键插件 `plugins/hotkey`（**列表驱动**：功能插件向贡献型列表 `hotkey_list` 添加条目，`hotkey.main` 只读快照并注册；内置 `capture` / `region` / `settings` → `capture.request` / `settings.open`，默认 Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O；设置页用 `options="hotkey"` 录入，值存 `hotkey.main/<id>`；冲突按列表顺序先到者生效、后者 WARN；Windows 用 `RegisterHotKey`；Linux 用 X11 `XGrabKey`（锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume），已在 Ubuntu 24.04 真机验证（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O 均可触发）；纯 Wayland（取不到 X11 Display）运行期降级为只提供列表与配置项、不注册，WARN 指向 `session_control`） | ✅ 可用（Windows；Linux X11） |
 | Linux 会话控制插件 `plugins/session_control`（会话总线暴露 `org.plugfoundry.Control`（0.3.0 改名后的总线名；旧名 `org.pluginshot.Control` 不再注册，升级用户需同步改桌面快捷键里的 `gdbus call`）；`Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` → 既有事件；Wayland 没有全局热键 API，用桌面「自定义快捷键」执行 `gdbus call` 触发；配置 `enabled`；仅 Linux） | ✅ 可用（Linux）：D-Bus 触发已在 Ubuntu 24.04（X11）/ Ubuntu 26（Wayland）真机验证；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | 区域框选覆盖层 `plugins/region_selector`（悬停窗口吸附 + 单击截窗口 + 拖动选区；四角主题色折角与约 100ms 平滑动画；Esc / 右键取消；Wayland 为门户定格图 + 拖选（确认后先 `glfwPollEvents` 再编码，裁剪/PNG 编码/写盘移入工作线程；portal 等待 30s、每 5s 一条进度日志）；Linux X11 为 GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite，不再灰遮罩）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中（隐藏后同样补 `glfwPollEvents`），与 `screen_capture` 的 X11 分支已联调；两条 Linux 分支均已真机验证：Wayland 门户定格图拖选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板）与 X11 单显示器完整交互（悬停吸附、截窗、拖框、Esc、保存+剪贴板）） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §2） |
-| 长截图插件 `plugins/long_capture`（手动滚动长截图：先经 `region_selector` 选目标窗口，自带 GDI 采集层连续抓帧 + 行指纹在线拼接 + Enter 保存；配置 `max_height`；0.2.0 起贡献 `--long-capture` 别名；Windows P1） | ✅ 可用（Windows）：0.1.0 作为**实验特性**随包分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效；真机已验证完整交互（选窗口 → 滚动 → HUD → 保存），只在保存时发一条 `capture.done`；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
+| 长截图插件 `plugins/long_capture`（手动滚动长截图：先经 `region_selector` 选目标窗口，自带 GDI 采集层连续抓帧 + 行指纹在线拼接；最终画布转 BGRA8 提交 `shot.image_pipeline`，由统一流水线执行全部处理器与首个 `image_saver` 并发布结果；配置 `max_height`；0.2.0 起贡献 `--long-capture` 别名；Windows P1） | ✅ 可用（Windows）：0.1.0 作为**实验特性**随包分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效；真机已验证完整交互（选窗口 → 滚动 → HUD → 保存），保存服从 image_saver 的目录/格式/质量/文件名且处理器生效，只发一条 `capture.done`；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | 主题色（`core/theme_color`，6 个预设 + 任意取色；区域框选边框/折角、长截图外框与 HUD 主强调、设置页交互强调色都读它；告警/成功/错误等语义色保持固定） | ✅ 可用（`document/SETTINGS.md` §5/§6） |
 | 混合 DPI 多显示器采集（物理虚拟桌面 3584x1600；采集线程 DPI 上下文兜底；负 origin 未实机验证） | ✅ 可用（`document/CAPTURE.md` §2.1） |
 | 设置页 DPI（双屏 150%+100%：跨屏拖动重缩放、几何按目标屏 clamp、不累积；其它 DPI 组合/三屏未验证） | ✅ 可用（`document/SETTINGS.md` §6.1） |
@@ -298,7 +299,7 @@ vcpkg 树（`build/Windows/vcpkg-opencv`，triplet `x64-windows`，清单
 `user32` / `shell32`，`hotkey` 只用 `user32`，`region_selector` 复用 `imgui` / `glfw3` /
 `nlohmann-json`；0.3.0 的 `script_host` 新增唯一一个依赖 `lua`。`session_control` 与 `tray`
 的 Linux 后端都只要系统 `gio-2.0` 开发包（Ubuntu：`libglib2.0-dev`，走 `pkg-config`），
-`long_capture` 复用 `stb` / `nlohmann-json`。
+`long_capture` 复用 `nlohmann-json`（最终保存交给 `image_saver`，不再自带 PNG 保存器/stb）。
 Linux X11 分支用的是系统 X11 开发包（`libx11-dev` / `libxext-dev` / `libxfixes-dev` /
 `libxrandr-dev` / 可选 `libxcomposite-dev`，见「平台」），同样不是 vcpkg 依赖。Linux 侧已用 WSL Ubuntu
 24.04 编译通过，Windows 侧全量构建 exit 0。
@@ -518,6 +519,7 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 | `shot.image_processor` | `ShotImageProcessorV1` | 处理一张图：`process(self, ShotImage*)`，返回 0 表示成功 |
 | `shot.screen_capture` | `ShotScreenCaptureV1` | 屏幕采集：`describe` 报告虚拟桌面几何（**物理像素**，多显示器合成），`capture` 把 BGRA8 像素写进宿主分配的 `ShotImage`；区域截图由宿主抓整屏后按 `region` 裁剪，见 `document/CAPTURE.md` |
 | `shot.image_saver` | `ShotImageSaverV1` | 图像保存：把 `ShotImage` 落盘并写回最终路径；格式/质量/目录来自插件配置项，见 `document/CAPTURE.md` |
+| `shot.image_pipeline` | `ShotImagePipelineV1` | 已合成图像提交入口（ABI 2.2；由 `capture.pipeline` 提供）：同步提交 BGRA8 `ShotImage`，在同一 worker 上串行执行全部处理器 → 首个保存器并发布 `capture.done/failed`，不采集、不裁剪，见 `document/ABI_POLICY.md` §4.4 |
 | `shot.configurable` | `ShotConfigurableV1` | 声明并读写配置项，见下 |
 | `shot.lib_provider` | `ShotLibProviderV1` | 声明"我是运行库提供者"，报告库名与版本；宿主按 `PluginType::Lib` 登记 |
 | `shot.ui_provider` | `ShotUIProviderV1` | 窗口/托盘由插件自己创建，宿主只调 `init` / `deinit` / `post_to_plugin` |
@@ -528,10 +530,11 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 | `shot.host.plugin_lists` | `ShotHostPluginListsV1` | **宿主服务**：通用列表，按 list id 返回只读 JSON 快照（`config_list` / `tray_command_list` / `hotkey_list`），见 `document/LISTS.md` |
 | `shot.host.plugin_registry` | `ShotHostPluginRegistryV1` | **宿主服务**：已安装插件状态与异步启停 |
 
-当前契约版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 1`：2.0 删除了旧的配置目录服务，
+当前契约版本 `SHOT_ABI_MAJOR = 2` / `SHOT_ABI_MINOR = 2`：2.0 删除了旧的配置目录服务，
 改为通用列表服务 `shot.host.plugin_lists`（列表数据是 JSON 快照，注册/写值/提交全部走
 `lists.*` 事件）；2.1 只**追加**了 `shot.host.capabilities`（能力代理）与元数据可选字段
-`role` / `consumes`。删除已发布的服务属于破坏性变更，所以 major 涨到 2；
+`role` / `consumes`；2.2 只追加了 `shot.image_pipeline`（供长截图等已合成图像提交公共末端）。
+删除已发布的服务属于破坏性变更，所以 major 涨到 2；
 **从 2.0 起，新增一种 UI/宿主数据不再改 ABI**：新 list id + JSON schema 即可。
 **旧 ABI 2.0 插件二进制仍可加载**（major 相同，minor 偏小只意味着拿不到新服务）。
 

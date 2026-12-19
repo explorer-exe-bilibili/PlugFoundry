@@ -15,12 +15,26 @@ Ubuntu 24.04 / X11 会话验证。macOS 从未真机运行，也没有成功的�
 > **0.2.0（2026-11-18）流水线插件化**：截图编排从宿主搬进第一方插件
 > `plugins/capture_pipeline`（id `capture.pipeline`，`role: pipeline_host`，
 > `consumes: [shot.screen_capture, shot.image_processor, shot.image_saver]`），宿主只保留通用
-> 能力代理 `shot.host.capabilities`（ABI 2.1）与通用 `--publish/--expect/--fail`；
+> 能力代理 `shot.host.capabilities`（ABI 2.1 追加的宿主服务）与通用 `--publish/--expect/--fail`；
 > `--capture` / `--capture-region` / `--region` / `--window` 变成插件贡献的别名，
 > `--long-capture` 由 `long_capture` 贡献。**流水线插件只用 `plugin_api.h` +
 > `shot_plugin_helpers.h` + 标准库，Windows / Linux 都参与构建**；三个平台的采集/框选/保存
 > 平台实现本身沿用 0.1.0 已真机验证的代码，插件化后的整链路回归按下方矩阵记录。
 > v0.1.0 的发布资产保留，0.2.0 另发。设计见 [`PIPELINE.md`](PIPELINE.md)。
+
+> **ABI 2.2（当前契约）· 长截图最终保存接入统一流水线**：`capture.pipeline` 新增插件能力
+> `shot.image_pipeline`（`ShotImagePipelineV1::finalize`，经 broker 借用，不是宿主服务），
+> `long_capture` 在 Enter/保存时把最终画布转成 BGRA8 `ShotImage` 同步提交给同一 worker 的
+> 公共末端：全部 `image_processor` → 首个 `image_saver`（格式/目录/质量/文件名完全服从
+> `image_saver` 配置）→ 流水线发布唯一一条 `capture.done`（保存失败为
+> `capture.failed {stage:"save"}`）。`long_capture` 已删除自有 PNG 保存器与 `stb` 依赖，
+> 不再自读 `image_saver.main/directory`、不再自定固定长图 PNG 文件名、不再自己发布 `capture.*`；
+> `capture.pipeline` 缺失/禁用时保存显示本地化「截图流水线不可用，
+> 无法保存长图」，不落盘、不发事件。每帧抓取仍是自带 GDI 采集在内存拼接，不经过流水线。
+> **平台状态不变**：`long_capture` 仍仅 Windows、实验特性默认禁用；Windows 真机已复测
+> 完整交互与新保存路径（`image_saver` 配 JPEG/自定义目录文件名、处理器生效、只发一条
+> `capture.done`；失败路径无文件）且普通 `capture.request` 路径回归通过。Linux / macOS
+> 不构建 `long_capture`，本轮未新增其它平台验证。
 
 > **2026-11-14 真机回归说明**：Windows 11、Ubuntu 24.04（X11）、Ubuntu 26（Wayland）三台真机
 > 完成了本轮回归。**已验证（已升 ✅）**：Windows 全链路复测通过，并新增确认区域截图悬停
@@ -86,7 +100,7 @@ Linux X11（**第二优先**）、macOS。
 | 通知 `plugins/notify` | ✅ 隐藏占位图标 + `Shell_NotifyIconW(NIF_INFO)`；Windows 11 真机复测：标题/正文正常、点击默认打开图片、可配置打开所在文件夹、应用名为短名（中文系统「PlugFoundry 截图工具」） | ✅ 已真机验证（Ubuntu 26 / Wayland）：libnotify → `org.freedesktop.Notifications`，标题/正文、头部应用名与点击打开图片/文件夹正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：libnotify 标题/正文、头部应用名正确（不再是「PlugFoundry 设置」乱码）、点击打开图片/文件夹正常 | ⛔ 没有 `UNUserNotificationCenter` 实现，CMake 跳过 |
 | 区域框选 `plugins/region_selector` | ✅ GLFW 覆盖层 + Win32 物理坐标；悬停窗口吸附、单击截窗、DWM 扩展边界、主题色折角已实测；本轮复测悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸正确 | ✅ B 方案已实现并真机验证（Ubuntu 26 / Wayland）：门户抓一张定格图 → 自有窗口里拖选，确认后覆盖层立即消失、无“应用无响应”，保存+剪贴板正常；**没有窗口悬停吸附**（portal 不提供其它应用的窗口列表与几何，属平台限制，§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器 / 单 X screen）：GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite 覆盖窗口，**不再灰遮罩**）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中；覆盖层高于顶栏/dock，悬停窗口吸附、悬停顶栏/dock（`_NET_WORKAREA` 占位）与屏幕四角=全屏、单击截窗口、拖框、Esc 取消、确认后保存+剪贴板全部跑通；与 `screen_capture` 的 X11 分支已联调。多显示器 / 多 X screen 仍未验证（§3.2） | ⛔ 没有 `NSScreen`/`CGWindowList` 覆盖层实现，CMake 跳过 |
 | 外部语言包 / 翻译 `plugins/translator` | ✅ 扫描官方/用户目录、用户包覆盖官方包、坏包只 WARN，`smoke_i18n_translator.ps1` 已跑；本轮确认官方 zh-TW 语言包可加载、界面/托盘跟随 | ✅ 已真机验证（Ubuntu 26 / Wayland）：语言包加载与切换正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：语言包加载与切换正常 | 🟡 `pack_dirs.cpp` 有 `_NSGetExecutablePath` + `$HOME` 分支，但 macOS 未构建 |
-| 长截图 `plugins/long_capture` | ✅ 已实现并真机验证（Windows 11）：`region.select.request` / `region.selected` 选目标窗口 → 自带 GDI 采集层连续抓帧 → 滚动 → HUD → 保存的完整交互跑通；只在保存时发一条 `capture.done`；0.2.0 起由它贡献 `--long-capture` 别名（发布 `long_capture.start`、等 `capture.done`）；作为实验特性随 0.1.0 分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效（§3.3） | ⛔ 未实现；计划走 ScreenCast 的**窗口流**持续取帧 + 复用 `long_capture` 的拼接核心（该核心已在 Windows 真机验证，§3.1） | ⛔ 未实现；计划 `XGetImage` 逐帧 + `XTest`/手动滚动 + 行指纹拼接（§3.2） | ⛔ 未实现；需要 `AXUIElement` 读滚动位置并模拟滚动 |
+| 长截图 `plugins/long_capture` | ✅ 已实现并真机验证（Windows 11）：`region.select.request` / `region.selected` 选目标窗口 → 自带 GDI 采集层连续抓帧（每帧只在内存，不经过流水线）→ 滚动 → HUD → 保存完整交互跑通；最终保存经 `shot.image_pipeline`（ABI 2.2）交给统一流水线：全部 `image_processor` 生效、首个 `image_saver` 按自身配置决定格式/目录/质量/文件名（已复测 JPEG、自定义目录/文件名、2 个处理器生效、只发一条 `capture.done`；失败路径无文件），不再自带 PNG 保存器/`stb`，不再自读 `image_saver.main/directory` 或自发布 `capture.*`；`capture.pipeline` 缺失/禁用时本地化报错、不落盘不发事件；0.2.0 起由它贡献 `--long-capture` 别名（发布 `long_capture.start`、等 `capture.done`/`capture.failed`）；作为实验特性默认禁用（`plugins.disabled`），在设置页勾选启用后重启生效（§3.3） | ⛔ 未实现；计划走 ScreenCast 的**窗口流**持续取帧 + 复用 `long_capture` 的拼接核心（该核心已在 Windows 真机验证，§3.1）；最终保存依赖 `shot.image_pipeline`/`image_saver` | ⛔ 未实现；计划 `XGetImage` 逐帧 + `XTest`/手动滚动 + 行指纹拼接（§3.2） | ⛔ 未实现；需要 `AXUIElement` 读滚动位置并模拟滚动 |
 | 插件离线 SDK / 自检（`package_sdk`、`--test-plugin`） | ✅ Windows 真机：`package_sdk` 产出核心包（约 1.1 MB）+ OpenCV 叠加包（0.2.0 起另有 pipeline 叠加包）；核心 zip 在**没有 vcpkg** 的环境里解压 → 脚手架生成模板插件 → 编译 exit 0 → `--test-plugin` PASS；仓库 16 个插件与 2 个 demo 在历次版本回归里 `--test-plugin` 全部 PASS（本轮新增的 auto_update 与重构后的 notify / settings_ui 自检均 PASS：18/19/10 通过、0 失败、3/5/5 跳过），Release 宿主用 `--capture` 别名（或 `--publish capture.request --expect capture.done`）验证两个 demo 的实际效果 | 🟡 WSL Ubuntu 24.04：宿主与自检代码编译通过，`.so` 插件（image_saver / example_processor / clipboard）自检 PASS；无交互桌面，屏幕采集类检查 SKIP。**未发布 Linux SDK** | 🟡 同 Wayland（同一份 `.so` 构建） | ⛔ 无 Linux/macOS SDK 导出（`export_sdk` 只在 Win32 分支定义） |
 
 **结论**：Windows 与 Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，均为单显示器）的核心
@@ -162,7 +176,7 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 | 插件 | 目标平台 | 代码状态 | 依赖 | 未做的事 |
 | --- | --- | --- | --- | --- |
 | `plugins/session_control` | Linux（Wayland / X11 会话都能用） | 已实现；随 Linux 构建产出 `.so`；D-Bus 触发已在 Ubuntu 24.04（X11）/ Ubuntu 26（Wayland）真机验证 | 系统 `libglib2.0-dev`（`pkg-config gio-2.0`）+ `pkg-config`；不引入新的 vcpkg 依赖 | 无（本轮已完成 D-Bus 触发端到端验证；`Capture()` 发出的 `capture.request` 链路同样跑通） |
-| `plugins/long_capture` | Windows（P1） | 已实现；随 Windows 全量构建 exit 0，产出 DLL；完整交互已在 Windows 11 真机验证（选窗口 → 滚动 → HUD → 保存） | C++ 核心只要 `stb` + `nlohmann-json`；Win32 层要 `user32`/`gdi32`/`shell32` | 无（本轮完整会话已真机跑通） |
+| `plugins/long_capture` | Windows（P1） | 已实现；随 Windows 全量构建 exit 0，产出 DLL；完整交互已在 Windows 11 真机验证（选窗口 → 滚动 → HUD → 保存），并已复测最终保存经 `shot.image_pipeline` 公共末端（全部处理器 → 首个 `image_saver`；JPEG/自定义目录文件名/处理器生效/单条 `capture.done`；失败路径无文件） | C++ 核心只要标准库 + `nlohmann-json`（**无 `stb`/PNG 编码器**）；Win32 层要 `user32`/`gdi32`/`shell32` | 无；最终保存依赖 `capture.pipeline`（缺失/禁用时本地化报错且不落盘，无内置回退保存器） |
 
 > 两个插件在非目标平台上都在 `shot_add_plugin()` 之前跳过：`session_control` 仅 Linux 构建，
 > `long_capture` 仅 Windows 构建。二者本轮都已在各自目标平台完成真机验证，状态升为 ✅。

@@ -11,6 +11,7 @@
 #include "plugin_api/ui_provider.h"
 #include "plugin_api/screen_capture.h"
 #include "plugin_api/image_saver.h"
+#include "plugin_api/image_pipeline.h"
 #include "plugin_api/host_services.h"
 #include "plugin_api/module.h"
 
@@ -51,6 +52,9 @@ SHOT_STATIC_ASSERT(offsetof(ShotScreenCaptureV1, capture) == 16);
 
 SHOT_STATIC_ASSERT(sizeof(ShotImageSaverV1) == 16);
 SHOT_STATIC_ASSERT(offsetof(ShotImageSaverV1, save) == 8);
+
+SHOT_STATIC_ASSERT(sizeof(ShotImagePipelineV1) == 16);
+SHOT_STATIC_ASSERT(offsetof(ShotImagePipelineV1, finalize) == 8);
 
 SHOT_STATIC_ASSERT(sizeof(ShotConfigDesc) == 72);
 SHOT_STATIC_ASSERT(offsetof(ShotConfigDesc, min) == 40);

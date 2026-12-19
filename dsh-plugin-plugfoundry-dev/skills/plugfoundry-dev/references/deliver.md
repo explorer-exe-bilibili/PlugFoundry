@@ -76,7 +76,7 @@
 
 ## 6. 交付话术模板（可直接改）
 
-> 已给 PlugFoundry 写好插件 **<名称>**（id `acme.xxx`，用 SDK <ver> / ABI 2.0 构建）。
+> 已给 PlugFoundry 写好插件 **<名称>**（id `acme.xxx`，用 SDK <ver> / ABI 2.2 构建）。
 >
 > - **做了什么**：截图保存后在右下角叠加时间水印；可在设置页改格式/字号/颜色（默认开启）。
 > - **产物**：`<路径>/acme_watermark.dll`（安装到宿主 `plugins/` 即可）。

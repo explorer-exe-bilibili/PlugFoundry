@@ -109,7 +109,8 @@ cmake -DTEMPLATE=image_processor \
 ### 4.5 `pipeline_host`（pipeline 叠加包，0.2.0+）
 
 1. `metadata.json`：`interfaces: []`（Generic）、`role: "pipeline_host"`、
-   `consumes: ["<要消费的 interface id>"...]`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`；
+   `consumes: ["<要消费的 interface id>"...]`、`requires: ["core>=0.2.0"]`、`abi.minor: 1`
+   （最低要求：broker 自 ABI 2.1 起；当前契约 ABI 2.2，模板仍写 1，minor ≤ SDK 头即可）；
 2. `src/plugin_entry.cpp`：`create` 里订阅自己的入口主题、起 worker 线程；
    `destroy` 里退订 → 置停止 → 丢弃未开始请求 → `join`；
 3. worker 里用 `host->query_interface(host->host_context, SHOT_HOST_IFACE_CAPABILITIES, 1)`

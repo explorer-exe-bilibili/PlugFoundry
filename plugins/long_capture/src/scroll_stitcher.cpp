@@ -27,7 +27,7 @@
 namespace long_capture {
 namespace {
 
-/** @brief 亮度权重（BT.601 定点）：与 stb / 宿主其它插件用的灰度公式一致即可。 */
+/** @brief 亮度权重（BT.601 定点）：与宿主其它插件用的灰度公式一致即可。 */
 constexpr int kRedWeight = 77;
 constexpr int kGreenWeight = 150;
 constexpr int kBlueWeight = 29;

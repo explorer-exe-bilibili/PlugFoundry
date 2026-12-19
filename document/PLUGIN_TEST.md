@@ -74,7 +74,7 @@ PlugFoundry.exe --test-plugin <dll> --keep-data --verbose
 | --- | --- |
 | `state` | 记录必须是 `LOADED`；`DISABLED`/`FAILED` 直接 FAIL 并附宿主给出的 reason |
 | `metadata.entry` | metadata 里有该插件 id 的声明（对不上只 WARN：宿主以运行期 `get_info` 为准） |
-| `metadata.interface.<iface>` | metadata 声明了契约里不存在的接口 id → WARN |
+| `metadata.interface.<iface>` | metadata 声明了契约里不存在的接口 id → WARN。自检的已知能力集合与当前契约头一致，共 **7 个**：`shot.image_processor` / `shot.image_saver` / `shot.screen_capture` / `shot.lib_provider` / `shot.ui_provider` / `shot.configurable` / `shot.image_pipeline`（ABI 2.2 追加）。构建期 `ValidatePluginMeta` 的已知能力同样是这 7 个。`shot.image_pipeline` 是插件提供的具名能力（不是宿主服务）：声明它的插件（如 `capture.pipeline`）仍按 `generic` 包装，自检只确认声明已登记，不调用 `finalize` |
 | `metadata.type` | metadata 声明推导出的包装类型 == 宿主实际包装类型；不符 FAIL |
 | `metadata.configurable` | 声明了 `shot.configurable` 但实例查询不到 → FAIL；反之未声明却实现 → WARN |
 | `capability.image_processor.process` | 64×48 BGRA8（stride=width×4+16）合成图 `process` 返回 true |
@@ -109,7 +109,7 @@ PlugFoundry.exe --test-plugin <dll> --keep-data --verbose
 == PlugFoundry 插件自检（PASS）==
 被测 DLL: D:\...\example_processor.dll
 隔离数据目录: C:\Users\...\Temp\plugfoundry-test\1234-1700000000000（结束后删除）
-语言: en-US | 宿主 ABI 2.0 | Windows x64 Debug
+语言: en-US | 宿主 ABI 2.2 | Windows x64 Debug
 一并拷贝的依赖: opencv_provider/opencv_provider.dll
 工具/环境检查:
 [PASS] example.invert  state=loaded type=image_processor  pass=13 fail=0 skip=1 warn=0
@@ -129,8 +129,8 @@ PlugFoundry.exe --test-plugin <dll> --keep-data --verbose
   "tool": "plugfoundry-test",
   "version": "0.3.0",
   "versionFull": "0.3.0.203",
-  "abiComment": "宿主 ABI 2.1（x64/Debug）：插件必须用同一 ABI 主版本、同一架构……",
-  "hostAbi": { "major": 2, "minor": 1 },
+  "abiComment": "宿主 ABI 2.2（x64/Debug）：插件必须用同一 ABI 主版本、同一架构……",
+  "hostAbi": { "major": 2, "minor": 2 },
   "build": { "platform": "Windows", "architecture": "x64", "compiler": "MSVC", "type": "Debug" },
   "dll": "D:\\...\\example_processor.dll",
   "copiedDll": "C:\\...\\Temp\\plugfoundry-test\\1234-1700000000000\\plugins\\example_processor.dll",
@@ -173,6 +173,11 @@ PlugFoundry.exe --test-plugin <dll> --keep-data --verbose
 | `summary` | 全部检查（工具级 + 逐插件）的计数；`fail > 0` ⇒ 退出码 1 |
 | `dependencies` | 自检自动一并拷进隔离目录的依赖提供者（包目录插件写成 `<pkg>/<dll>`；私有 `runtime/` 会随包一起拷） |
 | `dataKept` | 是否保留了隔离目录（`--keep-data`） |
+
+> 样例里的 `hostAbi` / `abiComment` 是**宿主**契约版本（当前 ABI 2.2）；`metadata`
+> 检查 `detail` 里的 `abi=2.0` 是被测插件 metadata 声明的最低 ABI（`example_processor`
+> 实际写 `2.0`），两者不是同一个轴。自检与 `ValidatePluginMeta` 都按当前契约登记 7 个
+> 已知能力。
 
 **约定**：`--json` 时 stdout 只有这一个 JSON 对象（可被 `ConvertFrom-Json` /
 `json.loads` 直接解析）；FAIL 明细在 `checks[].detail` 里，不再额外打印到 stdout。
@@ -226,6 +231,9 @@ WARN **不改变**退出码；CI 需要"WARN 也算问题"时自己读 JSON 的 
 - **不替代采集 e2e**：自检能证明"能力回调按契约工作"，但不覆盖"截屏 → 处理 →
   保存 → 通知/剪贴板"的完整链路；那部分由 `tools/verify/smoke_capture.ps1`（0.2.0 用
   `--publish capture.request --expect capture.done`）/ `e2e_clipboard.ps1` 等真机脚本覆盖。
+- **不调用 `shot.image_pipeline::finalize`**：`capture.pipeline` 声明提供该能力时自检只确认
+  `metadata.interface.shot.image_pipeline` 已登记、包装类型仍为 `generic`；它不启动流水线
+  worker，也不验证长截图最终保存链（由普通截图冒烟与 `plugins/long_capture` 的真机验证覆盖）。
 - **Linux/macOS**：自检代码跨平台（路径、环境变量、动态库扩展名都分了平台分支），
   但本轮只在 Windows 真机验证过；Linux 构建矩阵见 `document/PLATFORMS.md`。
 

@@ -8,8 +8,9 @@
 //    · long_capture_session.cpp：一次会话（等用户选目标 → HUD/气泡 → 自带采集
 //      → 拼接 → 保存或取消）；
 //    · capture_windows：Windows GDI 采集层（BitBlt 目标区域，不落盘、不发事件）；
-//    · stitch_canvas / scroll_stitcher / stitch_estimator + 三个 stitch_*.cpp /
-//      long_image_saver：纯算法（位移估计算法由配置项 algorithm 选择）；
+//    · stitch_canvas / scroll_stitcher / stitch_estimator + 三个 stitch_*.cpp：纯算法
+//      （位移估计算法由配置项 algorithm 选择）；
+//    · long_capture_output.cpp：把最终画布提交给统一截图流水线（shot.image_pipeline）；
 //    · hud / global_keys / tray_hint 的 *_windows.cpp：平台实现。
 //
 //  触发与目标选择（本版核心变化）：
@@ -176,19 +177,20 @@ private:
     void runSession();
 
     /**
-     * @brief 保存画布为长图并发布**唯一一条** capture.done。
-     * @param[in]  canvas 已定稿的画布。
-     * @param[out] path   成功时的 UTF-8 绝对路径。
-     * @param[out] error  失败时的中文原因。
-     * @return true = 文件已落盘（capture.done 发布失败只记 WARN，不把保存判失败）。
+     * @brief 把最终画布提交给统一截图流水线（shot.image_pipeline）的公共末端。
+     *
+     * 画布内部是 RGBA8；本方法在会话线程上转换成 BGRA8 的 ShotImage，经
+     * shot.host.capabilities 实时取第一个可用的 shot.image_pipeline 提供者并调用其
+     * finalize：由流水线执行全部 image_processor、调用首个 image_saver，并负责发布
+     * 唯一一条 capture.done / capture.failed。本插件不编码文件、不读 image_saver 配置、
+     * 不发布 capture.* 事件；processors 由流水线统计并经 finalize 写回。
+     *
+     * @param[in]  canvas 已定稿的画布（RGBA8）。
+     * @param[out] path   成功时是 finalize 写回的最终文件路径（UTF-8）。
+     * @param[out] error  失败时的本地化原因（HUD/托盘气泡会展示）。
+     * @return true = 流水线已完成保存（capture.done 由流水线发布，本插件不重复发布）。
      */
     bool saveCanvas(const StitchCanvas& canvas, std::string& path, std::string& error);
-
-    /**
-     * @brief 从 config_list 快照里读 image_saver.main/directory（读不到返回空串）。
-     * @return UTF-8 目录；空串 = 交给 LongImageSaver 退回系统图片目录。
-     */
-    std::string configuredSaveDirectory() const;
 
     /**
      * @brief 查一条本插件的文案。

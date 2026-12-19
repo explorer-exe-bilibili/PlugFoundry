@@ -4,10 +4,11 @@
 //  include/capture_windows.h —— 插件自带的 Windows 采集层（GDI BitBlt）
 //
 //  为什么不再走宿主流水线：长截图每帧都要一张目标区域的画面。走
-//  capture.request → screen_capture → image_saver 的路径会让每一帧都落一个 PNG、
-//  每一帧都发 capture.done，于是 notify/clipboard 等订阅者每帧都弹一次"截图成功"。
-//  这里直接 GetDC(nullptr) + BitBlt 把目标区域拷进内存位图，帧数据只进拼接器，
-//  全程不落盘、不发事件；只有最终保存时才写一张 PNG 并发布一次 capture.done。
+//  capture.request → screen_capture → image_saver 的路径会让每一帧都触发一次保存和
+//  capture.done，于是 notify/clipboard 等订阅者每帧都弹一次"截图成功"，也白白多出
+//  每帧的编码/写盘开销。这里直接 GetDC(nullptr) + BitBlt 把目标区域拷进内存位图，
+//  帧数据只进拼接器，全程不落盘、不发事件；只有最终保存时才把画布交给统一截图流水线
+//  （shot.image_pipeline），由流水线执行处理器与保存并发布 capture.done / capture.failed。
 //
 //  坐标：capture() 收的是**绝对屏幕坐标、物理像素**（与 GetCursorPos / BitBlt 同一套
 //  系统坐标）。region_selector 发布的是虚拟桌面坐标，调用方先用

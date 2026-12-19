@@ -63,9 +63,16 @@ OpenCV 头/库/DLL、或带着自己用不到的模板。核心包只保证"契�
 OpenCV 与 Pipeline SDK 都是**可选叠加**，不叠加时 `ShotPlugin.cmake` 连 `opencv/`、
 `pipeline/` 都不会看。
 
-本 SDK 版本：**sdk_version = 0.3.0**，契约 **ABI 2.1**（`major=2` / `minor=1`，
-比 2.0 追加了 `shot.host.capabilities` 能力代理），宿主最低版本 **0.2.0**。
-这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
+本 SDK 版本：**sdk_version = 0.3.0**（SDK 包版本未变），契约 **ABI 2.2**
+（`major=2` / `minor=2`）：ABI 2.1 追加了宿主能力代理 `shot.host.capabilities`（历史事实，
+仍是流水线借能力的入口），ABI 2.2 追加了插件提供的具名能力 `shot.image_pipeline`
+（`ShotImagePipelineV1`，由 `capture.pipeline` 提供，供长截图等已合成整图同步提交公共末端）。
+宿主最低版本字段仍为 **0.2.0**。这些值以 `<SDK>/manifest.json` 为准（字段说明见 §10）。
+
+> **文档与源码同步说明**：本文按仓库当前源码契约（ABI 2.2）同步；SDK 版本号仍为 0.3.0，
+> 已生成/已发布的 SDK zip 不会随文档改动自动更新，发布前维护者需重跑 `package_sdk`
+> 重新导出（`manifest.json` 的 `abi` 以下次导出时的契约头为准）。在重新打包之前，旧 zip
+> 里的契约头/文档仍是旧内容，不要当作 ABI 2.2 包。
 
 ---
 
@@ -151,7 +158,7 @@ plugfoundry-sdk-0.3.0-win64/
 ├── THIRD_PARTY_LICENSES/         # 15 份第三方许可证全文（与 NOTICE 的组件清单对应；见 §14）
 ├── include/                      # ★ 契约头 + 插件侧工具头（导出即契约，勿手改；不含宿主内部头）
 │   ├── plugin_api.h              #   契约汇总头（只 include，插件只包含它）
-│   ├── plugin_api/               #   契约正文，按主题一个子头（13 个）
+│   ├── plugin_api/               #   契约正文，按主题一个子头（14 个；含 image_pipeline.h）
 │   ├── plugin_api_export.h       #   跨边界导出宏 SCREENSHOT_API
 │   ├── shot_plugin_helpers.h     #   插件侧工具汇总头
 │   └── shot_plugin_helpers/      #   Logger / Config / EventBus / PluginLists / I18n …（7 个）
@@ -384,6 +391,15 @@ PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.f
 只需要一个 `role: "pipeline_host"` 的插件 + 它消费的子插件。Pipeline SDK 叠加包就是
 写这类插件的起点：
 
+> **ABI 2.2 起还多了"能力入口"这种多入口形态**：流水线除了订阅事件，也可以在自己的
+> `ShotModule` 能力目录里回答具名能力，让外部插件把已就绪数据同步交进来。第一方
+> `capture.pipeline` 的 `shot.image_pipeline`（`ShotImagePipelineV1::finalize`）就是例子：
+> 它把已拼好的 BGRA8 整图同步交给截图流水线自己的 worker，与 `capture.request` 共用公共
+> 末端（全部处理器 → 首个 `image_saver` → 发布 `capture.done`/`capture.failed`，保存器
+> 配置决定格式/目录/文件名）。这是插件提供的能力、不是宿主服务，也不需要改宿主；
+> 不用于每帧采集或录屏，且是否多入口/共用 worker 由各流水线自行决定（详见 `docs/PIPELINE.md`
+> §5.3 与 `docs/CAPTURE.md` §1.2/§1.3）。
+
 ```text
 plugfoundry-pipeline-sdk-0.3.0-win64\     ← 解压（单根目录）
     pipeline\                             ← 整个放进核心 SDK 根
@@ -424,7 +440,8 @@ PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
 
 1. **声明身份**：`metadata.json` 写 `role: "pipeline_host"`、`interfaces: []`、
    `consumes: [<你消费的接口 id>...]`、`requires: ["core>=0.2.0"]`；`abi.minor` 至少
-   `1`（`shot.host.capabilities` 是 2.1 新增）。
+   `1`（`shot.host.capabilities` 自 ABI 2.1 起；当前契约 ABI 2.2，写最低需要即可；只有
+   提供 ABI 2.2 新增的 `shot.image_pipeline` 时才需写 `2`）。
 2. **定事件契约**：请求/结果/失败三个主题用你自己的插件命名空间（如
    `acme.pipeline.request/.done/.failed`；`--publish`/`--expect` 直接可用）。
 3. **定义子插件接口**（可选）：跨插件能力用非 `shot.*` 前缀的接口 id（如
@@ -439,13 +456,22 @@ PlugFoundry.exe --publish acme.pipeline.pipeline.request ^
    队列满就丢弃并 WARN，绝不阻塞宿主分发线程。
 6. **收尾**：`destroy` 里先退订事件总线、再停线程并 join；顺序错了会踩悬空回调。
 
+消费已合成图公共末端（如长截图最终保存）时，在 metadata `consumes` 声明
+`shot.image_pipeline`，每次保存经 broker 取第一个可用提供者并同步调用
+`finalize(self, image, path, path_size, processors)`：返回 `0` 成功（已发 `capture.done`）、
+`1` 参数非法、`2` 不可用/停止/取消、`3` 保存失败（已发 `capture.failed {stage:"save"}`）；
+`image`/`data` 在返回前保持有效，不在流水线回调中重入（返回码/缓冲/线程细节见
+`docs/CAPTURE.md` §1.2）。要自己提供能力入口时按 `docs/PIPELINE.md` §4/§5.3：能力目录回答
+对应 id、metadata `interfaces` 声明它；契约已登记的 `shot.image_pipeline` 已包含在自检的
+7 个已知能力中，自定义前缀接口的契约由提供方与消费方自行发布。
+
 与其它两个包的关系：
 
 | 问题 | 答案 |
 | --- | --- |
 | 不叠加 Pipeline SDK 能写普通插件吗？ | 能。核心包完整可用；`pipeline/` 只是流水线模板与文档，不参与编译路径 |
 | 写流水线必须叠加 OpenCV 吗？ | 不必。抓屏/落盘都借子插件（`shot.screen_capture` / `shot.image_saver`）；流水线插件自身只用契约头 + 标准库 + 内置 nlohmann-json |
-| 三个包版本必须一致吗？ | 必须。同一版本发布；`pipeline/` 依赖核心包的 ABI 2.1 契约头与 `tools/new_plugin.cmake` |
+| 三个包版本必须一致吗？ | 必须。同一版本发布；`pipeline/` 依赖核心包提供的契约头与 `tools/new_plugin.cmake`（流水线模板最低要求 ABI 2.1，因为 broker 自 2.1 起；当前契约 ABI 2.2） |
 | 老宿主（0.1.x / ABI 2.0）能用吗？ | 不能加载流水线插件（`requires: core>=0.2.0` 会在加载前被预筛），这是预期行为 |
 
 更完整的 broker / `role` / `consumes` / 第三方接口命名空间说明见 `docs/PIPELINE.md`
@@ -533,8 +559,8 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | `docs/ABI_POLICY.md` | interface id / 配置 key 登记表；什么算破坏性变更 |
 | `docs/LISTS.md` | 给宿主/设置页/托盘提供数据：list id + JSON schema + `lists.*` 事件（"数据形状不进 ABI"铁律） |
 | `docs/EVENT_BUS.md` | 事件主题、线程模型（订阅回调只在宿主 main 线程执行） |
-| `docs/CAPTURE.md` | 采集/处理/保存流水线与线程语义；三类能力插件必读 |
-| `docs/PIPELINE.md` | 流水线插件化：`shot.host.capabilities` broker、`role`/`consumes`、第三方接口、"零宿主改动加一条流水线" |
+| `docs/CAPTURE.md` | 采集/处理/保存流水线与线程语义：两条入口（`capture.request` 事件入口、`shot.image_pipeline` 已合成图提交）、公共末端、同步队列/停止与返回码；相关能力插件必读 |
+| `docs/PIPELINE.md` | 流水线插件化：`shot.host.capabilities` broker（ABI 2.1 追加）、`role`/`consumes`、第三方接口、多入口（事件 + `shot.image_pipeline`）、"零宿主改动加一条流水线" |
 | `docs/I18N.md` | 多语言：语言表、`i18n_list`、`shot::I18n` |
 | `docs/SETTINGS.md` | `shot.configurable` 在设置页的渲染与应用语义 |
 | `docs/PLATFORMS.md` | 宿主支持矩阵（写平台守卫前先看） |
@@ -551,7 +577,7 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | `kind` | `"core"` | `core` = 核心包；`opencv` = OpenCV 叠加包自己的清单（Pipeline 叠加包不含自己的清单，由核心 manifest 的 `pipeline_sdk` 标记） |
 | `sdk_version` | `"0.3.0"` | SDK 包版本（与宿主版本同步） |
 | `host_min_version` | `"0.2.0"` | 首次携带该 ABI 的宿主版本，插件 README 可据此写要求 |
-| `abi.major` / `abi.minor` | `2` / `1` | 契约头里的 `SHOT_ABI_MAJOR` / `SHOT_ABI_MINOR` |
+| `abi.major` / `abi.minor` | `2` / `2` | 契约头里的 `SHOT_ABI_MAJOR` / `SHOT_ABI_MINOR`（当前 ABI 2.2；2.1 追加 broker，2.2 追加 `shot.image_pipeline`） |
 | `contract_sha256` | 64 位 hex | 契约头整份文本（汇总头 + 全部子头）的 SHA256 |
 | `platform` / `arch` | `win64` / `x64` | 目标平台 |
 | `opencv_overlay` | `true`/`false` | 导出时是否带了 OpenCV 叠加包 |
@@ -560,6 +586,10 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 | `files[]` | `[{path, sha256}, …]` | 关键文件（include / cmake / third_party / docs / templates / examples / tools …）的相对路径与哈希 |
 
 `opencv/manifest.json` 额外有 `version`（OpenCV 版本，如 `4.12.0`）。
+
+> SDK 版本（`sdk_version`，当前仍 `0.3.0`）与契约 ABI（当前 `2.2`）是两个版本轴：
+> 本次契约头升到 2.2 不改变 SDK 包版本号；下次 `export_sdk`/`package_sdk` 时
+> `manifest.abi` 会按当时契约头写入 2.2，`host_min_version` 仍为 0.2.0。
 
 ### ABI 兼容规则
 
@@ -574,6 +604,12 @@ SDK 自带插件作者需要的设计文档（完整列表见 §4 目录树）�
 5. **升级 SDK = 整体替换 SDK 目录 + 重新编译插件**，不要新旧头混用。
    旧 SDK 编的插件在新宿主上仍能加载（major 相同即可），反之亦然（新插件在老宿主上
    能力降级，不会崩）。
+
+> 当前契约是 ABI 2.2（`SHOT_ABI_MAJOR=2` / `SHOT_ABI_MINOR=2`）：2.1 追加了宿主服务
+> `shot.host.capabilities`（broker）；2.2 追加了插件提供的能力 `shot.image_pipeline`
+> （由 `capture.pipeline` 提供，经 broker 借用）。旧 2.0/2.1 插件在 2.2 宿主上按 major
+> 相同仍可加载；用到 `shot.image_pipeline` 的新入口在 2.1 及更老宿主上必须按
+> "取不到能力/不可用"降级。
 
 ---
 
@@ -728,7 +764,7 @@ OpenCV 头与运行库来自可选 `opencv/` 叠加包；`NOTICE` 是完整组�
 ## 17. 反馈与版本
 
 - 版本 / ABI / 契约哈希以 `<SDK>/manifest.json` 为准；插件 README 建议写上
-  "本插件用 SDK x.y.z（ABI 2.1）构建，需要宿主 ≥ 0.2.0"。
+  "本插件用 SDK x.y.z（ABI 2.2）构建，需要宿主 ≥ 0.2.0"。
 - SDK 内容由宿主的 `cmake/export_sdk.cmake` 生成，**不要手改** SDK 里的
   `include/`、`cmake/`、`manifest.json`（改了就和新包对不上；需要什么能力请提给宿主）。
 - 模板与文档的更新随宿主发布；升级时整体替换 SDK 目录，再重新编译插件。

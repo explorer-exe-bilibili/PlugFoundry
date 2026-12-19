@@ -3,15 +3,15 @@
 #
 #  用户先在 region_selector 里点选目标窗口/拖出区域（region.select.request →
 #  region.selected 握手），插件再用自带的 GDI 采集层按目标区域连续抓帧，在内存里
-#  按行指纹匹配做在线拼接，Enter / HUD 按钮保存成一张长 PNG 并发布**一条**
-#  capture.done；Esc / HUD 按钮取消。
+#  按行指纹匹配做在线拼接；Enter / HUD 按钮把最终画布交给统一截图流水线
+#  （shot.image_pipeline），由流水线执行全部处理器与首个 image_saver 并发布
+#  capture.done / capture.failed；Esc / HUD 按钮取消。
 #
-#  核心（画布 / 行指纹拼接 / PNG 编码）只用标准库 + stb，放在
-#  stitch_canvas.cpp / scroll_stitcher.cpp / long_image_saver.cpp，不包含任何平台头；
+#  核心（画布 / 行指纹拼接）只用标准库，放在 stitch_canvas.cpp /
+#  scroll_stitcher.cpp 等文件，不包含任何平台头；
 #  自带采集层（capture_windows.cpp）、HUD、会话按键、托盘气泡是 Win32 实现
 #  （border_window_windows.cpp / hud_windows.cpp / global_keys_windows.cpp /
-#  tray_hint_windows.cpp），
-#  非 Windows 平台直接跳过整个插件，不产出伪实现。
+#  tray_hint_windows.cpp），非 Windows 平台直接跳过整个插件，不产出伪实现。
 #
 #  构建方式一（宿主仓库内）：
 #    根 CMakeLists 用 file(GLOB plugins/*/CMakeLists.txt) 自动纳入本工程，
@@ -57,15 +57,11 @@ if(NOT COMMAND shot_add_plugin)
     include(ShotPlugin)
 endif()
 
-# stb 是 header-only：vcpkg 的 FindStb.cmake 只负责找到 Stb_INCLUDE_DIR，
-# 没有导入目标、也没有要链接的库（与 image_saver / clipboard 同一写法）。
-find_package(Stb REQUIRED)
-# nlohmann-json：capture.done 与 config_list 的 JSON 解析、语言表解析（header-only）。
+# nlohmann-json：列表贡献的 JSON 构造（托盘命令、热键等）与语言表解析（header-only）。
 find_package(nlohmann_json CONFIG REQUIRED)
 
 # 平台库：user32（会话热键/鼠标/HUD 窗口）、gdi32（自带采集与 HUD 绘制）、
-# shell32（托盘气泡的 Shell_NotifyIconW、取系统「图片」库的 SHGetKnownFolderPath）、
-# ole32（释放 KnownFolder 返回值的 CoTaskMemFree）。
+# shell32（HUD 不可用时的托盘气泡 Shell_NotifyIconW）。
 shot_add_plugin(${SHOT_PLUGIN_NAME}
     METADATA     metadata.json
     SOURCES      src/plugin_entry.cpp
@@ -80,7 +76,6 @@ shot_add_plugin(${SHOT_PLUGIN_NAME}
                  src/stitch_correlate.cpp
                  src/stitch_phase.cpp
                  src/scroll_stitcher.cpp
-                 src/long_image_saver.cpp
                  src/capture_windows.cpp
                  src/border_window_windows.cpp
                  src/hud_windows.cpp
@@ -92,12 +87,7 @@ shot_add_plugin(${SHOT_PLUGIN_NAME}
                  user32
                  gdi32
                  shell32
-                 ole32
 )
-
-# shot_add_plugin() 只认识 INCLUDE_DIRS / LINK_LIBRARIES 两种参数，所以 stb 的
-# 头目录在目标上单独加（header-only，没有链接项）。
-target_include_directories(${SHOT_PLUGIN_NAME} PRIVATE ${Stb_INCLUDE_DIR})
 
 # 新插件要求 /W4 干净；不加 /WX，避免不同 MSVC 小版本的第三方头差异卡死构建。
 if(MSVC)

@@ -62,7 +62,7 @@
 截图后要做事 / 加托盘、热键、CLI？ → Generic（抄 action_archive / action_tray_hotkey）
 ```
 
-## 2. 能力契约速查（ABI 2.1）
+## 2. 能力契约速查（ABI 2.2）
 
 | interface id | 结构体 | 关键语义 |
 | --- | --- | --- |
@@ -72,6 +72,12 @@
 | `shot.configurable` | `ShotConfigurableV1` | 声明配置项 + 字符串读写；未知 key 返回负值；宿主自动渲染进设置页（脚本的配置项由 `script.host` 投影，无需写 C++） |
 | `shot.lib_provider` | `ShotLibProviderV1` | 只报告库名/版本；`metadata.provides` 提供依赖名 |
 | `shot.ui_provider` | `ShotUIProviderV1` | 宿主只调 `init`/`deinit`/`post_to_plugin`；窗口/线程全归插件 |
+| `shot.image_pipeline` | `ShotImagePipelineV1` | **由 `capture.pipeline` 提供（ABI 2.2 追加，非宿主服务）**：`finalize(self, image, path, path_size, processors)` 同步提交已拼好、已就绪的 BGRA8 `ShotImage`，在流水线 worker 上执行全部处理器 → 首个保存器（服从保存器配置）→ 发布 `capture.done` / `capture.failed {stage:"save"}`。返回 `0` 成功、`1` 参数非法、`2` 不可用/停止/取消（1/2 不入队执行、不发事件）、`3` 保存失败（已发 `capture.failed`）。调用方在 `consumes` 声明并每次经 broker 取，只在非 main 线程调用、不在处理器/保存器回调重入；只做已就绪整图的公共末端，不用于每帧采集/录屏，也不采集/裁剪/转格式 |
+
+> 当前契约为 **ABI 2.2**：2.1 追加了宿主服务 broker `shot.host.capabilities` 与
+> `role`/`consumes`；2.2 只追加了插件能力 `shot.image_pipeline`（`include/plugin_api/image_pipeline.h`），
+> 没有新增宿主服务。契约能力共 7 个（上表 7 行）；自检与 `ValidatePluginMeta` 的已知能力
+> 也是这 7 个。
 
 宿主服务：`shot.host.config`、`shot.host.event_bus`、`shot.host.plugin_lists`、
 `shot.host.plugin_registry`、`shot.host.capabilities`（0.2.0 起：按 interface id 枚举
@@ -95,6 +101,11 @@
 | `app.quit` | 任意 → 宿主 | 空；插件应响应并清理 |
 | `script_host.reload` | 任意 → `script.host` | 空 = 重扫全部脚本；`{"id":"<脚本 id>"}` = 只重载一个 |
 | `plugin_children.set_enabled` | 设置页/任意插件 → `script.host` | `{"owner":"script.host","id":"<脚本 id>","enabled":true}` |
+
+`capture.done` / `capture.failed` 由 `capture.pipeline` 发布：普通 `capture.request` 与
+`shot.image_pipeline::finalize` 共用公共末端与同一负载 schema；`capture.failed.stage` 仍
+只有 `capture` / `save` 两值，`finalize` 只可能报 `save` 失败（返回 3）且已发事件；返回 1/2
+时不发任何 `capture.*` 事件。长截图最终保存自 ABI 2.2 起也由流水线发布这条事件。
 
 限制：单条负载 ≤ **64 KiB**，队列 4096（脚本事件队列 2048）；订阅回调只在宿主 **main 线程**
 （脚本回调在脚本线程）执行；回调里不要阻塞。

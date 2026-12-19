@@ -10,8 +10,8 @@
 //    interfaces.h     能力与宿主服务的 interface id（ABI_POLICY 登记表的代码副本）
 //    image.h          图像数据契约
 //    plugin_info.h    插件身份证 + 元数据尾部标记
-//    <能力>.h         六个能力的函数表：image_processor / lib_provider / configurable /
-//                     ui_provider / screen_capture / image_saver
+//    <能力>.h         七个能力的函数表：image_processor / lib_provider / configurable /
+//                     ui_provider / screen_capture / image_saver / image_pipeline
 //    host_services.h  宿主 → 插件的服务表
 //    module.h         ShotModule 与唯一导出符号 shot_module_entry
 //    abi_layout.h     布局锚点（static_assert），必须最后 include
@@ -34,6 +34,7 @@
 #include "plugin_api/ui_provider.h"
 #include "plugin_api/screen_capture.h"
 #include "plugin_api/image_saver.h"
+#include "plugin_api/image_pipeline.h"
 #include "plugin_api/host_services.h"
 #include "plugin_api/module.h"
 #include "plugin_api/abi_layout.h"

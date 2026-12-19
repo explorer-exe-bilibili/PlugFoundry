@@ -68,7 +68,7 @@ sha256sum -c plugfoundry-sdk-<ver>-win64.zip.sha256
 {
   "schema": 1, "kind": "core", "sdk_version": "0.3.0",
   "host_min_version": "0.2.0",
-  "abi": { "major": 2, "minor": 1 },
+  "abi": { "major": 2, "minor": 2 },
   "contract_sha256": "…", "platform": "win64", "arch": "x64",
   "opencv_overlay": true, "files": [ { "path": "include/plugin_api.h", "sha256": "…" } ]
 }
@@ -108,11 +108,14 @@ pipeline 支持单独由 `pipeline-sdk` 叠加包提供（manifest 里会有对�
 | --- | --- | --- | --- |
 | 宿主版本 | 0.3.0 | git tag / exe | 产品发布节奏 |
 | SDK 包版本 | = 宿主版本 | zip 名 / `manifest.sdk_version` | 与宿主同步发布 |
-| ABI 版本 | 2.1 | `plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加 = minor+1；破坏 = major+1 |
+| ABI 版本 | 2.2 | `plugin_api/basics.h`、`metadata.abi`、`ShotModule` | 追加 = minor+1；破坏 = major+1 |
 
+- 当前契约为 **ABI 2.2**：2.1 追加了 broker `shot.host.capabilities`（流水线插件自宿主
+  0.2.0 起依赖）；2.2 追加了插件提供的 `shot.image_pipeline`（由 `capture.pipeline` 实现，
+  供已合成 BGRA8 整图同步走公共末端，不是宿主服务）。旧 2.0/2.1 插件仍可加载到 2.2 宿主。
 - 加载硬条件：插件 `abi_major` 必须等于宿主（当前 2）；`abi_minor` 大于宿主只提示、照常加载。
 - `metadata.abi` 构建期校验：major 相等且 minor ≤ SDK 头 minor；建议只写"实际需要的最低 minor"。
-- `host_min_version` 是给作者/agent 的文档性门槛：插件 README 里写明"用 SDK x.y.z（ABI 2.1）
+- `host_min_version` 是给作者/agent 的文档性门槛：插件 README 里写明"用 SDK x.y.z（ABI 2.2）
   构建，需要宿主 ≥ host_min_version"。
 - 升级 SDK 后**整体替换 include/ 与 cmake/**，重新构建；旧插件不重编也能装进新宿主
   （append-only 契约保证）。

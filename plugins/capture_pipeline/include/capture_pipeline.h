@@ -9,15 +9,24 @@
 //
 //  为什么要工作线程：4K/多显示器抓屏 + 图像处理 + PNG 编码是"几百毫秒级"的活，
 //  以前它跑在事件分发线程（宿主 main 线程）上，抓一张图就把设置页/托盘/插件启停
-//  全部卡住。现在：
+//  全部卡住。现在有两个入口，共用同一个 worker 与同一段公共末端：
 //
 //    capture.request（任意线程 publish）
 //          │  main 线程分发回调：只拷贝负载 + 入队（非阻塞，队列满则 WARN 丢弃）
+//          │
+//    shot.image_pipeline::finalize（外部插件 worker 调用，ABI 2.2）
+//          │  参数校验后把同步任务挂进同一队列，调用线程阻塞等完成 / 被取消
 //          ▼
-//    [有界请求队列] ──► worker 线程：串行执行 capture → crop → process → save
-//          │                 │ 通过宿主 broker 借能力表；插件之间不直接互调
-//          ▼                 ▼
+//    [同一请求队列] ──► worker 线程（串行）：
+//          │            普通请求：capture → crop → 公共末端
+//          │            同步任务：已合成图像 → 公共末端（不采集、不裁剪）
+//          │            公共末端：全部 image_processor → 第一个 image_saver → 结果
+//          ▼
 //    capture.done / capture.failed（worker 发布；总线只入队，订阅回调仍在 main）
+//
+//  队列规则：普通 capture.request 仍有上限 4（满了 WARN 丢弃，验收要求）；同步任务
+//  不占这 4 条、不设上限、绝不因为队列满被丢弃。两者按入队顺序在同一个 worker 上
+//  串行执行，所以处理器/保存器的同一实例不会被并发调用。
 //
 //  与旧宿主实现的差异（只有两处，其余逐行保留）：
 //    1. 能力表不再从宿主 PluginManager 取，而是走 shot.host.capabilities（broker）；
@@ -26,10 +35,13 @@
 //       禁用），卸载时消费者先死。
 //
 //  死锁边界：worker 永不等待 main 线程（发布事件、宿主日志都是非阻塞的），所以
-//  main 线程在 destroy 里 join worker 不会环等。
+//  main 线程在 stop/destroy 里 join worker 不会环等。同步 finalize 的调用方只等
+//  worker 完成或 stop 取消，不等 main；stop 在 join worker 之后还会等所有 finalize
+//  调用离开本对象（m_activeFinalizers 归零）才返回，避免调用方醒来时踩到已释放状态。
 // ============================================================================
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -48,22 +60,26 @@ class I18n;  // 多语言对象；定义在 shot_plugin_helpers/shot_i18n.h，�
 namespace capture_pipeline {
 
 /**
- * @brief 采集流水线：把 capture.request 排进队列，由内部工作线程串行执行。
+ * @brief 采集流水线：把 capture.request 与同步 finalize 排进同一个队列，由内部工作线程串行执行。
  *
  * 能力来源与顺序（与旧版宿主 CapturePipeline 相同）：
  *  - 屏幕采集：broker 按宿主加载顺序取**第一个** shot.screen_capture 提供者，抓完整虚拟桌面；
+ *    （仅 capture.request 路径；同步 finalize 提交的是调用方已合成的整图，不经过采集）
  *  - 区域截图：带合法 region 的请求抓整屏后按行裁剪（契约不变）；
  *    `{"mode":"region"}`（没有 region 对象）是"请开始框选"的占位请求，由
  *    region_selector 插件消费，**流水线直接忽略、不落盘**，否则会多存一张全屏图；
  *  - 图像处理：按加载顺序对**所有** shot.image_processor 提供者逐个 process；
- *    单个处理器失败只记警告，不影响整条流水线；
- *  - 图像保存：broker 取**第一个** shot.image_saver 提供者。
+ *    单个处理器失败只记警告，不影响整条流水线（两条入口共用 finalizeImage）；
+ *  - 图像保存：broker 取**第一个** shot.image_saver 提供者，directory/basename 传 NULL。
  *
  * 线程模型：
  *  - start / stop 只允许在宿主 main 线程调用（create / destroy 路径）；
  *  - start 起 worker 线程、加载语言表、订阅 capture.request、贡献托盘/CLI 列表；
- *  - stop 退订、通知 worker 退出并 join；未执行的排队请求直接丢弃；
- *  - 一次只处理一张图（串行），连续请求排队；队列上限 4，满了 WARN 丢弃。
+ *  - stop 退订、拒绝新提交、取消未执行的排队同步任务（等待者以返回码 2 醒来）、
+ *    通知 worker 退出并 join；未执行的普通排队请求直接丢弃；随后等在途 finalize
+ *    调用全部离开对象才返回；
+ *  - 一次只处理一张图（串行）；普通异步请求队列上限 4，满了 WARN 丢弃；同步 finalize
+ *    任务不占上限、不丢弃，由调用线程阻塞等待完成（见 document/ABI_POLICY.md §4.4）。
  */
 class CapturePipeline {
 public:
@@ -90,8 +106,26 @@ public:
      */
     bool start(const ShotHostServices* host);
 
-    /** @brief 退订 capture.request、通知 worker 退出并 join；可重复调用，重复是空操作。 */
+    /** @brief 退订、取消未执行的同步任务、join worker 并等在途 finalize 调用退出；可重复调用。 */
     void stop();
+
+    /**
+     * @brief 同步入口（shot.image_pipeline::finalize 的实现）：提交已合成图像并等它完成。
+     *
+     * 由 ABI 胶水层（plugin_entry.cpp）在外部插件线程上调用。参数校验失败直接返回 1
+     * （不入队、不发事件）；worker 未运行/正在停止/排队被取消返回 2；执行到保存阶段
+     * 失败返回 3（worker 已发布 capture.failed）；成功返回 0（worker 已发布 capture.done）。
+     * 返回前不访问任何外部指针；调用方保证 image/path 在本函数返回前有效。
+     *
+     * @param[in,out] image      已拼好、已就绪的 BGRA8 图像；处理器可原地修改像素。
+     * @param[out]    path       接收最终路径的缓冲；入口先写 path[0]='\0'。
+     * @param[in]     path_size  path 的字节数；必须 > 0。
+     * @param[out]    processors 可 NULL；非 NULL 时写入成功处理的处理器个数（失败时也写）。
+     * @return 0 = 成功并已发布 capture.done；1 = 参数非法；2 = 未执行/被取消；
+     *         3 = 保存阶段失败并已发布 capture.failed。
+     */
+    std::int32_t finalize(ShotImage* image, char* path, std::uint32_t path_size,
+                          std::uint32_t* processors);
 
 private:
     /** @brief 一次流水线的结果（在 worker 线程上产生）。 */
@@ -109,10 +143,22 @@ private:
         std::uint32_t processors = 0;/**< 成功处理过这张图的处理器个数 */
     };
 
-    /** @brief 队列里的一次请求；只有异步（事件总线触发）一种来源。 */
-    struct PendingRequest {
+    /** @brief 一次同步 finalize 调用的完成状态；对象在调用方栈上，字段由 m_mutex 保护。 */
+    struct SyncJob {
+        ShotImage* image = nullptr;   /**< 调用方提交的已合成图像 */
+        char* path = nullptr;         /**< 调用方路径缓冲（非空，pathSize > 0） */
+        std::uint32_t pathSize = 0;   /**< path 的字节数 */
+        std::uint32_t processors = 0; /**< 结果：成功处理的处理器个数（失败时为已成功数） */
+        std::int32_t code = 2;        /**< 结果：0 成功 / 2 未执行 / 3 保存阶段失败 */
+        bool done = false;            /**< worker 已执行完并写好结果（含发布事件） */
+        bool cancelled = false;       /**< stop() 在排队阶段取消：未执行、不发事件 */
+    };
+
+    /** @brief 队列项：普通异步 capture.request（sync == nullptr）或同步 finalize 任务。 */
+    struct QueuedJob {
         std::uint64_t sequence = 0; /**< 诊断日志用的自增序号 */
-        std::string payload;        /**< capture.request 负载 */
+        std::string payload;        /**< 异步请求：capture.request 负载 */
+        SyncJob* sync = nullptr;    /**< 同步任务：调用方栈上的 SyncJob；空 = 异步请求 */
     };
 
     /**
@@ -125,24 +171,50 @@ private:
     static void onCaptureRequest(void* user, const char* topic, const void* data, uint32_t len);
 
     /**
-     * @brief 把一次请求放进队列（main 线程调用；队列满/worker 未启动时丢弃并 WARN）。
+     * @brief 把一次异步请求放进队列（main 线程调用；队列满/worker 未启动时丢弃并 WARN）。
      * @param[in] payload 负载 JSON 文本。
      * @return true = 已入队。
      */
     bool enqueue(std::string payload);
 
-    /** @brief worker 主循环：取请求 → 跑流水线 → 发布结果。 */
+    /** @brief worker 主循环：取任务（异步请求或同步 finalize）→ 执行 → 发布/唤醒。 */
     void workerLoop();
 
     /**
-     * @brief 执行一次流水线（worker 线程调用；内部不持任何锁）。
+     * @brief 执行一次采集流水线（worker 线程调用；内部不持任何锁）。
      *
      * 阶段失败返回 ok=false 的结果（不在这里发事件）；成功时带上最终尺寸与路径；
      * 不是给流水线的请求（见 RegionRequest::Ignore）返回 skipped=true，调用方不得
-     * 发任何 capture.* 事件、也不落盘。
+     * 发任何 capture.* 事件、也不落盘。采集/裁剪之后交给公共末端 finalizeImage。
      * @param[in] payload capture.request 负载（可能为空 = 全屏）。
      */
     PipelineResult runPipeline(const std::string& payload);
+
+    /**
+     * @brief 执行一个同步任务（worker 线程调用）：公共末端 → 发布事件 → 唤醒调用方。
+     *
+     * 没有能力代理（流水线不可用）时不执行、不发事件，结果为返回码 2。其余路径
+     * 与普通截图末端共用 finalizeImage / publishResult，事件格式与语义完全一致。
+     * @param[in,out] job      调用方栈上的同步任务；完成后置 done 并写回结果与路径。
+     * @param[in]     sequence 队列序号，诊断日志用。
+     */
+    void runSyncJob(SyncJob* job, std::uint64_t sequence);
+
+    /**
+     * @brief 公共末端：全部 image_processor → 第一个 image_saver → 生成结果（worker 线程调用）。
+     *
+     * 普通 capture.request（采集 + 裁剪之后）与同步 finalize（调用方提交已合成图像）
+     * 都走这里，保证两条入口的处理器/保存器调用顺序、失败语义与事件负载只有一份实现。
+     * 单个处理器返回非 0 只 WARN 并继续，不算整体失败；没有保存器或 save 返回非 0
+     * 属于保存阶段失败，由调用方（worker）通过 publishResult 发布 capture.failed。
+     *
+     * @param[in,out] image      待处理图像；处理器可原地修改像素。
+     * @param[out]    processors 成功处理的处理器个数；入口先写 0，每成功一个加一，
+     *                           失败返回时也保留已成功数。
+     * @return 结果；ok=true 时带 savedPath/width/height/processors，ok=false 时带
+     *         保存阶段失败信息（stage 恒为 "save"）。
+     */
+    PipelineResult finalizeImage(ShotImage& image, std::uint32_t& processors);
 
     /**
      * @brief 发布 capture.done / capture.failed（worker 线程调用）。
@@ -172,11 +244,15 @@ private:
     const ShotHostServices* m_host = nullptr;      /**< 宿主服务表；只借用，不释放 */
     CapabilityBroker m_broker;                     /**< 能力代理（创建/处理/保存提供者） */
     std::unique_ptr<shot::I18n> m_i18n;            /**< 插件自己的语言表；可能为空（老宿主） */
-    std::mutex m_mutex;                            /**< 保护 m_queue / m_nextSequence / 运行标志 */
-    std::condition_variable m_requestCv;           /**< worker 等待新请求 */
-    std::deque<PendingRequest> m_queue;            /**< 待执行请求队列（有上限，main 入队） */
+    std::mutex m_mutex;                            /**< 保护队列、序号、计数、运行标志与 SyncJob 状态 */
+    std::condition_variable m_requestCv;           /**< worker 等待新任务（异步请求或同步任务） */
+    std::condition_variable m_doneCv;              /**< 同步 finalize 调用者等自己的任务完成/被取消 */
+    std::condition_variable m_finalizersCv;        /**< stop() 等 m_activeFinalizers 归零 */
+    std::deque<QueuedJob> m_queue;                 /**< 待执行队列：异步请求（上限 4）与同步任务共用 */
     std::thread m_worker;                          /**< 工作线程 */
     std::uint64_t m_nextSequence = 0;              /**< 入队序号，诊断日志用 */
+    std::size_t m_asyncQueued = 0;                 /**< 队列里尚未开始的异步请求数（只用于 4 条上限） */
+    std::uint32_t m_activeFinalizers = 0;          /**< 已进入对象、尚未返回的 finalize 调用数 */
     bool m_workerRunning = false;                  /**< worker 是否已启动且未停止 */
     bool m_stopping = false;                       /**< stop() 已通知退出；worker 据此收尾 */
     bool m_subscribed = false;                     /**< 是否已订阅 capture.request */

@@ -6,7 +6,7 @@
 //   CreateCompatibleDC/Bitmap     与屏幕同格式的内存位图
 //   BitBlt(SRCCOPY|CAPTUREBLT)    只拷目标矩形，源坐标是绝对屏幕坐标
 //   GetDIBits(32bpp, biHeight<0)  按 top-down BGRA 读回
-//   BGRA → RGBA 原地转换           stb_image_write 要 RGBA；屏幕 DC 没有 alpha，置 255
+//   BGRA → RGBA 原地转换           画布/拼接/预览统一按 RGBA8 处理；屏幕 DC 没有 alpha，置 255
 //
 // 为什么每帧都重建 GDI 对象而不是缓存：一次会话最多 60fps、每帧几十 MB，缓存位图
 // 会让 DLL 常驻一块大内存；GDI 对象的创建/释放是微秒级，相对 BitBlt 与拼接可以忽略。

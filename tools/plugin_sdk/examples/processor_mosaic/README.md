@@ -20,7 +20,7 @@
 └──────────────────────────┘
 ```
 
-两条图像能力硬规则（`docs/CAPTURE.md` §2.2）：
+两条图像能力硬规则（`docs/CAPTURE.md` §5.3，与 `include/plugin_api/image.h`）：
 
 - **只改像素**：不碰 `ShotImage` 的 `width/height/stride/data` 等字段；
 - **按 stride 逐行寻址**：`stride` 可为负（自底向上存储）或大于 `width*4`（行尾填充）。
