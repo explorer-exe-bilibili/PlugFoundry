@@ -397,6 +397,7 @@ constexpr char kTopicPluginsChanged[] = "plugins.changed";
 constexpr char kTopicListsChanged[] = "lists.changed";
 constexpr char kTopicListsUpdated[] = "lists.updated";
 constexpr char kEventHostShutdown[] = "host.shutdown";
+constexpr char kThemeColorConfigKey[] = "core/theme_color";
 
 // GLFW 的错误回调没有 user 参数，只能用一个文件内全局记录"当前窗口实例的宿主服务"。
 // 单窗口单实例所以够用；由 UI 线程在 glfwInit 之前设置、glfwTerminate 之后清空。
@@ -569,6 +570,9 @@ void SettingsWindow::Impl::messageLoop() {
 }
 
 void SettingsWindow::Impl::drainEvents() {
+    // 先消费主线程留下的主题色快照（在帧外改当前上下文的样式，安全）；随后再派发事件，
+    // 这样 settings.open / lists.updated / config.applied 到达的同一轮就已是新强调色。
+    applyPendingThemeColor();
     std::queue<QueuedEvent> local;
     {
         std::lock_guard<std::mutex> lock(mutex);
@@ -658,6 +662,17 @@ void SettingsWindow::Impl::refreshWindowIcon() {
     icon->apply(host, window);
 }
 
+void SettingsWindow::Impl::captureHostThemeColor() {
+    // 宿主配置服务（shot.host.config）底层读写 core::Config，它没有锁、只在宿主 main 线程
+    // 被 lists.update / lists.commit 改动；start() 与事件总线回调都在宿主 main 线程，
+    // 所以只在这里读。UI 线程拿到的是下面这份 mutex 保护的字符串快照；非法格式由 UI 线程
+    // 统一回退默认色（不在主线程重复解析，避免两处语义漂移）。
+    std::string text = shot::Config(host).getString(kThemeColorConfigKey, kDefaultThemeColorHex);
+    std::lock_guard<std::mutex> lock(mutex);
+    requestedThemeColor = std::move(text);
+    themeColorRequested = true;
+}
+
 void SettingsWindow::Impl::showWindow() {
     if (window == nullptr || !imguiInitialized) {
         return;
@@ -703,6 +718,10 @@ void SettingsWindow::Impl::onBusEvent(void* user, const char* topic, const void*
     if (self == nullptr) {
         return;
     }
+    // 回调在宿主 main 线程：顺带刷新主题色快照，UI 线程被唤醒后消费。subscribe 的主题
+    // 覆盖 settings.open / config.applied / lists.* / plugins.changed，足以覆盖首显、
+    // 应用（lists.updated 即宿主已接受新值，config.applied 落盘后再确认）、重开与外部变更。
+    self->captureHostThemeColor();
     self->enqueue(topic, static_cast<const char*>(data), len);
 }
 
@@ -771,6 +790,10 @@ bool SettingsWindow::start(const ShotHostServices* host) {
         m_impl->failed = false;
     }
     m_impl->host = host;
+    // 新的窗口线程会新建 ImGui 上下文：清掉上一轮记住的颜色，并先在宿主 main 线程读一次
+    // core/theme_color 当初始快照（首次显示前的隐藏窗口也已经是主题色）。
+    m_impl->appliedThemeColor.clear();
+    m_impl->captureHostThemeColor();
 
     // 多语言：先构造并发布本插件的语言表，再把只读解析器借给面板。窗口线程只读它，
     // 语言切换由宿主 i18n_list 变化驱动（消费方 resolve 时自动取新缓存）。

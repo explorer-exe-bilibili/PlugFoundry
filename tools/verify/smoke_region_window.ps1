@@ -3,7 +3,7 @@
 #
 #  断言：
 #    1. 覆盖层能显示（日志"已截取覆盖层背景"）；
-#    2. 鼠标停在目标窗口上时能看到选框，且边框/折角用主题色 #4C9AFF
+#    2. 鼠标停在目标窗口上时能看到选框，且边框/折角用主题色（非默认预设 #BF5AF2）
 #       （按截图像素抽检，避免只靠肉眼）；
 #    3. 单击（位移 ≤4px、按住 ≤400ms）截出的图尺寸 = 目标窗口的 DWM 扩展边界；
 #    4. 拖动时按手工选区截，尺寸 ≈ 拖动矩形（不做窗口吸附）。
@@ -57,9 +57,9 @@ function Test-ThemeColorNearRect([string]$Path, $Rect) {
     Add-Type -AssemblyName System.Drawing
     $image = [System.Drawing.Image]::FromFile($Path)
     try {
-        $expectedR = 0x4C
-        $expectedG = 0x9A
-        $expectedB = 0xFF
+        $expectedR = 0xBF
+        $expectedG = 0x5A
+        $expectedB = 0xF2
         $tolerance = 60
         $matches = 0
         $left = [Math]::Max(0, $Rect.Left)
@@ -86,7 +86,7 @@ Write-Step "区域框选：悬停吸附 / 单击截窗口 / 拖动选区"
 Stop-Host
 Backup-Config
 Set-ConfigValue "hotkey.main/region" "Ctrl+Alt+A"
-Set-ConfigValue "core/theme_color" "#4C9AFF"
+Set-ConfigValue "core/theme_color" "#BF5AF2"
 
 # 控制台窗口现在通常由 Windows Terminal 承载（类名不再是 ConsoleWindowClass），
 # 所以不按类名找：给 cmd 起唯一标题，再按标题枚举顶层窗口。
@@ -149,7 +149,7 @@ Start-Sleep -Milliseconds 900   # 等 100ms 指数平滑收敛
 $hoverShot = Join-Path $script:OutDir "region_hover.png"
 Save-ScreenShot $hoverShot | Out-Null
 Check "悬停截图已保存" (Test-Path $hoverShot) $hoverShot
-Check "边框/折角使用主题色" (Test-ThemeColorNearRect $hoverShot $rect) "#4C9AFF"
+Check "边框/折角使用主题色" (Test-ThemeColorNearRect $hoverShot $rect) "#BF5AF2"
 
 Click-At $centerX $centerY
 $saved = Wait-LogPattern "[capture.pipeline] 已保存" 25 -SinceLine $mark

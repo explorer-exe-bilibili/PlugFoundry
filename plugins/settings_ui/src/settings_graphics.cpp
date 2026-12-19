@@ -10,9 +10,13 @@
 //     所以不会为了几个 GL 1.1 函数把 <windows.h> 拖进来）；
 //   · 字体按平台候选回退：中文字体缺字形时再用 MergeMode 合并一套西文字体（见 loadFonts）。
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "settings_window_impl.h"  // 提供 Impl 声明（不含任何平台头）
 
@@ -196,6 +200,187 @@ int parseGlVersion(const char* versionText) {
     return major * 100 + minor * 10;
 }
 
+// ---------------------------------------------------------------------------
+//  主题强调色：从宿主配置的 #RRGGBB 派生交互调色板
+//
+//  宿主主题色可以是任意 #RRGGBB（预设里有 #34C759 / #FF9F0A 这类亮色，用户也能选纯白
+//  或纯黑）。直接把原色涂到 Button / Header 上会在亮色时出现白字白底、在暗色时指示看
+//  不清，所以分两类派生：
+//    · 指示 / 前景强调（CheckMark / SliderGrab / 输入光标 / 页签顶线等）：用原色；对深色
+//      窗口与默认输入底色对比度不足 4.5:1 的暗色（如 #000000）朝白色提亮到刚好达标；
+//    · 交互表面（Button* / Header* / Tab* / TableHeaderBg / CheckboxSelectedBg /
+//      FrameBgHovered/Active / TextSelectedBg）：在深色中性底上薄染主题色，并以默认正文
+//      白色为前景守住 5:1（高于 WCAG AA 正文 4.5:1，留 8 位量化余量）；亮色会自动少混。
+//  只改下面列出的 ImGuiCol_*，背景（WindowBg / PopupBg / FrameBg）、普通文字（Text）与
+//  语义状态色（kTone*）都不碰；写入的是本插件自己 CreateContext 的当前上下文样式，不会
+//  影响其它窗口或进程级 ImGui 状态。
+// ---------------------------------------------------------------------------
+
+/** @brief 交互表面上的白色正文最低对比度（WCAG AA 4.5:1 再加量化余量）。 */
+constexpr float kMinThemeTextContrast = 5.0f;
+
+/** @brief 指示类强调色对窗口背景 / 默认输入底色的最低对比度（WCAG 非文本 3:1 再加余量）。 */
+constexpr float kMinThemeIndicatorContrast = 4.5f;
+
+/**
+ * @brief 把 sRGB 分量转成线性光（WCAG 相对亮度的第一步）。
+ */
+float linearizeChannel(float value) {
+    return (value <= 0.04045f) ? (value / 12.92f)
+                              : std::pow((value + 0.055f) / 1.055f, 2.4f);
+}
+
+/**
+ * @brief WCAG 相对亮度（只取 RGB；alpha 不参与）。
+ */
+float relativeLuminance(const ImVec4& color) {
+    return 0.2126f * linearizeChannel(color.x) + 0.7152f * linearizeChannel(color.y) +
+           0.0722f * linearizeChannel(color.z);
+}
+
+/**
+ * @brief 两个颜色的 WCAG 对比度（1:1 .. 21:1）。
+ */
+float contrastRatio(const ImVec4& first, const ImVec4& second) {
+    const float firstLuminance = relativeLuminance(first);
+    const float secondLuminance = relativeLuminance(second);
+    const float lighter = std::max(firstLuminance, secondLuminance);
+    const float darker = std::min(firstLuminance, secondLuminance);
+    return (lighter + 0.05f) / (darker + 0.05f);
+}
+
+/**
+ * @brief 两色线性混合：t=0 取 first，t=1 取 second（RGBA 同比例）。
+ */
+ImVec4 mixColor(const ImVec4& first, const ImVec4& second, float t) {
+    const float amount = std::clamp(t, 0.0f, 1.0f);
+    return ImVec4(first.x + (second.x - first.x) * amount,
+                  first.y + (second.y - first.y) * amount,
+                  first.z + (second.z - first.z) * amount,
+                  first.w + (second.w - first.w) * amount);
+}
+
+/**
+ * @brief 把半透明参考色按自身 alpha 叠到不透明底色上，得到实际观感色（只用于算对比度）。
+ */
+ImVec4 blendOver(const ImVec4& top, const ImVec4& bottom) {
+    const float alpha = std::clamp(top.w, 0.0f, 1.0f);
+    return ImVec4(top.x * alpha + bottom.x * (1.0f - alpha),
+                  top.y * alpha + bottom.y * (1.0f - alpha),
+                  top.z * alpha + bottom.z * (1.0f - alpha), 1.0f);
+}
+
+/** @brief 保留 RGB、替换 alpha。 */
+ImVec4 withAlpha(const ImVec4& color, float alpha) {
+    return ImVec4(color.x, color.y, color.z, alpha);
+}
+
+/**
+ * @brief 严格解析 `#RRGGBB`（大小写不敏感）为不透明 RGB；其它写法一律返回 false。
+ *
+ * 与宿主 set_config 的校验、颜色控件的 parseRgbColorValue 保持同一口径：不接受 `#RGB`、
+ * `#RRGGBBAA`、不带 `#` 或多余的字符。
+ */
+bool parseThemeColorHex(std::string_view text, ImVec4& out) {
+    if (text.size() != 7 || text.front() != '#') {
+        return false;
+    }
+    int channels[3] = {0, 0, 0};
+    for (std::size_t index = 0; index < 6; ++index) {
+        const char c = text[index + 1];
+        int digit = -1;
+        if (c >= '0' && c <= '9') {
+            digit = c - '0';
+        } else if (c >= 'a' && c <= 'f') {
+            digit = c - 'a' + 10;
+        } else if (c >= 'A' && c <= 'F') {
+            digit = c - 'A' + 10;
+        }
+        if (digit < 0) {
+            return false;
+        }
+        channels[index / 2] = channels[index / 2] * 16 + digit;
+    }
+    out = ImVec4(static_cast<float>(channels[0]) / 255.0f,
+                 static_cast<float>(channels[1]) / 255.0f,
+                 static_cast<float>(channels[2]) / 255.0f, 1.0f);
+    return true;
+}
+
+/**
+ * @brief 把主题色文本规范成大写 `#RRGGBB`；缺失、空串或非法格式统一回退默认 `#4C9AFF`。
+ */
+std::string normalizeThemeColorHex(std::string_view text) {
+    ImVec4 parsed;
+    if (!parseThemeColorHex(text, parsed)) {
+        return std::string(kDefaultThemeColorHex);
+    }
+    std::string normalized(text);
+    for (std::size_t index = 1; index < normalized.size(); ++index) {
+        char& c = normalized[index];
+        if (c >= 'a' && c <= 'f') {
+            c = static_cast<char>(c - 'a' + 'A');
+        }
+    }
+    return normalized;
+}
+
+/**
+ * @brief 把主题色变成在深色窗口与默认输入底色上都足够清晰的前景强调色。
+ *
+ * 亮色（预设里的蓝 / 绿 / 橙等）原样返回；很暗的自定义色（如 #000000）朝白色逐步混合
+ * 到对比度达标，避免勾选、滑块、输入光标在深色界面上看不见。alpha 保持调用方的设置。
+ */
+ImVec4 readableAccent(const ImVec4& accent, const ImVec4& windowBg, const ImVec4& frameBg) {
+    const ImVec4 white(1.0f, 1.0f, 1.0f, 1.0f);
+    const auto clearEnough = [&](const ImVec4& color) {
+        return contrastRatio(color, windowBg) >= kMinThemeIndicatorContrast &&
+               contrastRatio(color, frameBg) >= kMinThemeIndicatorContrast;
+    };
+    if (clearEnough(accent)) {
+        return accent;
+    }
+    float low = 0.0f;
+    float high = 1.0f;
+    for (int step = 0; step < 24; ++step) {
+        const float middle = (low + high) * 0.5f;
+        if (clearEnough(mixColor(accent, white, middle))) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    return mixColor(accent, white, high);
+}
+
+/**
+ * @brief 生成"深色中性底 + 主题色薄染"的交互表面，保证白色正文对比度 >= 5:1。
+ *
+ * @param[in] accent 主题色（不透明）。
+ * @param[in] base   深色中性底（不透明）；明度贴近默认深色主题的窗口背景。
+ * @param[in] tint   期望混入主题色的比例（0..1）；亮色会被自动收回一部分以满足对比度。
+ * @return 不透明的交互表面颜色。
+ */
+ImVec4 tintedSurface(const ImVec4& accent, const ImVec4& base, float tint) {
+    const ImVec4 white(1.0f, 1.0f, 1.0f, 1.0f);
+    ImVec4 surface = mixColor(base, accent, tint);
+    if (contrastRatio(white, surface) >= kMinThemeTextContrast) {
+        return surface;
+    }
+    // 亮色（白 / 黄 / 青）薄染后白字不够黑底：向深色底收回混色比例，直到对比度达标。
+    float low = 0.0f;
+    float high = tint;
+    for (int step = 0; step < 20; ++step) {
+        const float middle = (low + high) * 0.5f;
+        if (contrastRatio(white, mixColor(base, accent, middle)) >= kMinThemeTextContrast) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    return mixColor(base, accent, low);
+}
+
 }  // namespace
 
 bool SettingsWindow::Impl::initImGui() {
@@ -226,6 +411,9 @@ bool SettingsWindow::Impl::initImGui() {
     // 先记下未缩放的默认样式：applyContentScale 是乘法缩放，运行中跨屏换 DPI 时
     // 必须从这份基线重新放大，否则 spacing/圆角/边框会按次数累积。
     baseStyle = ImGui::GetStyle();
+    // 消费主线程在 start() 里读到的初始主题色快照；紧接着 applyContentScale 会从
+    // baseStyle 重建样式并按 appliedThemeColor 重新写入强调色。
+    applyPendingThemeColor();
     applyContentScale();
     loadFonts();
 
@@ -365,7 +553,95 @@ void SettingsWindow::Impl::applyContentScale() {
     // 语义相同：只放大字号，不重复放大间距。字体按需动态烘焙，改完后下一次 NewFrame
     // 会请求新字号并重建字形纹理（后端实现了 RendererHasTextures），不需要手动重建图集。
     style.FontScaleMain = scale;
+    // style = baseStyle 会把强调色一并还原成 ImGui 默认蓝：这里按已记住的 appliedThemeColor
+    // 重新写入主题调色板，DPI 变化后主题色才不会丢。
+    applyThemeColors(style);
     contentScale = scale;
+}
+
+void SettingsWindow::Impl::applyPendingThemeColor() {
+    std::string requested;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!themeColorRequested) {
+            return;  // 没有新的主线程快照：保持当前样式
+        }
+        requested = std::move(requestedThemeColor);
+        requestedThemeColor = kDefaultThemeColorHex;
+        themeColorRequested = false;
+    }
+    const std::string normalized = normalizeThemeColorHex(requested);
+    if (normalized == appliedThemeColor) {
+        return;  // 颜色没变：不重写样式（DPI 重建由 applyContentScale 负责重放）
+    }
+    appliedThemeColor = normalized;
+    if (ImGui::GetCurrentContext() == nullptr) {
+        return;  // 还没建 ImGui 或已销毁：等 initImGui / applyContentScale 再应用
+    }
+    applyThemeColors(ImGui::GetStyle());
+    shot::Logger(host).info("settings_ui：主题强调色 " + appliedThemeColor);
+}
+
+void SettingsWindow::Impl::applyThemeColors(ImGuiStyle& style) const {
+    ImVec4 accent;
+    if (!parseThemeColorHex(appliedThemeColor, accent)) {
+        // 理论上 applyPendingThemeColor 已经规范化过；这里再做一次兜底，避免空值/旧值把
+        // 强调色写成黑色。
+        parseThemeColorHex(kDefaultThemeColorHex, accent);
+    }
+    accent.w = 1.0f;
+    const ImVec4 white(1.0f, 1.0f, 1.0f, 1.0f);
+
+    // 参考底色只用来算对比度，不改它们：WindowBg 取默认深色；FrameBg 按默认 alpha 叠在
+    // 窗口底色上，近似真实输入框的底色（默认深色主题下约 #1D2F49）。
+    ImVec4 windowBg = style.Colors[ImGuiCol_WindowBg];
+    windowBg.w = 1.0f;
+    const ImVec4 frameBg = blendOver(style.Colors[ImGuiCol_FrameBg], windowBg);
+    const ImVec4 accentOnDark = readableAccent(accent, windowBg, frameBg);
+
+    // 1) 指示 / 前景强调：直接用（必要时提亮的）主题色。
+    style.Colors[ImGuiCol_CheckMark] = accentOnDark;
+    style.Colors[ImGuiCol_SliderGrab] = accentOnDark;
+    style.Colors[ImGuiCol_SliderGrabActive] = mixColor(accentOnDark, white, 0.18f);
+    style.Colors[ImGuiCol_InputTextCursor] = accentOnDark;
+    style.Colors[ImGuiCol_NavCursor] = accentOnDark;
+    style.Colors[ImGuiCol_TextLink] = accentOnDark;
+    style.Colors[ImGuiCol_SeparatorHovered] = withAlpha(accentOnDark, 0.85f);
+    style.Colors[ImGuiCol_SeparatorActive] = accentOnDark;
+    style.Colors[ImGuiCol_ResizeGrip] = withAlpha(accentOnDark, 0.32f);
+    style.Colors[ImGuiCol_ResizeGripHovered] = withAlpha(accentOnDark, 0.80f);
+    style.Colors[ImGuiCol_ResizeGripActive] = accentOnDark;
+    style.Colors[ImGuiCol_TabSelectedOverline] = accentOnDark;
+    style.Colors[ImGuiCol_TabDimmedSelectedOverline] = accentOnDark;
+
+    // 2) 交互表面：深色中性底 + 主题色薄染，白色正文的对比度由 tintedSurface 守住。
+    //    底色比窗口背景略亮，主题色很暗（如 #000000）时按钮/表头/页签仍有可见轮廓。
+    const auto setSurface = [&](ImGuiCol role, const ImVec4& base, float tint) {
+        style.Colors[role] = tintedSurface(accent, base, tint);
+    };
+    setSurface(ImGuiCol_Button, ImVec4(0.14f, 0.15f, 0.18f, 1.0f), 0.26f);
+    setSurface(ImGuiCol_ButtonHovered, ImVec4(0.16f, 0.17f, 0.21f, 1.0f), 0.36f);
+    setSurface(ImGuiCol_ButtonActive, ImVec4(0.18f, 0.20f, 0.24f, 1.0f), 0.46f);
+    // 折叠节标题 / 选择行（Header* 同时被 Selectable、TreeNode 等控件复用）。
+    setSurface(ImGuiCol_Header, ImVec4(0.12f, 0.13f, 0.16f, 1.0f), 0.24f);
+    setSurface(ImGuiCol_HeaderHovered, ImVec4(0.15f, 0.16f, 0.20f, 1.0f), 0.34f);
+    setSurface(ImGuiCol_HeaderActive, ImVec4(0.17f, 0.19f, 0.23f, 1.0f), 0.44f);
+    // 页签：未选中只带一点主题色倾向，选中 / 悬停才明显染色；聚焦与失焦两套都覆盖，
+    // 避免窗口失焦后选中页签又变回默认蓝。
+    setSurface(ImGuiCol_Tab, ImVec4(0.09f, 0.10f, 0.12f, 1.0f), 0.08f);
+    setSurface(ImGuiCol_TabHovered, ImVec4(0.15f, 0.16f, 0.20f, 1.0f), 0.32f);
+    setSurface(ImGuiCol_TabSelected, ImVec4(0.13f, 0.15f, 0.19f, 1.0f), 0.26f);
+    setSurface(ImGuiCol_TabDimmed, ImVec4(0.08f, 0.09f, 0.11f, 1.0f), 0.06f);
+    setSurface(ImGuiCol_TabDimmedSelected, ImVec4(0.10f, 0.11f, 0.14f, 1.0f), 0.16f);
+    // 表头底色（TableHeadersRow 等）：只薄染表头，不动表体行/窗口背景。
+    setSurface(ImGuiCol_TableHeaderBg, ImVec4(0.14f, 0.15f, 0.17f, 1.0f), 0.22f);
+    // 勾选后的复选框底：加深到让主题色勾选线（CheckMark）清晰浮出；悬停 / 按住时 ImGui
+    // 改用 FrameBgHovered / FrameBgActive，也做同样的深色薄染（输入框悬停同用这两个角色）。
+    setSurface(ImGuiCol_CheckboxSelectedBg, ImVec4(0.10f, 0.11f, 0.13f, 1.0f), 0.16f);
+    setSurface(ImGuiCol_FrameBgHovered, ImVec4(0.11f, 0.13f, 0.16f, 1.0f), 0.14f);
+    setSurface(ImGuiCol_FrameBgActive, ImVec4(0.13f, 0.15f, 0.18f, 1.0f), 0.20f);
+    // InputText 选中文本的底色：用不透明的深色薄染而不是高亮原色，白字依然可读。
+    setSurface(ImGuiCol_TextSelectedBg, ImVec4(0.10f, 0.11f, 0.14f, 1.0f), 0.40f);
 }
 
 void SettingsWindow::Impl::refreshDpiScale() {
@@ -408,6 +684,8 @@ bool SettingsWindow::Impl::renderFrame() {
     if (window == nullptr || !imguiInitialized) {
         return false;
     }
+    // 事件循环通常在 drainEvents 已消费主题快照；这里在 NewFrame 前再兜一次（帧外改样式）。
+    applyPendingThemeColor();
     // 上一帧之后窗口可能被拖到另一块 DPI 不同的显示器：在 ImGui::NewFrame 之前
     // 重建样式（不能在帧中间改）。
     if (dpiScaleDirty) {

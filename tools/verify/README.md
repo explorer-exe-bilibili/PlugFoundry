@@ -42,7 +42,7 @@
 | `smoke_settings.ps1` | `--settings`：设置窗口出现、可见、能截到画面、Windows 窗口 big/small 图标已设置且与日志声明的来源（`tray.main/icon` 文件 / 宿主 `IDI_ICON1` / 系统默认）像素哈希一致、日志无 error（窗口查找语言无关） | settings_ui |
 | `smoke_settings_i18n.ps1` | 多语言冒烟：写 `core/language=en-US` → `--settings` 截图（英文标题/画面）+ 日志锚点 `界面语言 = en-US`；切回 `zh-CN` 再截图 + 锚点；结束恢复 config | settings_ui、宿主 i18n |
 | `smoke_i18n_translator.ps1` | 外部语言包：翻译插件扫描官方/用户目录，贡献 `@language/` 与 `target` 条目；断言语言目录出现、`i18n_list` 重建、托盘 label 用包内译文（用户包覆盖官方）、坏包只 WARN、关闭插件后回退内置文案 | translator、宿主 i18n |
-| `smoke_region_window.ps1` | 区域框选：悬停到目标窗口后选框吸附（截图像素抽检边框/折角是主题色 `#4C9AFF`）、单击截出的尺寸 = 目标窗口 DWM 扩展边界、拖动截出的尺寸 ≈ 拖动矩形；脚本自己开/关一个标题唯一的 cmd 窗口并恢复 config | region_selector、capture_pipeline、宿主 `core/theme_color` |
+| `smoke_region_window.ps1` | 区域框选：悬停到目标窗口后选框吸附（脚本设非默认预设 `#BF5AF2`，截图像素抽检边框/折角是该主题色）、单击截出的尺寸 = 目标窗口 DWM 扩展边界、拖动截出的尺寸 ≈ 拖动矩形；脚本自己开/关一个标题唯一的 cmd 窗口并恢复 config | region_selector、capture_pipeline、宿主 `core/theme_color` |
 | `smoke_plugin_test.ps1` | `--test-plugin` 插件自检冒烟：`example_processor.dll` exit 0 且 JSON `result=pass`、`plugins` 数量 ≥ 2、`summary.fail=0`；不存在的 DLL 退出码 2 | 无（不需要交互桌面，也不读写用户 config） |
 | `e2e_hotkey_capture.ps1` | 常驻 + 配置里的现行截屏热键 `hotkey.main/capture` → 采集落盘（hotkey + capture.pipeline 插件 + 保存 串联；日志锚点 `[capture.pipeline] 已保存`） | hotkey/screen_capture/capture_pipeline/image_saver |
 | `e2e_clipboard.ps1` | 按现行热键 `hotkey.main/capture` 截图后，系统剪贴板里有一张图（CF_DIB） | clipboard |

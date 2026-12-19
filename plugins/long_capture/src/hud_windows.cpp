@@ -10,6 +10,10 @@
 // 绘制：GDI 双缓冲自绘（内存 DC + BitBlt）。缩略图是会话线程按 5Hz 生成的 RGBA
 // 预览，HUD 线程把它转成 32bpp DIB，再用 StretchBlt + HALFTONE 缩到预览框里。
 //
+// 配色：缩略图边框与「保存」按钮用 start() 传入的主题色（与选区外框同一个 0xRRGGBB）；
+// 「保存」按钮文字按背景相对亮度选黑/白，亮色主题（#34C759 / #FF9F0A 等）用黑字。
+// 取消按钮、告警/文字/背景/面板是固定的中性或语义色，不随主题色变化。
+//
 // 交互：
 //   · 「保存」「取消」按钮：WM_LBUTTONUP 命中后直接调用回调（回调只置原子标志）；
 //   · 拖动：背景区域按下后 SetCapture 手动搬窗口，松手前每一步都钳制在内容区外；
@@ -79,14 +83,51 @@ constexpr int kButtonNone = -1;
 constexpr int kButtonSave = 0;
 constexpr int kButtonCancel = 1;
 
-/** @brief 颜色（0xRRGGBB；GDI 用 RGB 宏）。 */
+/** @brief 固定的中性/语义色（GDI 用 RGB 宏）：不随宿主主题色 core/theme_color 变化。 */
 constexpr COLORREF kBackgroundColor = RGB(31, 33, 38);
 constexpr COLORREF kPanelColor = RGB(45, 48, 56);
-constexpr COLORREF kBorderColor = RGB(76, 154, 255);
 constexpr COLORREF kTextColor = RGB(236, 239, 244);
 constexpr COLORREF kWarningColor = RGB(255, 183, 77);
-constexpr COLORREF kSaveColor = RGB(76, 154, 255);
 constexpr COLORREF kCancelColor = RGB(72, 76, 84);
+/** @brief 取消按钮文字固定白色（取消底色固定深灰，不随主题色变化）。 */
+constexpr COLORREF kCancelTextColor = RGB(255, 255, 255);
+
+/**
+ * @brief 黑字相对白字对比度更高的背景相对亮度阈值。
+ *
+ * 与纯黑对比度 (L + 0.05) / 0.05 和与纯白对比度 1.05 / (L + 0.05) 相等时
+ * L = sqrt(1.05 × 0.05) - 0.05 ≈ 0.1791。
+ */
+constexpr double kBlackTextLuminanceThreshold = 0.1791;
+
+/** @brief 0xRRGGBB → COLORREF（GDI 的 RGB 宏是 0x00BBGGRR）。 */
+COLORREF toColorRef(std::uint32_t rgb) noexcept {
+    return RGB(static_cast<BYTE>((rgb >> 16) & 0xFFu), static_cast<BYTE>((rgb >> 8) & 0xFFu),
+               static_cast<BYTE>(rgb & 0xFFu));
+}
+
+/** @brief sRGB 分量（0..255）→ WCAG 相对亮度用的线性值（0..1）。 */
+double linearizeChannel(BYTE channel) {
+    const double value = static_cast<double>(channel) / 255.0;
+    return (value <= 0.04045) ? (value / 12.92) : std::pow((value + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * @brief 按背景相对亮度为按钮文字选黑/白，避免亮色主题上的白字看不清。
+ *
+ * 用 WCAG 相对亮度（人眼对绿色最敏感，不能拿 RGB 算术平均代替）分别算与纯黑/纯白
+ * 的对比度：亮度超过阈值时黑字对比度更高，否则白字更高。预设亮色 #34C759 / #FF9F0A
+ * 配白字对比度只有约 2:1，配黑字约 10:1；默认蓝 #4C9AFF 同样是黑字更清楚。
+ *
+ * @param[in] background 按钮背景色。
+ * @return 黑（0, 0, 0）或白（255, 255, 255）。
+ */
+COLORREF buttonTextColor(COLORREF background) {
+    const double luminance = 0.2126 * linearizeChannel(GetRValue(background)) +
+                             0.7152 * linearizeChannel(GetGValue(background)) +
+                             0.0722 * linearizeChannel(GetBValue(background));
+    return (luminance > kBlackTextLuminanceThreshold) ? RGB(0, 0, 0) : RGB(255, 255, 255);
+}
 
 /** @brief UTF-8 → UTF-16；非法字节由系统替换，不抛异常。 */
 std::wstring toWide(const std::string& utf8) {
@@ -232,6 +273,10 @@ struct Hud::Impl {
     ActionCallback onCancel = nullptr;
     void* user = nullptr;
 
+    // 主题色：start 传入的 0xRRGGBB 转成 COLORREF，缩略图边框与保存按钮共用；
+    // 回退只在会话读取配置处做一次，这里不设第二套默认值。
+    COLORREF themeColor = 0;
+
     std::thread thread;
     mutable std::mutex mutex;
     std::condition_variable readyCv;
@@ -287,7 +332,8 @@ struct Hud::Impl {
     void rebuildThumbDib();
     void releaseThumbDib();
     void paint();
-    void paintButton(HDC dc, const RECT& rect, const std::wstring& text, COLORREF color);
+    void paintButton(HDC dc, const RECT& rect, const std::wstring& text, COLORREF color,
+                     COLORREF textColor);
     RECT saveButtonRect() const;
     RECT cancelButtonRect() const;
     void forwardWheel(WPARAM wparam);
@@ -474,8 +520,8 @@ RECT Hud::Impl::cancelButtonRect() const {
     return RECT{save.right + gap, save.top, hudWidth - padding, save.bottom};
 }
 
-void Hud::Impl::paintButton(HDC dc, const RECT& rect, const std::wstring& text,
-                            COLORREF color) {
+void Hud::Impl::paintButton(HDC dc, const RECT& rect, const std::wstring& text, COLORREF color,
+                            COLORREF textColor) {
     HBRUSH brush = CreateSolidBrush(color);
     HPEN pen = CreatePen(PS_SOLID, 1, color);
     HGDIOBJ oldBrush = SelectObject(dc, brush);
@@ -488,7 +534,7 @@ void Hud::Impl::paintButton(HDC dc, const RECT& rect, const std::wstring& text,
     DeleteObject(pen);
 
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(255, 255, 255));
+    SetTextColor(dc, textColor);
     HGDIOBJ oldFont = SelectObject(dc, buttonFont);
     RECT textRect = rect;
     DrawTextW(dc, text.c_str(), -1, &textRect,
@@ -553,7 +599,7 @@ void Hud::Impl::paint() {
     HBRUSH panel = CreateSolidBrush(kPanelColor);
     FillRect(memory, &thumbRect, panel);
     DeleteObject(panel);
-    HPEN border = CreatePen(PS_SOLID, 1, kBorderColor);
+    HPEN border = CreatePen(PS_SOLID, 1, themeColor);
     HGDIOBJ oldPen = SelectObject(memory, border);
     HGDIOBJ oldBrush = SelectObject(memory, GetStockObject(NULL_BRUSH));
     Rectangle(memory, thumbRect.left, thumbRect.top, thumbRect.right, thumbRect.bottom);
@@ -614,8 +660,9 @@ void Hud::Impl::paint() {
         toWide((i18n != nullptr) ? i18n->tr("long.hud.save", "保存") : "保存");
     const std::wstring cancelText =
         toWide((i18n != nullptr) ? i18n->tr("long.hud.cancel", "取消") : "取消");
-    paintButton(memory, saveRect, saveText, kSaveColor);
-    paintButton(memory, cancelRect, cancelText, kCancelColor);
+    // 保存按钮用主题色，文字按底色亮度选黑/白；取消按钮保持固定深灰底白字，不随主题变化。
+    paintButton(memory, saveRect, saveText, themeColor, buttonTextColor(themeColor));
+    paintButton(memory, cancelRect, cancelText, kCancelColor, kCancelTextColor);
 
     BitBlt(windowDc, 0, 0, width, height, memory, 0, 0, SRCCOPY);
     SelectObject(memory, oldBitmap);
@@ -932,8 +979,8 @@ Hud::Hud() : m_impl(std::make_unique<Impl>()) {}
 Hud::~Hud() { stop(); }
 
 bool Hud::start(const ShotHostServices* host, const shot::I18n* i18n, const ScreenRect& content,
-                std::uintptr_t targetHwnd, ActionCallback onSave, ActionCallback onCancel,
-                void* user) {
+                std::uint32_t themeColorRgb, std::uintptr_t targetHwnd, ActionCallback onSave,
+                ActionCallback onCancel, void* user) {
     if (!m_impl) {
         return false;
     }
@@ -949,6 +996,7 @@ bool Hud::start(const ShotHostServices* host, const shot::I18n* i18n, const Scre
         m_impl->onSave = onSave;
         m_impl->onCancel = onCancel;
         m_impl->user = user;
+        m_impl->themeColor = toColorRef(themeColorRgb);
         m_impl->ready = false;
         m_impl->failed = false;
         m_impl->accepting = true;

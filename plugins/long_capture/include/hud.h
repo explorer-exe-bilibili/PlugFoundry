@@ -12,6 +12,8 @@
 //      与内容区至少留 12px），四周都放不下时**不建窗口**，由调用方降级成
 //      "只靠键盘 + 托盘气泡提示"；
 //    · 自绘状态行、5Hz 缩略图与「保存」「取消」按钮；
+//    · 主题色只用于主强调元素（缩略图边框、保存按钮底色；保存按钮文字按背景亮度选
+//      黑/白）；取消按钮与告警/文字/背景/面板保持固定的中性或语义色；
 //    · 鼠标滚轮转发给目标窗口，避免"滚到 HUD 上就不动了"；
 //    · 可拖动，但拖动时被钳制在内容区之外。
 // ============================================================================
@@ -59,19 +61,21 @@ public:
     /**
      * @brief 尝试在内容区之外摆放 HUD 并显示；放不下时不创建任何窗口。
      *
-     * @param[in] host        宿主服务表，HUD 只用来写日志；可为 nullptr。
-     * @param[in] i18n        语言表；可为 nullptr（按钮文案退回英文 key 的兜底文本）。
-     * @param[in] content     目标窗口客户区（物理像素屏幕坐标）；HUD 必须完全在它外面。
-     * @param[in] targetHwnd  目标窗口句柄（HWND 的整型形式），滚轮转发用。
-     * @param[in] onSave      点「保存」时回调；可为 nullptr。
-     * @param[in] onCancel    点「取消」时回调；可为 nullptr。
-     * @param[in] user        回传给上面两个回调的上下文。
+     * @param[in] host          宿主服务表，HUD 只用来写日志；可为 nullptr。
+     * @param[in] i18n          语言表；可为 nullptr（按钮文案退回英文 key 的兜底文本）。
+     * @param[in] content       目标窗口客户区（物理像素屏幕坐标）；HUD 必须完全在它外面。
+     * @param[in] themeColorRgb 主题色（0xRRGGBB）：缩略图边框与「保存」按钮共用，并与选区
+     *                          外框同色；由调用方从 `core/theme_color` 解析一次后传入。
+     * @param[in] targetHwnd    目标窗口句柄（HWND 的整型形式），滚轮转发用。
+     * @param[in] onSave        点「保存」时回调；可为 nullptr。
+     * @param[in] onCancel      点「取消」时回调；可为 nullptr。
+     * @param[in] user          回传给上面两个回调的上下文。
      * @return true = HUD 已显示；false = 四周都放不下（或建窗失败），调用方应降级。
      * @note 本方法阻塞到 HUD 线程完成建窗与摆放（毫秒级）。
      */
     bool start(const ShotHostServices* host, const shot::I18n* i18n, const ScreenRect& content,
-               std::uintptr_t targetHwnd, ActionCallback onSave, ActionCallback onCancel,
-               void* user);
+               std::uint32_t themeColorRgb, std::uintptr_t targetHwnd, ActionCallback onSave,
+               ActionCallback onCancel, void* user);
 
     /** @brief 让 HUD 线程退出、销毁窗口并注销窗口类；可重复调用。 */
     void stop();

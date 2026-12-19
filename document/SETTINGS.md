@@ -370,7 +370,7 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 | `logging.level` | ENUM `debug\|info\|warn\|error` | `info` | 立即 `spdlog::set_level`（host / plugin 两个 logger） |
 | `debug.console` | BOOL | `1` | 立即开/关控制台 sink（文件日志不受影响） |
 | `logging.file` | BOOL | `1` | 立即开/关文件 sink（`<dataPath>/logs/host.log`） |
-| `theme_color` | STRING `#RRGGBB`，`options` 是 6 个预设色（`#4C9AFF\|#34C759\|#FF9F0A\|#FF453A\|#BF5AF2\|#8E8E93`） | `#4C9AFF` | 只保存运行期值（落盘由配置目录负责）；区域框选覆盖层每次显示时用 `shot.host.config` 读它画边框/折角，配置项本身不触发重绘 |
+| `theme_color` | STRING `#RRGGBB`，`options` 是 6 个预设色（`#4C9AFF\|#34C759\|#FF9F0A\|#FF453A\|#BF5AF2\|#8E8E93`） | `#4C9AFF` | 只保存运行期值（落盘由配置目录负责），用于区域框选边框/折角、长截图外框与 HUD 主强调（缩略图边框、保存按钮）、设置页交互强调色；区域框选每次显示读一次、长截图每次会话读一次，设置页在 `start`/事件回调读快照并在应用后刷新；告警、成功、错误等语义色不跟随主题色 |
 
 `language` 的 ENUM 候选与显示名都来自**语言目录**（内置注册表 ∪ `@language/` 声明，
 `src/host/hostI18n.cpp`），不是硬编码在配置表里：

@@ -31,8 +31,8 @@ plugins/settings_ui/
 │   └── settings_dialog.h           # 内部头：原生文件/目录对话框（NFD）封装
 └── src/
     ├── plugin_entry.cpp            # 唯一导出符号 shot_module_entry + kEntries + ABI 胶水
-    ├── settings_window.cpp         # 生命周期 / GLFW 窗口 / 事件循环 / 事件队列 / 显示隐藏
-    ├── settings_graphics.cpp       # ImGui 后端 + 字体/DPI + 每帧渲染
+    ├── settings_window.cpp         # 生命周期 / GLFW 窗口 / 事件循环 / 事件队列 / 显示隐藏 / 主题色主线程快照
+    ├── settings_graphics.cpp       # ImGui 后端 + 字体/DPI + 主题强调色派生 + 每帧渲染
     ├── settings_geometry.cpp       # 窗口几何持久化 + 屏幕内 clamp
     ├── settings_icon.cpp           # Windows 窗口图标来源与刷新（与托盘同源；非 Windows 空操作）
     ├── settings_dialog.cpp         # nativefiledialog-extended 的封装与降级
@@ -106,15 +106,15 @@ POSIX 上仍需确认的点（都留了代码里的 `// TODO:`）：
 
 | 时机 | 插件做什么 |
 | --- | --- |
-| `init(self, host)` | 订阅 5 个主题（下表全部）；起 UI 线程，`glfwInit` 后建**隐藏**窗口 + GL 上下文 + ImGui，Windows 上同时按与托盘相同的来源设置窗口图标（§3.1）；返回 `0` 时已就绪 |
-| `settings.open` | 显示窗口（显示前按当前配置复核窗口图标，§3.1）+ 全量刷新模型（含重读 `update_status_list` 的「软件更新」区，§4.7；窗口已显示时只刷新，不重置位置） |
-| `config.applied` | 保存完成：结束"保存配置"等待；空闲时重建配置区（保留未应用的本地修改，见 §4）；按与托盘相同的口径重读 `tray.main/icon`，来源变了才切换窗口图标（§3.1） |
+| `init(self, host)` | 订阅 5 个主题（下表全部）；在宿主 main 线程读一次 `core/theme_color` 初始快照（§3.2）；起 UI 线程，`glfwInit` 后建**隐藏**窗口 + GL 上下文 + ImGui，Windows 上同时按与托盘相同的来源设置窗口图标（§3.1）；返回 `0` 时已就绪 |
+| `settings.open` | 显示窗口（显示前按当前配置复核窗口图标，§3.1，并重读主题色快照，§3.2）+ 全量刷新模型（含重读 `update_status_list` 的「软件更新」区，§4.7；窗口已显示时只刷新，不重置位置） |
+| `config.applied` | 保存完成：结束"保存配置"等待；空闲时重建配置区（保留未应用的本地修改，见 §4）；按与托盘相同的口径重读 `tray.main/icon`，来源变了才切换窗口图标（§3.1）；同时重读主题色快照（§3.2） |
 | `lists.changed` | `list == "update_status_list"` 时**只**重读更新状态快照并刷新「软件更新」区，不重建配置区、不碰未应用编辑（§4.7）；其它已知列表按 §6.1 刷新配置区（`config_list` 按 owner+id 合并回未应用修改）/ 插件表 / 脚本树 |
-| `lists.updated` | 写值结果：按同 `tag` 匹配本次提交；`ok=false` 的项标红显示 `reason`，然后自动进入 `lists.commit` |
+| `lists.updated` | 写值结果：按同 `tag` 匹配本次提交；`ok=false` 的项标红显示 `reason`，然后自动进入 `lists.commit`；收到事件时已刷新主题色快照（§3.2） |
 | `plugins.changed` | 整表重新枚举注册表与配置列表（节可能增删），把负载里的 `reason` 显示在对应行，结束"应用中…" |
 | 点击「检查更新」/ 条件动作按钮 | 只发布空负载的 `update.check` / `update.action`（经 `shot::EventBus`）：不直接调用 auto_update、不发 `lists.update` / `lists.commit`、不改本地模型；等 auto_update 更新 `update_status_list` 后的 `lists.changed` 回填（§4.7） |
 | 点击热键项的「录入…」/ 结束录入 | 发布 `hotkey.suspend` / `hotkey.resume`（空负载）：让 hotkey 插件撤销 / 恢复全局注册，避免录入时按到旧组合键先触发真实动作（见 §4.1） |
-| 窗口跨屏拖动 | GLFW `content scale` 回调置脏标记 → 下一帧从默认样式基线重算 `ScaleAllSizes` + `FontScaleMain`（运行中 150% ↔ 100% 自动重缩放，不累积）；`settings.open` 恢复几何到另一块屏时也会先按目标屏 DPI 重建，第一帧就是对的 |
+| 窗口跨屏拖动 | GLFW `content scale` 回调置脏标记 → 下一帧从默认样式基线重算 `ScaleAllSizes` + `FontScaleMain`（运行中 150% ↔ 100% 自动重缩放，不累积），并按已记住的主题色重放强调色调色板（§3.2）；`settings.open` 恢复几何到另一块屏时也会先按目标屏 DPI 重建，第一帧就是对的 |
 | X / Esc | 只隐藏窗口：点 X 清掉 GLFW 的 should-close 标记，Esc 由键盘回调置位后统一 `glfwHideWindow`；线程、窗口、GL 上下文全部保留（正在录入热键时 Esc 先取消录入、正在等待禁用确认时 Esc 先回退确认，见 §4.1 / §4.3） |
 | `host.shutdown` / `deinit` | 先退订事件总线，再让事件循环退出并 `join` UI 线程，最后销毁窗口（同时释放文件加载的自有图标句柄）、终止 GLFW |
 
@@ -159,6 +159,55 @@ Alt-Tab 的窗口图标设成和托盘相同的来源（实现：`src/settings_i
 - **非 Windows**：不设置窗口图标，沿用 GLFW / 桌面主题的默认窗口图标；
   `tray.main/icon` 是 Windows 专用的 `.ico` 配置，Linux / macOS 上忽略（`SettingsIcon::apply`
   空操作，不需要也不尝试加载 `.ico`）。
+
+### 3.2 主题强调色（`core/theme_color`）
+
+设置页的交互强调色跟随宿主配置 `core/theme_color`（合法值 `#RRGGBB`，宿主会规范成大写；
+默认 `#4C9AFF`），不再固定使用 ImGui 默认蓝。读取在 `src/settings_window.cpp` 的
+`captureHostThemeColor()`，规范化 / 调色板派生 / 写入在 `src/settings_graphics.cpp` 的
+`applyPendingThemeColor()` / `applyThemeColors()`；只改本插件自己 `ImGui::CreateContext()`
+出来的当前上下文的 `ImGuiStyle::Colors`，不调用 `StyleColors*`，不影响其它窗口。
+
+**生效时机**：
+
+- 插件 `init` → `start()` 在宿主 main 线程先读一次快照（隐藏窗口建好时就带主题色）；
+  `settings.open` 到达时再读一次，所以关窗再打开、或窗口隐藏期间配置被别处改过都会跟上；
+- 用户在设置页改主题色并点「应用」：宿主接受 `lists.update` 后（`lists.updated` 回调时
+  `core/theme_color` 已是新值）下一次 `drainEvents` 就换强调色，不必等重开设置页；
+  `config.applied`（落盘确认）以及 `lists.changed` / `plugins.changed` 到达时也会重读快照
+  （同一轮事件先在帧外写样式，再派发面板事件）。写入被拒绝 / 落盘失败但值已被宿主接受时，
+  强调色跟宿主运行期已生效的值一致，与 region_selector / long_capture 读到的配置同源；
+- 取消修改、或点「恢复全部默认」但还没点「应用」：只改本地编辑缓冲，强调色仍与宿主**已生效**
+  的配置一致；让宿主接受恢复默认的值（`#4C9AFF`）后强调色切回默认蓝；
+- 跨屏 DPI 变化 / `showWindow()` 里的 `refreshDpiScale()`：`applyContentScale()` 从
+  `baseStyle` 重建样式（这一步会把颜色还原成默认蓝）后，再按已记住的 `appliedThemeColor`
+  重放整个主题调色板，所以 DPI 重建不丢主题色；
+- 首帧前、`initImGui` / `drainEvents` / `renderFrame` 里的样式写入都在 UI 线程、`NewFrame`
+  之前（帧外）完成。
+
+**读取、回退与线程模型**：
+
+- `core/theme_color` 缺失、宿主没有配置服务（老宿主）→ `#4C9AFF`；不是严格的 `#RRGGBB`
+  （如旧配置里的 `red` / `#12345` / `#8E8E93AA`）→ 同样回退 `#4C9AFF`；大小写不敏感，
+  统一规范成大写后比较。设置页的颜色控件仍按 `config_list` 的已生效值显示（§4.2）。
+- 宿主 `shot.host.config` 底层读的是 `core::Config`：它**没有锁、只在宿主 main 线程**被
+  `lists.update` / `lists.commit` 改动，所以不能在 UI 线程直接调 `shot::Config` 读主题色。
+  `start()` 与事件总线回调都在宿主 main 线程：在那里读宿主配置并存入 `Impl` 的共享快照
+  （`mutex` 保护），UI 线程只消费这份字符串副本，绝不直接调宿主配置服务。（`settings_icon.cpp`
+  的图标配置读取是既有路径，未在本次主题色改动内。）
+
+**调色板派生（所有 6 个预设与任意 `#RRGGBB` 下可读）**：只改交互强调相关角色，窗口 / 弹出层 /
+输入框底色的常态、普通文字、表格行与语义状态色（`kToneSuccess` / `kToneWarning` /
+`kToneError` / `kToneNormal`，用于状态条、错误提示、更新状态语气色）保持不变：
+
+| 角色 | 派生方式 |
+| --- | --- |
+| 指示 / 前景强调：`CheckMark`、`SliderGrab` / `SliderGrabActive`（激活再提亮 18%）、`InputTextCursor`、`NavCursor`、`TextLink`、`SeparatorActive`、`TabSelectedOverline` / `TabDimmedSelectedOverline` | 用主题原色；若对深色窗口与默认输入底色的对比度不足 4.5:1（如纯黑 `#000000`），朝白色提亮到刚好达标，避免深色主题上看不见。`SeparatorHovered`（α 0.85）、`ResizeGrip` / `ResizeGripHovered`（α 0.32 / 0.80）/ `ResizeGripActive` 用同一前景色加不同透明度 |
+| 交互表面：`Button` / `ButtonHovered` / `ButtonActive`、`Header` / `HeaderHovered` / `HeaderActive`、`Tab` / `TabHovered` / `TabSelected` / `TabDimmed` / `TabDimmedSelected`、`TableHeaderBg`、`CheckboxSelectedBg`、`FrameBgHovered` / `FrameBgActive`、`TextSelectedBg` | **深色中性底 + 主题色薄染（不透明）**：常态 / 悬停 / 激活逐级加大混色比例，亮色（如 `#FF9F0A`、`#34C759`、纯白）自动收回混色，保证**白色正文对任一交互表面 ≥ 5:1**（WCAG AA 4.5:1 之上留 8 位量化余量），不会白字白底；很暗的主题色（如 `#000000`）下中性底仍让按钮 / 表头 / 页签有可见轮廓；主题色勾选线对 `CheckboxSelectedBg` / `FrameBgHovered` / `FrameBgActive` 以及滑块 / 光标对默认输入底色保持清晰（实测抽样均 ≥ 3.6:1）。`TextSelectedBg` 用不透明深色薄染，选中文本的白字仍可读 |
+
+未列出的角色（`WindowBg` / `PopupBg` / `FrameBg` / `Text` / `TextDisabled` / `Border` / 表体行等）
+不改；`kTone*` 常量未动。`Tab` / `TabDimmed` 只带很轻的主题倾向，`TabSelected` / `TabHovered`
+以及失焦时的 `TabDimmedSelected` 都覆盖，窗口失焦后选中页签不会变回默认蓝。
 
 ## 4. 表单与编辑模型
 
@@ -267,7 +316,9 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
    大写 `#RRGGBB`。
 
 所有改动只写本地 `ConfigItem`，仍然要点「应用」才走 §4 的 `lists.update` /
-`lists.commit`，不绕过现有提交路径。
+`lists.commit`，不绕过现有提交路径。主题强调色（§3.2）同样遵守这条边界：点色块、取色器
+实时预览、输入合法 hex、「恢复默认」都只改本地缓冲，强调色仍显示宿主已生效配置对应的颜色；
+宿主接受新值后强调色随之切换，点「取消」后下一次显示仍与已生效配置一致。
 
 边界：这是**设置页解释 `options`** 的又一种语义（与 `"hotkey"`、PATH 的
 `"directory"` 同一套约定），不新增 `SHOT_CONFIG_KIND_*`、不涨 ABI。插件只要在
@@ -480,6 +531,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 原生对话框只经 `settings_dialog` 一个模块 | 平台差异与库生命周期收在一处；设置页模型不需要知道窗口句柄 |
 | 热键录入用 `STRING + options="hotkey"`，不新增 kind / ABI | `options` 已经是"给设置页的交互提示"（PATH 就这么用）；新增一种控件只改设置页，插件只需在描述符写一个字符串（数据形状不进 ABI） |
 | 颜色控件用 `STRING + options` 以 `#` 开头，不新增 kind / ABI | 与热键同一套约定：预设值只是设置页的展示提示，存储值仍是 `#RRGGBB` 字符串；老宿主 / 老设置页按普通文本框渲染同一份值，配置无需迁移 |
+| 主题强调色由主线程快照驱动、在 UI 线程帧外写本上下文样式 | 宿主配置服务底层 `core::Config` 无锁且只在 main 线程读写，UI 线程不能直接调用；主线程在 `start()` 与总线回调里读 `core/theme_color`，共享快照加锁交给 UI 线程。派生只改交互强调色：亮色薄染保白色正文 ≥ 5:1，暗色前景提亮保 ≥ 4.5:1；不改背景 / 普通文本 / `kTone*`，也不动其它窗口的 ImGui 状态。写入 `lists.updated` 后即随已生效值刷新，`config.applied` 再确认 |
 | 录入用模态弹窗而不是行内按键捕获 | ImGui 模态窗天然独占鼠标与键盘导航，满足"录入期间其它控件不响应"；行内状态要自己挡导航焦点，容易误触别的控件 |
 | 结束录入一定发 `hotkey.resume`（含关窗 / 宿主退出） | 漏发会让 hotkey 插件的全局热键永久停在暂停状态；`resume` 是幂等的，多发明发都安全 |
 | 插件页树从 `plugin_list` 的 `role` / `consumes` / `interfaces` 现算 | 展示位置是派生数据、不是归属关系：同一提供者可被多条 pipeline 重复显示，但状态始终是同一个 `PluginRow`；只读投影，不进 ABI、宿主零改动 |
@@ -528,6 +580,8 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 录入中窗口被关闭 / 宿主退出 | 窗口层取消录入并补发 `hotkey.resume`，热键不会停在暂停状态 |
 | 旧配置里是非法热键字符串 | 原样显示、不做校验；重新录入一次即被规范化覆盖（解析仍归 hotkey 插件，注册时 warn 跳过） |
 | 旧配置里是非法主题色（不是 `#RRGGBB`） | 宿主 `set_config` 拒绝并保持默认色；设置页显示默认色。`config.json` 旧值不自动改写，用户重新选色并「应用」后才覆盖 |
+| 主题色配置缺失 / 宿主没有配置服务 / 不是 `#RRGGBB` | 设置页强调色回退默认 `#4C9AFF`（与宿主默认一致）；颜色控件仍按 `config_list` 已生效值显示，配置编辑与窗口渲染不受影响 |
+| 主题色很亮（`#34C759` / `#FF9F0A` / 纯白）或很暗（`#000000`） | 亮色：交互表面自动收回混色，白色正文仍 ≥ 5:1；暗色：指示 / 前景强调朝白色提亮到 ≥ 4.5:1，交互表面保留深色中性底轮廓；语义状态色不变 |
 | `update_status_list` 读不到 / 空 / 非 JSON / 非数组 / 没有合法对象 | 「软件更新」区块整块不显示、不占布局；配置区与其它功能照常，不报错不崩。非 JSON/非数组最多记一条中文 WARN（连续失败期间不重复刷日志，解析恢复后复位） |
 | `update_status_list` 条目缺字段 / 字段类型不对 | 按默认值：`state` 缺省 `idle`（界面「可检查更新」）、`action` 缺省 `none`（不显示动作按钮）、版本缺失显示「当前版本 未知」、`last_checked_at` 缺省 0（「从未检查」）、`progress` 缺失不显示百分比；未知 `state` 显示「未知的更新状态」，未知 `action` 不显示动作按钮 |
 | `last_checked_at` 为 0 / 负数 / 越界 / 本地时间转换失败 | 显示「从未检查」；有效值按本地时区 `YYYY-MM-DD HH:mm` 显示 |
@@ -605,6 +659,9 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 - [ ] 配置值仍然一律用字符串、没有跨边界传结构体/数字？
 - [ ] 不认识的 kind / 读不到的提供者仍然是安静跳过，而不是报错崩溃？
 - [ ] 收到 `lists.changed` / `config.applied` 才重建模型，没有在渲染循环里每帧读 `list_json`？
+- [ ] 主题强调色只在宿主 main 线程（`start()` / 总线回调）读 `core/theme_color`，UI 线程只消费加锁快照，没有在 UI 线程直接调 `shot::Config`？
+- [ ] 主题色缺失 / 非法回退 `#4C9AFF`；取消、恢复默认未应用、关窗再开、DPI 重建（`applyContentScale`）后强调色都与已生效配置一致？
+- [ ] 调色板只改交互强调角色，没改背景 / 普通文字 / `kTone*`，且亮色预设与任意 `#RRGGBB` 下按钮 / 表头 / 页签白字 ≥ 4.5:1、勾选 / 滑块清晰？
 - [ ] `lists.update` / `lists.commit` 都带本插件自增 `tag`，且只接受同 tag 的 `lists.updated`？
 - [ ] 未应用的本地修改在 `lists.changed` 刷新后仍然保留（按 owner+id 合并回脏值）？
 - [ ] 勾掉 `dependents` 非空的插件先弹确认、回退不发请求，弹窗期间刷新不会把该行重新勾上？

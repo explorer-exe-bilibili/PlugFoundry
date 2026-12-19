@@ -23,12 +23,17 @@
    进入选择模式。用户点选窗口（悬停吸附）或拖出区域后，收到 `region.selected`：
    `{"purpose":"long_capture","region":{x,y,width,height}}`（物理虚拟桌面像素）。
    60 秒没选、用户 Esc/右键（`cancelled:true`）或宿主退出都会回到空闲并提示。
-2. 把 region 加回虚拟桌面原点，得到绝对屏幕坐标的目标内容区；在内容区外摆 HUD
-   （右 → 左 → 下 → 上，与内容区留 12px、完全落在工作区内）；四周都放不下就不建
-   窗口，降级为托盘气泡提示。
-   同时在目标内容区**外侧**画一圈 2px 的主题色边框（宿主配置 `core/theme_color`，
-   缺失/非法时回退 `#4C9AFF`，与 `region_selector` 一致），让用户看清"正在截哪一块"；
-   边框不占内容区、不参与抓取，抓帧结束时立即销毁。
+2. 把 region 加回虚拟桌面原点，得到绝对屏幕坐标的目标内容区。**先读取并解析一次**
+   宿主配置 `core/theme_color`（`#RRGGBB`，`#` 可省略；缺失/非法时回退 `#4C9AFF`，
+   与 `region_selector` 同一解析规则），同一个 0xRRGGBB 同时用于：
+   - 选区外框：在内容区**外侧**画一圈 2px 的主题色边框，不占内容区、不参与抓取，
+     抓帧结束时立即销毁，让用户看清"正在截哪一块"；
+   - HUD 主强调元素：缩略图边框与「保存」按钮底色；「保存」按钮文字按背景相对亮度
+     选黑/白（`#34C759` / `#FF9F0A` 等亮色用黑字），避免亮色主题上白字看不清。
+   每个会话只读、只解析这一次，外框、缩略图边框、保存按钮三处同色；HUD 的取消按钮
+   （固定深灰底白字）、告警与状态文字、背景与面板保持现有的固定中性/语义色，不跟随
+   主题色。同时在内容区外摆 HUD（右 → 左 → 下 → 上，与内容区留 12px、完全落在
+   工作区内）；四周都放不下就不建窗口，降级为托盘气泡提示。
 3. 注册会话按键 Enter / Esc（失败退回 `WH_KEYBOARD_LL`），开始循环：
    - `ScreenGrabber` 用 `GetDC(NULL)` + `BitBlt` 直接抓目标区域，BGRA → RGBA 进内存；
    - **不落盘、不发 `capture.request`、不发 `capture.done`**；
@@ -97,6 +102,11 @@
 - 无边框置顶工具窗：`WS_POPUP` + `WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE`；
   点击按钮不抢焦点，目标窗口保持前台，用户可以继续滚动。
 - 自绘：标题、缩略图（`StretchBlt` + `HALFTONE`）、状态行/告警行、「保存」「取消」。
+- 配色：主强调元素跟随宿主 `core/theme_color`——缩略图边框与「保存」按钮底色都用
+  **会话开始时解析一次**的主题色（缺失/非法回退 `#4C9AFF`，与选区外框同一个
+  0xRRGGBB）；「保存」按钮文字按背景 WCAG 相对亮度选黑/白，亮色主题（如 `#34C759`、
+  `#FF9F0A`）用黑字。取消按钮保持固定深灰底白字，告警行、状态文字、背景与面板色
+  是固定中性/语义色，不随主题色变化。
 - 拖动：背景区域按下后手动搬窗口；每一步都钳制在内容区外且完全落在工作区内。
 - 选择结果只有区域、没有窗口句柄，所以 HUD 的滚轮转发自动跳过（`targetHwnd = 0`）；
   HUD 本来就在内容区外，用户滚动时鼠标应在内容上。
@@ -181,6 +191,6 @@ bash tools/verify/build.sh --target long_capture
 | `src/long_image_saver.cpp` | stb_image_write 编码 PNG（系统图片目录回退、UTF-8 路径、唯一文件名） |
 | `src/long_capture_config.cpp` | `algorithm` / `max_height` 配置项 |
 | `src/border_window_windows.cpp` | 选区外圈的主题色边框（置顶、点击穿透、`SetWindowRgn` 只留 2px 描边） |
-| `src/hud_windows.cpp` | HUD 窗口线程、GDI 绘制、按钮/拖动/滚轮 |
+| `src/hud_windows.cpp` | HUD 窗口线程、GDI 绘制（主题色强调 + 固定语义色）、按钮/拖动/滚轮 |
 | `src/global_keys_windows.cpp` | 会话内 RegisterHotKey、低级键盘钩子 |
 | `src/tray_hint_windows.cpp` | 托盘气泡提示 |

@@ -492,7 +492,7 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
 | `e2e_clipboard.ps1` | 截图后系统剪贴板里有一张图（CF_DIB） |
 | `smoke_settings_i18n.ps1` | 多语言：`core/language=en-US` / `zh-CN` 两次启动设置页，标题/截图/日志锚点（`界面语言 = <tag>`），备份恢复 config |
 | `smoke_i18n_translator.ps1` | 外部语言包：翻译插件扫描官方/用户目录，`@language/` 与 `target` 条目、用户包优先级、坏包只 WARN（与翻译插件同期新增） |
-| `smoke_region_window.ps1` | 区域框选：悬停窗口吸附、单击截窗口（尺寸 = DWM 扩展边界）、拖动选区尺寸、边框/折角主题色（像素抽检）；自己开关目标窗口并恢复 config |
+| `smoke_region_window.ps1` | 区域框选：悬停窗口吸附、单击截窗口（尺寸 = DWM 扩展边界）、拖动选区尺寸、边框/折角主题色（脚本设非默认 `#BF5AF2` 做像素抽检）；自己开关目标窗口并恢复 config |
 | `smoke_plugin_test.ps1` | 插件自检：`--test-plugin` 对 `example_processor.dll` exit 0、JSON `result=pass`、plugins ≥ 2；负例（不存在的 DLL）exit 2。**唯一不杀宿主、不碰用户 config 的脚本** |
 
 脚本插件与插件热重扫**没有独立的冒烟脚本**（本轮也没新增）：脚本宿主用

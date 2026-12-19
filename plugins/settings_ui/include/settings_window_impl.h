@@ -56,6 +56,9 @@ inline constexpr int kMinimumWindowWidth = 560;
 /** @brief 窗口允许缩到的最小高度。 */
 inline constexpr int kMinimumWindowHeight = 420;
 
+/** @brief 主题强调色的默认值：core/theme_color 缺失、非法或读不到时回退到它（与宿主一致）。 */
+inline constexpr char kDefaultThemeColorHex[] = "#4C9AFF";
+
 /** @brief 队列里的一个事件：主题名 + 负载字节（总线负载在上限 64 KiB 以内）。 */
 struct QueuedEvent {
     std::string name;
@@ -83,6 +86,13 @@ struct SettingsWindow::Impl {
     bool acceptingEvents = false;  // start 成功拉起线程后为 true；stop 一开始就置 false
     bool glfwInitialized = false;  // 任意线程据此判断能否 glfwPostEmptyEvent 唤醒
     bool quitRequested = false;    // stop()/host.shutdown 要求事件循环退出
+
+    // ---- 主题强调色快照（主线程读宿主配置写、UI 线程消费） ----
+    // 宿主配置服务底层读的是 core::Config：它没有锁、只在宿主 main 线程被 lists.update /
+    // lists.commit 改动，所以 UI 线程不能直接调 shot::Config 读 core/theme_color。主线程在
+    // start() 与事件总线回调里把当前值存成快照（mutex 保护），UI 线程只消费这份副本。
+    std::string requestedThemeColor = kDefaultThemeColorHex;
+    bool themeColorRequested = false;  // 主线程置位；UI 线程取走后清零
 
     // ---- start() 与 UI 线程之间的"窗口 + ImGui 就绪了没有"握手 ----
     std::mutex readyMutex;
@@ -115,6 +125,8 @@ struct SettingsWindow::Impl {
     ImGuiStyle baseStyle;       // 未缩放的默认样式（CreateContext 之后、缩放之前）
     float contentScale = 1.0f;  // 已经应用到 style 的 content scale
     bool dpiScaleDirty = false; // content scale 回调置位；下一帧 / 下次显示时重建
+    // 已经应用到本窗口 ImGui 上下文的主题色（规范化大写 #RRGGBB）；只在 UI 线程访问。
+    std::string appliedThemeColor;
 
     // ---- 生命周期与事件循环（settings_window.cpp） ----
     ~Impl();  // 定义在 .cpp：unique_ptr<shot::I18n> 析构需要完整的 shot::I18n
@@ -133,6 +145,19 @@ struct SettingsWindow::Impl {
      * apply_stored，建窗那一刻未必读得到已存配置；来源没变时 SettingsIcon 不会重设图标。
      */
     void refreshWindowIcon();
+
+    // ---- 主题强调色（settings_window.cpp 读宿主 / settings_graphics.cpp 应用） ----
+    /**
+     * @brief 在宿主 main 线程读取 core/theme_color 并写入共享快照（mutex 保护）。
+     *
+     * 宿主配置服务底层读的是 core::Config（无锁、只在宿主 main 线程读写），所以只允许在
+     * 插件 init 的 start() 与事件总线回调里调用；绝不能在 UI 线程上直接调宿主配置服务。
+     */
+    void captureHostThemeColor();
+    /**
+     * @brief UI 线程消费主线程留下的最新主题快照；规范化失败回退默认色，变化才改样式。
+     */
+    void applyPendingThemeColor();
 
     /**
      * @brief 按当前界面语言刷新窗口标题（任务栏/窗口管理器中可见）。
@@ -171,6 +196,13 @@ struct SettingsWindow::Impl {
     bool initImGui();
     void loadFonts();
     void applyContentScale();
+    /**
+     * @brief 把当前主题色派生出的强调色调色板写入 style（只在 UI 线程、帧外调用）。
+     *
+     * 只写 CheckMark / SliderGrab / Button* / Header* / Tab* 等交互强调色，不动背景、
+     * 普通文字与语义状态色；交互表面以白色正文为前景至少 5:1，任意 #RRGGBB 下都可读。
+     */
+    void applyThemeColors(ImGuiStyle& style) const;
     void refreshDpiScale();
     float queryContentScale() const;
     void shutdownGraphics();

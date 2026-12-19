@@ -1,5 +1,49 @@
 # 更新日志
 
+## 未发布 — 2026-12-19（主题色接入长截图 HUD 与设置页强调色）
+
+> 版本仍为 **0.3.0**；本次不新增 ABI/宿主服务，只在第一方插件内补齐 `core/theme_color` 的使用。
+
+### 新增 / 行为
+
+- **长截图 HUD 跟随主题色**（`plugins/long_capture`）：
+  - 会话在创建 HUD 与外框前只读取、解析一次 `core/theme_color`（缺失/非法回退 `#4C9AFF`），
+    同一个 `0xRRGGBB` 用于选区外框、HUD 缩略图边框与「保存」按钮底色；
+  - 「保存」按钮文字按背景 WCAG 相对亮度选黑/白（`#34C759` / `#FF9F0A` 等亮色自动用黑字），
+    避免亮色主题上白字不可读；取消按钮、告警/状态文字、背景/面板等语义或中性色保持固定；
+  - `Hud::start` 接口增加颜色参数，调用点/实现/README 已同步。
+- **设置页交互强调色跟随主题色**（`plugins/settings_ui`）：
+  - 主线程在 `start()` 与事件总线回调读取 `core/theme_color` 写入加锁快照，UI 线程只消费
+    快照（不在 UI 线程直接读无锁的 `core::Config`）；`settings.open`、`lists.updated`、
+    `config.applied` 等到达后刷新，点「应用」被宿主接受后强调色即时切换；
+  - 调色板只改交互角色：勾选、滑块、输入光标/链接、页签选中/悬停、按钮、表头、选择态；
+    指示色用主题原色（暗色自动提亮到 ≥4.5:1），交互表面用深色中性底薄染主题色并保证
+    白色正文 ≥5:1；亮色预设/纯白/纯黑与任意 `#RRGGBB` 均保持可读；
+  - 背景、普通文字与 `kToneSuccess`/`kToneWarning`/`kToneError` 语义状态色未改；DPI 变化
+    从 `baseStyle` 重建样式后重放强调色；取消修改或未应用只改本地缓冲，不影响已生效颜色；
+  - 更新 `plugins/settings_ui/README.md` 与 `plugins/long_capture/README.md`。
+
+### 验证（本机）
+
+- `bash tools/verify/build.sh --clean-first` 全量重建 **exit 0**；全部 15 个插件产物
+  `--test-plugin` **PASS**（fail 0）。
+- `smoke_settings.ps1` **8/8**、`smoke_settings_i18n.ps1` **13/13**（Windows PowerShell 5.1）。
+- `smoke_region_window.ps1` 改为使用**非默认预设 `#BF5AF2`** 做像素抽检：**11/11** 通过
+  （悬停吸附/单击截窗口/拖动选区/主题色边框与折角）。
+- 真实宿主隔离配置（`#BF5AF2`）截图验收：
+  - 设置页日志 `settings_ui：主题强调色 #BF5AF2`，截图
+    `build/verify/theme_settings_purple.png` 中选中页签下划线、表头/勾选与预设色块选中态
+    均为紫色，白字可读；`build/verify/theme_settings_iso` 为隔离数据目录；
+  - 长截图真实会话日志 `HUD 位置…` / `HUD 已显示` / `选区边框…颜色 #BF5AF2`，
+    截图 `build/verify/theme_long_hud_purple.png` 中选区外框、HUD 缩略图边框、保存按钮
+    为紫色，「保存」为黑字、「取消」保持深灰底白字；会话以 Esc 取消，未落盘。
+
+### 文档同步
+
+- `README.md`、`README.en.md` 更新主题色适用界面；`document/SETTINGS.md` 更新 `theme_color`
+  说明；`tools/verify/README.md`、`AGENTS.md` 同步区域冒烟的非默认主题色；
+  `plugins/long_capture/README.md`、`plugins/settings_ui/README.md` 由实现轮同步。
+
 ## 清理轮 — 2026-12-19（P0 文档/死代码清理与 M-01..M-05 迁移层删除）
 
 > 用户确认当前**没有真实用户、无迁移成本**并明确授权删除旧兼容迁移层。本轮不新增功能、

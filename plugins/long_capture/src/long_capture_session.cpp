@@ -159,11 +159,19 @@ void LongCapture::runSession() {
     log.info(std::string("[long_capture] 位移估计算法：") + algorithmName +
              "（可选 hash|correlate|phase，见插件 README）");
 
+    // 主题色：每个会话只在建 HUD/边框前读并解析一次 core/theme_color（与 region_selector
+    // 同一格式、同一默认色），缺失或非法时回退 #4C9AFF。同一个 0xRRGGBB 同时交给 HUD
+    // （缩略图边框与保存按钮）和选区外框，三处颜色天然一致；不各自读取、不设两套回退。
+    const std::string themeColorText =
+        shot::Config(m_host).getString("core/theme_color", kDefaultThemeColorHex);
+    const std::uint32_t themeColorRgb =
+        parseThemeColorRgb(themeColorText, kDefaultThemeColorRgb);
+
     Hud hud;
     // targetHwnd = 0：选择结果只有区域，没有窗口句柄；HUD 的滚轮转发会自动跳过。
     // HUD 仍摆在内容区之外，放不下就不显示（由 Hud::start 内部判断）。
-    const bool hudReady = hud.start(m_host, m_i18n.get(), content, 0, &LongCapture::onHudSave,
-                                    &LongCapture::onHudCancel, this);
+    const bool hudReady = hud.start(m_host, m_i18n.get(), content, themeColorRgb, 0,
+                                    &LongCapture::onHudSave, &LongCapture::onHudCancel, this);
     if (hudReady) {
         hud.setStatus(localized("long.hud.waiting", "等待画面…"), "");
     } else {
@@ -173,12 +181,10 @@ void LongCapture::runSession() {
                      "请滚动窗口内容；Enter 保存 / Esc 取消");
     }
 
-    // 选区外圈的主题色边框：让用户看清"正在截哪一块"。颜色来自宿主设置
-    // core/theme_color（与 region_selector 同一格式、同一默认色），缺失或非法时回退默认色。
-    const std::string themeColorText =
-        shot::Config(m_host).getString("core/theme_color", kDefaultThemeColorHex);
+    // 选区外圈的主题色边框：与 HUD 共用上面解析出的同一个颜色（不重复读配置），
+    // 让用户看清"正在截哪一块"。
     BorderWindow border(m_host);
-    if (!border.start(content, parseThemeColorRgb(themeColorText, kDefaultThemeColorRgb))) {
+    if (!border.start(content, themeColorRgb)) {
         // 边框只是视觉提示，失败不影响采集与会话。
         log.warn("[long_capture] 选区边框不可用，继续会话（HUD/按键不受影响）");
     }
