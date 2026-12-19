@@ -86,13 +86,17 @@ if (Test-Path -LiteralPath $FilesDir) {
     Write-Warning "bin 下没有 files\，发行包不含外部语言包目录"
 }
 
-# --- 2b. scripts\（0.3.0 Lua 示例脚本）-----------------------------------------
-$ScriptsDir = Join-Path $BinFull 'scripts'
-if (Test-Path -LiteralPath $ScriptsDir) {
-    Copy-Item -LiteralPath $ScriptsDir -Destination $Stage -Recurse -Force
-} else {
-    Write-Warning "bin 下没有 scripts\，发行包不含 Lua 示例脚本"
+# --- 2b. scripts\（0.3.0 Lua 示例脚本，取权威源 tools\plugin_sdk\scripts）--------
+# 不能从 build\...\bin\scripts 取：那是开发期手工拷贝，可能遗留旧命名；发布包必须与
+# SDK 的 scripts/ 和仓库 tools\plugin_sdk\scripts 一致。
+$ScriptsDir = Join-Path $RepoRoot 'tools\plugin_sdk\scripts'
+if (-not (Test-Path -LiteralPath $ScriptsDir)) {
+    throw "找不到 tools\plugin_sdk\scripts\，无法打入 Lua 示例脚本，拒绝打包"
 }
+if (@(Get-ChildItem -LiteralPath $ScriptsDir -Directory).Count -eq 0) {
+    throw "tools\plugin_sdk\scripts\ 下没有示例目录，拒绝打包"
+}
+Copy-Item -LiteralPath $ScriptsDir -Destination $Stage -Recurse -Force
 
 # --- 3. plugins\（平铺插件 DLL + 包目录插件）----------------------------------
 $PluginsDir = Join-Path $BinFull 'plugins'

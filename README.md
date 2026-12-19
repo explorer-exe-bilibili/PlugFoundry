@@ -521,7 +521,7 @@ SCREENSHOT_API const ShotModule* shot_module_entry(void);
 ```
 
 - **目录**：默认是 `<exe 目录>/scripts`（Windows 便携包是与 `PlugFoundry.exe` 同级的 `scripts/`；
-  从构建树运行时 exe 在 `bin/`，所以是 `bin/scripts/`；插件 DLL 在 `bin/plugins/` 时自动上跳一层）；
+  从构建树运行时 exe 在 `bin/`，所以是 `bin/scripts/`（构建树不会自动拷示例，需自行从 `tools/plugin_sdk/scripts/` 复制或设环境变量）；插件 DLL 在 `bin/plugins/` 时自动上跳一层）；
   环境变量 `PLUGFOUNDRY_SCRIPTS_DIR` 可覆盖（测试/自定义位置）。
 - **processor 脚本**：metadata 写 `"provides": ["shot.image_processor"]`，`main.lua` 定义
   `function process(img) ... end`。`script.host` 对宿主只暴露**一张** `shot.image_processor`

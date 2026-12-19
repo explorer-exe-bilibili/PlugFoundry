@@ -567,8 +567,9 @@ plugin (id `script.host`, `role: "script_host"`) embeds a Lua 5.5 interpreter an
 ```
 
 - **Directory**: defaults to `<exe dir>/scripts` (in the Windows portable package this is `scripts/`
-  next to `PlugFoundry.exe`; in the build tree the exe is in `bin/`, so it is `bin/scripts/`; when the
-  plugin DLL lives in `bin/plugins/` the host goes one level up); the
+  next to `PlugFoundry.exe`; in the build tree the exe is in `bin/`, so it is `bin/scripts/` — the
+  build tree does not copy the examples automatically, copy them from `tools/plugin_sdk/scripts/` or
+  set the environment variable; when the plugin DLL lives in `bin/plugins/` the host goes one level up); the
   `PLUGFOUNDRY_SCRIPTS_DIR` environment variable overrides it (tests / custom locations).
 - **Processor scripts**: metadata `"provides": ["shot.image_processor"]` and a global
   `function process(img) ... end`. `script.host` exposes **one** `shot.image_processor` table
