@@ -103,18 +103,6 @@ std::vector<PackLocation> PackDirs::resolve(const std::string& configured) {
     }
     std::filesystem::path userDir = defaultUserDirectory();
     if (!userDir.empty()) {
-        // 旧版本的用户语言包目录（%LOCALAPPDATA%\\plugin-shot\\langs）：宿主启动时会把
-        // 整个旧数据目录一次性迁移到 PlugFoundry；迁移失败或用户手工保留旧目录时这里
-        // 仍要能扫到，否则升级后用户自装的语言包会"消失"。新目录存在时只扫新目录，
-        // 避免同一个包被扫两遍（同 priority 后到者胜，重复只会让来源说明变糊）。
-        std::error_code targetError;
-        if (!std::filesystem::is_directory(userDir, targetError)) {
-            const std::filesystem::path legacyDir = legacyUserDirectory();
-            std::error_code legacyError;
-            if (!legacyDir.empty() && std::filesystem::is_directory(legacyDir, legacyError)) {
-                userDir = legacyDir;
-            }
-        }
         locations.push_back(PackLocation{userDir, kUserPriority, "用户"});
     }
     return locations;
@@ -197,27 +185,6 @@ std::filesystem::path PackDirs::defaultUserDirectory() {
 #endif
 }
 
-std::filesystem::path PackDirs::legacyUserDirectory() {
-#if defined(_WIN32)
-    PWSTR raw = nullptr;
-    if (SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &raw))) {
-        const std::filesystem::path base(raw);
-        ::CoTaskMemFree(raw);
-        return base / "plugin-shot" / "langs";
-    }
-    const char* localAppData = std::getenv("LOCALAPPDATA");
-    if (localAppData != nullptr && localAppData[0] != '\0') {
-        return fromUtf8(localAppData) / "plugin-shot" / "langs";
-    }
-    return {};
-#else
-    const char* home = std::getenv("HOME");
-    if (home != nullptr && home[0] != '\0') {
-        return std::filesystem::path(home) / ".plugin-shot" / "langs";
-    }
-    return {};
-#endif
-}
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif

@@ -1,14 +1,14 @@
 // 灰度：mode 选算法，strength 控制混合强度。
 //
-//   mode = luma    : Y = 0.299R + 0.587G + 0.114B（BT.601，×256 定点）
-//   mode = average : (B + G + R) / 3
+//   mode = mode.luma    : Y = 0.299R + 0.587G + 0.114B（BT.601，×256 定点）
+//   mode = mode.average : (B + G + R) / 3
 //   strength 0..100: 0 = 原图，100 = 完全灰度
 //
 // 只在 channels == 4（BGRA8）时生效，A 通道原样保留。
 //
 // 配置项的 label/tooltip 写的是语言表 key（文案本体在本包共用的
 // plugin_entry.cpp kLangTables 里）：设置页按 display(owner, key) 解析，ENUM 的
-// 存储值 luma / average 属于技术值，保持不翻译。
+// 存储值 mode.luma / mode.average 属于技术值，保持不翻译。
 
 #include <cstdio>
 #include <cstdlib>
@@ -164,12 +164,12 @@ std::int32_t grayscale_set_config(void* self, const char* key, const char* value
         return -1;
     }
     if (std::strcmp(key, kKeyMode) == 0) {
-        // 新键（mode.luma / mode.average）与旧配置里的裸值（luma / average）都接受。
-        if (std::strcmp(value, "mode.luma") == 0 || std::strcmp(value, "luma") == 0) {
+        // 只接受带命名空间的现行值；裸技术名（luma / average）不再兼容。
+        if (std::strcmp(value, "mode.luma") == 0) {
             state->use_luma = true;
             return 0;
         }
-        if (std::strcmp(value, "mode.average") == 0 || std::strcmp(value, "average") == 0) {
+        if (std::strcmp(value, "mode.average") == 0) {
             state->use_luma = false;
             return 0;
         }

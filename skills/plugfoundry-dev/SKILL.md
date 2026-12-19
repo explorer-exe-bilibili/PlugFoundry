@@ -145,11 +145,9 @@ g++ --version            # 路线 1/2：GCC 14.x 最佳
 # URL:  https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-sdk-<ver>-win64.zip
 ```
 
-> 环境变量新名 `PLUGFOUNDRY_SDK_ROOT` / `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`；
-> 0.3.0 前的旧名 `PLUGIN_SHOT_SDK` / `PLUGIN_SHOT_SCRIPTS_DIR` / `PLUGIN_SHOT_DATA_DIR`
-> 过渡期仍被宿主识别，但新脚本、新配置一律写 `PLUGFOUNDRY_*`。
-> 资产名以 0.3.0 为界：更早 release 上的 `plugin-shot-sdk-*` 旧资产名不再使用，
-> `examples/fetch.ps1|fetch.sh` 会在新名失败时回退旧名。
+> 环境变量只用 `PLUGFOUNDRY_SDK_ROOT` / `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`；
+> 资产名固定为 `plugfoundry-sdk-<ver>-win64.zip` 等现行名称；`examples/fetch.ps1|fetch.sh`
+> 只使用现行环境变量（`PLUGFOUNDRY_FETCH_*`）与现行资产名，下载失败直接报错，不回退旧名。
 
 1. 解析版本：`manifest.json` 的 `sdk_version`，或用户指定版本；**不要猜文件名**。
 2. 下载后**先校验 sha256 再解压**（Windows `Get-FileHash -Algorithm SHA256`，Linux

@@ -59,7 +59,6 @@
 // ---- 依赖管理宏 ----
 #cmakedefine USE_VCPKG
 #cmakedefine USE_SYSTEM_DEPS
-#cmakedefine USE_MIXED_LINKING
 
 // ---- 便捷宏 ----
 #define VERSION_NUMBER        (VERSION_MAJOR * 10000 + VERSION_MINOR * 100 + VERSION_PATCH)

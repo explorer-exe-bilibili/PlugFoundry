@@ -116,12 +116,6 @@ else()
     endif()
 endif()
 
-set(USE_MIXED_LINKING FALSE)
-if(WIN32 AND VCPKG_TARGET_TRIPLET MATCHES "static-dynamic-ffmpeg")
-    message(STATUS "Using mixed linking: Static libraries + Dynamic FFMPEG")
-    set(USE_MIXED_LINKING TRUE)
-endif()
-
 if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     if(DEFINED ENV{VCPKG_ROOT})
         message(STATUS "Using VCPKG_ROOT: $ENV{VCPKG_ROOT}")

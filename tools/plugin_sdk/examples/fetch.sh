@@ -4,8 +4,8 @@
 #
 #  默认 -Source release：从 GitHub Release 下载 plugfoundry-sdk-<ver>-win64.zip，
 #  解压出 examples/<name>（C++ 示例工程）或 scripts/<name>（Lua 脚本插件）；
-#  0.3.0 起的 release 用新资产名，更早的 release 只有旧名 plugin-shot-sdk-*，
-#  脚本会在新名下载失败时自动回退（并在输出里说明用的是旧资产名）；
+#  只使用这一现行资产名，下载失败直接报错，不改用旧资产名；
+#
 #  -Source repo：从 codeload 下载 main 分支 tar.gz，只抽
 #  <repo>/tools/plugin_sdk/examples/<name>/ 或 tools/plugin_sdk/scripts/<name>/。
 #
@@ -38,9 +38,8 @@ REF="main"
 FORCE=0
 
 # 下载基址：默认官方 GitHub；测试/内网镜像可用环境变量覆盖（行为与线上一致）。
-# 旧环境变量名（0.3.0 改名前的 PLUGIN_SHOT_FETCH_*）只做兼容回退；新配置一律用 PLUGFOUNDRY_*。
-RELEASE_BASE="${PLUGFOUNDRY_FETCH_RELEASE_BASE:-${PLUGIN_SHOT_FETCH_RELEASE_BASE:-https://github.com}}"
-CODELOAD_BASE="${PLUGFOUNDRY_FETCH_CODELOAD_BASE:-${PLUGIN_SHOT_FETCH_CODELOAD_BASE:-https://codeload.github.com}}"
+RELEASE_BASE="${PLUGFOUNDRY_FETCH_RELEASE_BASE:-https://github.com}"
+CODELOAD_BASE="${PLUGFOUNDRY_FETCH_CODELOAD_BASE:-https://codeload.github.com}"
 RELEASE_BASE="${RELEASE_BASE%/}"
 CODELOAD_BASE="${CODELOAD_BASE%/}"
 
@@ -230,24 +229,15 @@ cleanup() { rm -rf "$TMP_ROOT"; }
 trap cleanup EXIT
 
 if [ "$SOURCE" = "release" ]; then
-    # 资产名迁移：0.3.0 起是 plugfoundry-sdk-*；更早的 release（<= 0.2.0）只有旧名
-    # plugin-shot-sdk-*。先试新名，下载失败再回退旧名，并在输出里写明用的是旧资产。
+    # 资产名固定为现行命名 plugfoundry-sdk-*；不再回退 0.3.0 之前的旧资产名。
     ZIP_NAME="plugfoundry-sdk-$VERSION-win64.zip"
     BASE_URL="$RELEASE_BASE/$REPO/releases/download/v$VERSION/$ZIP_NAME"
     ZIP_PATH="$TMP_ROOT/$ZIP_NAME"
     SHA_PATH="$ZIP_PATH.sha256"
     echo "[fetch] 下载 $BASE_URL"
     if ! download "$BASE_URL" "$ZIP_PATH"; then
-        LEGACY_NAME="plugin-shot-sdk-$VERSION-win64.zip"
-        LEGACY_URL="$RELEASE_BASE/$REPO/releases/download/v$VERSION/$LEGACY_NAME"
-        echo "[fetch] 新资产名不可用，回退旧资产名 $LEGACY_NAME（0.2.0 及更早的 release 用旧名）" >&2
-        echo "[fetch] 下载 $LEGACY_URL"
-        ZIP_NAME="$LEGACY_NAME"
-        BASE_URL="$LEGACY_URL"
-        ZIP_PATH="$TMP_ROOT/$ZIP_NAME"
-        SHA_PATH="$ZIP_PATH.sha256"
-        download "$BASE_URL" "$ZIP_PATH" ||
-            die "无法下载 SDK 核心包。离线时不能用 -Source release；请改用 -Source repo，或直接复制本机 SDK 的 examples/<name>。"
+        die "无法下载 SDK 核心包（$BASE_URL）。当前离线/无网络时不能用 -Source release；请改用 -Source repo，" \
+            "或直接复制本机 SDK 的 examples/<name>。"
     fi
     download "$BASE_URL.sha256" "$SHA_PATH" 2>/dev/null || echo "[fetch] 警告：.sha256 下载失败，跳过哈希校验" >&2
     verify_sha256 "$ZIP_PATH" "$SHA_PATH"

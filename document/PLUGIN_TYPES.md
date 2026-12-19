@@ -165,7 +165,7 @@ Lua 脚本示例条目（`type` 是 `script_processor` / `script_action`，`path
 DSH 在写插件前先按顺序找一个可用的 SDK：
 
 ```bash
-# 1) 用户/环境变量显式指定（0.3.0 改名：旧文档里的 PLUGIN_SHOT_SDK 即这个环境变量）
+# 1) 用户/环境变量显式指定
 echo "$PLUGFOUNDRY_SDK_ROOT"            # Windows: %PLUGFOUNDRY_SDK_ROOT%
 # 2) 本机缓存
 #    Windows %USERPROFILE%\.plugfoundry-sdk\<ver>\{examples,scripts}
@@ -220,6 +220,9 @@ bash <SDK>/examples/fetch.sh -Name example.timestamp_watermark -Dest ./scripts
 
 脚本行为：下载 → 校验 `sha256`（release 源）→ 只抽出目标示例 → 打印最终路径
 （Lua 脚本会额外提示"拷进宿主 scripts/，不用编译"）。
+脚本固定使用现行资产名 `plugfoundry-sdk-<ver>-win64.zip` 和现行环境变量
+`PLUGFOUNDRY_FETCH_RELEASE_BASE` / `PLUGFOUNDRY_FETCH_CODELOAD_BASE`；
+下载失败直接报错，不回退旧资产名或旧环境变量。
 **离线时**会明确报错并提示"直接复制本机 SDK 的 `examples/<name>` 或 `scripts/<name>`"；
 不会静默失败。如果 `release` 资产里的 SDK 还没有示例库（老版本 SDK），脚本会提示改用
 `-Source repo`。

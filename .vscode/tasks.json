@@ -25,12 +25,21 @@
             "problemMatcher": []
         },
         {
+            "label": "CMake: configure (debug, no kill)",
+            "type": "shell",
+            "command": "cmake",
+            "args": [ "--preset", "debug", "-DENABLE_KILL_RUNNING=OFF" ],
+            "problemMatcher": [],
+            "group": "build"
+        },
+        {
             "label": "CMake: build (auto, no kill)",
             "type": "shell",
             "command": "cmake",
-            "args": [ "--build", "--preset", "debug", "--", "-DENABLE_KILL_RUNNING=OFF" ],
+            "args": [ "--build", "--preset", "debug" ],
             "problemMatcher": [ "$gcc" ],
-            "group": "build"
+            "group": "build",
+            "dependsOn": [ "CMake: configure (debug, no kill)" ]
         }
     ]
 }

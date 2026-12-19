@@ -43,7 +43,6 @@ const char kLabelLogPrefix[] = "config.log_prefix.label";
 const char kTooltipLogPrefix[] = "config.log_prefix.tooltip";
 const char kLabelVerbose[] = "config.verbose.label";
 const char kTooltipVerbose[] = "config.verbose.tooltip";
-const char kTrayLabel[] = "{{TARGET}}.capture";
 
 // 语言表：每语言一张单行 JSON（@meta 必填）；整行会超过 120 列，所以用相邻
 // raw 字面量拼接——拼出来仍然是一行合法 JSON。各语言的 key 集必须一致。

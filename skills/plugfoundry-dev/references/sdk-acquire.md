@@ -15,9 +15,8 @@ echo "$PLUGFOUNDRY_SDK_ROOT"          # Windows: %PLUGFOUNDRY_SDK_ROOT%
 
 有效 SDK 根的判据：目录内同时存在 `manifest.json` 与 `cmake/ShotPlugin.cmake`。
 
-> 环境变量新名是 `PLUGFOUNDRY_SDK_ROOT`（另有 `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR`）；
-> 过渡期旧名 `PLUGIN_SHOT_SDK` / `PLUGIN_SHOT_DATA_DIR` / `PLUGIN_SHOT_SCRIPTS_DIR` 仍被识别，
-> 但新配置、新脚本、新文档一律写 `PLUGFOUNDRY_*`。
+> 环境变量使用 `PLUGFOUNDRY_SDK_ROOT`（另有 `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR`）；
+> 新配置、新脚本、新文档一律写 `PLUGFOUNDRY_*`，宿主不再识别旧名。
 
 > **Lua 脚本插件不需要 SDK**（零编译，脚本是纯文本）：写 `scripts/<id>/{metadata.json,main.lua}`
 > 即可，见 [lua-scripts.md](lua-scripts.md)。需要 SDK 的只有原生 DLL 路线；SDK 里另有
@@ -38,9 +37,9 @@ https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/pl
 https://github.com/explorer-exe-bilibili/PlugFoundry/releases/download/v<ver>/plugfoundry-pipeline-sdk-<ver>-win64.zip
 ```
 
-> **资产名以 0.3.0 为界**：0.3.0 起统一用上面的 `plugfoundry-*` 新资产名；更早的 release
-> （≤ 0.2.0）只有旧名 `plugin-shot-sdk-*` / `plugin-shot-pipeline-sdk-*`，那些旧资产名
-> **不再使用**。`examples/fetch.ps1|fetch.sh` 在新名下载失败时会自动回退旧名并在输出里说明。
+> **资产名固定为上面的 `plugfoundry-*` 现行名称**；`examples/fetch.ps1|fetch.sh`
+> 只使用现行资产名与 `PLUGFOUNDRY_FETCH_RELEASE_BASE` / `PLUGFOUNDRY_FETCH_CODELOAD_BASE`，
+> 下载失败直接报错，不回退旧资产名或旧环境变量。
 
 - **不要猜最新版本号**：先查 release 信息（GitHub API 或用户给的版本）；下载失败时退回
   "让用户提供 zip/路径"，不要静默改装。
@@ -134,7 +133,7 @@ SDK 的 `examples/index.json` 是机器可读示例索引：**6 个原生 DLL �
 ② <SDK>/examples/fetch.ps1（Windows）或 fetch.sh（Linux/macOS/Git Bash）
      -Name <name|all> -Dest <目录> [-Version <sdk ver>] [-Source release|repo]
      release 默认从 GitHub Release 的 plugfoundry-sdk-<ver>-win64.zip 里取
-       （更早的 release 回退旧资产名 plugin-shot-sdk-*，脚本会自动提示）；
+       （固定现行资产名，不回退旧资产名；下载失败直接报错并提示改用 -Source repo）；
      repo 从 codeload 的 main tar.gz 只抽 tools/plugin_sdk/{examples,scripts}/<name>/。
      两类示例都能按名字取（如 action_archive、example.timestamp_watermark）。
      失败信息会写清原因（离线/资产缺示例），不会静默。

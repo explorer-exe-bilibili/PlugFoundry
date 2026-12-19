@@ -76,7 +76,7 @@ cmake --build build
 
 | key | kind | 默认值 | 取值 | 说明 |
 | --- | --- | --- | --- | --- |
-| `mode` | ENUM | `mode.luma` | `mode.luma` / `mode.average` | `luma` = BT.601 亮度加权，`average` = (B+G+R)/3；候选值本身就是文案 key，ENUM 存储值不翻译；旧配置里的 `luma` / `average` 仍然接受 |
+| `mode` | ENUM | `mode.luma` | `mode.luma` / `mode.average` | `luma` = BT.601 亮度加权，`average` = (B+G+R)/3；候选值本身就是文案 key，ENUM 存储值不翻译；只接受这两个带命名空间的现行值，其它值按非法值拒绝并保留原值 |
 | `strength` | INT | `100` | 0..100 | 0 = 原图，100 = 完全灰度 |
 
 `ShotConfigDesc` 的 `label` / `tooltip` 不写中文，写的是语言表 key（文案本体见

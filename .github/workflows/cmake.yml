@@ -1,8 +1,7 @@
 # ============================================================================
 #  GitHub Actions — 跨平台构建（CMake presets + vcpkg 清单模式 + Ninja）
 #
-#  结构参考 random_name/.github/workflows/Cmake.yml，按本仓库（CMake >= 3.21、
-#  vcpkg 清单模式、Ninja、插件工程、Windows-first）简化。
+#  按本仓库（CMake >= 3.21、vcpkg 清单模式、Ninja、插件工程、Windows-first）维护。
 #
 #  ── 已验证的平台 / 配置 ────────────────────────────────────────────────
 #   [x] Linux   ubuntu-latest  / GCC        / x64-linux   / Ninja / Release
@@ -19,26 +18,19 @@
 #         （干净 checkout + `cmake --preset release` + `cmake --build --preset
 #         release`）重跑了一遍以模拟真实 CI：configure/build/--help 全绿。
 #         该模拟顺带抓到并修复了 NTFS 大小写不敏感掩盖的 include 大小写问题
-#         （git 跟踪名 include/PluginManager.h → include/pluginManager.h，
-#          否则 Linux ext4 上 #include "pluginManager.h" 找不到、宿主一半 TU 编不过）。
+#         （宿主内部头现为 include/host/pluginManager.h；Linux ext4 区分大小写，
+#          #include 必须与磁盘文件名一致，否则宿主一半 TU 编不过）。
 #       （screen_capture/tray/clipboard/hotkey/region_selector 是 Windows 实现，
 #        非 Windows 由各自 CMakeLists 主动跳过，不产出伪实现。）
 #   [ ] macOS   macos-latest   / AppleClang / arm64-osx   / Ninja / Release
 #       仅完成代码级跨平台修复（base.cpp 的 _NSGetExecutablePath 分支等）；
-#       GitHub Actions 尚未实际跑到该 job，等账号恢复后由本 workflow 验证。
+#       CI 实际运行结果以 Actions 记录为准。
 #   [x] Windows windows-latest / MSVC       / x64-windows-static-md / Ninja / Release
 #       Windows 采用**静态混合布局**（本仓库默认）：宿主与普通插件全部静态链接
 #       （主 vcpkg 树 x64-windows-static-md），只有 OpenCV 来自独立的动态树
 #       （build/Windows/vcpkg-opencv，triplet x64-windows），因此
 #       build/Windows/bin/ 根目录零第三方 DLL，runtime DLL 只在
 #       plugins/opencv_provider/runtime/。本机真机完整验证见 AGENTS §6.1.1。
-#
-#  ⚠ 账号状态备注：写下这段时，仓库所属账号的 GitHub Actions 被 billing 锁定，
-#    job 无法启动（Windows/Linux 立即失败、macOS 排队数分钟后同样失败），注解为
-#    "The job was not started because your account is locked due to a billing
-#    issue."（不是 workflow 语法问题）。账号解锁后推一次 / workflow_dispatch
-#    即可得到真实 CI 结果；Linux 的结论来自本地 WSL 完整构建 + ext4 干净
-#    checkout 的 preset 流程模拟，步骤与下面 workflow 一一对应。
 #
 #  ── 构建约定 ────────────────────────────────────────────────────────────
 #   · 配置：`cmake --preset release`，产物目录 build/<hostSystemName>（Linux /
@@ -287,10 +279,11 @@ jobs:
           fi
 
       # ---------------------------------------------------------------------
-      #  6. 版本号：只用于发布物料命名。从 build 目录的 CMakeCache.txt 读
-      #     CMAKE_PROJECT_VERSION（根 CMakeLists 的 project(... VERSION ...) 写入；
-      #     它落盘是 :STATIC/内部类型，`cmake -LA -N` 列不出来，所以直接读文件）。
-      #     读不到回退 0.1.0——以后改版本只改 CMakeLists.txt，CI 不用跟着改。
+      #  6. 版本号：只用于发布物料命名。直接读根 CMakeLists.txt 的
+      #     project(... VERSION ...)，并把同文件 set(...) 定义的版本分量变量
+      #     展开（当前为 PROJECT_VERSION_MAJOR/MINOR/PATCH）。
+      #     解析失败、未定义变量或结果不是 MAJOR.MINOR.PATCH 时明确失败，
+      #     不再静默回退旧版本。
       # ---------------------------------------------------------------------
       - name: Resolve project version (Windows)
         if: runner.os == 'Windows'
@@ -298,24 +291,79 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $ver = ''
-          $cache = 'build/Windows/CMakeCache.txt'
-          if (Test-Path -LiteralPath $cache) {
-            $hit = Select-String -LiteralPath $cache -Pattern '^CMAKE_PROJECT_VERSION:[^=]+=(.+)$' |
-                   Select-Object -First 1
-            if ($null -ne $hit) {
-              $ver = $hit.Matches[0].Groups[1].Value.Trim()
+          $cmakeLists = 'CMakeLists.txt'
+          if (-not (Test-Path -LiteralPath $cmakeLists -PathType Leaf)) {
+            throw "读取项目版本失败：找不到 $cmakeLists"
+          }
+          $text = [System.IO.File]::ReadAllText(
+            (Resolve-Path -LiteralPath $cmakeLists).Path, [System.Text.Encoding]::UTF8)
+
+          # 先去掉整行/块注释，避免命中注释里的示例 project()/set()。
+          $lines = New-Object System.Collections.Generic.List[string]
+          $inBracketComment = $false
+          foreach ($line in ($text -split '\r?\n')) {
+            if ($inBracketComment) {
+              if ($line -match '\]\]') { $inBracketComment = $false }
+              continue
+            }
+            if ($line -match '^\s*#\[\[(.*)$') {
+              if ($Matches[1] -notmatch '\]\]') { $inBracketComment = $true }
+              continue
+            }
+            if ($line -match '^\s*#') { continue }
+            $lines.Add($line)
+          }
+          $code = $lines -join "`n"
+
+          $projectMatch = [regex]::Match($code,
+            '(?ms)^[ \t]*project[ \t]*\(((?:[^()"]|"(?:[^"\\]|\\.)*")*)\)', 'IgnoreCase')
+          if (-not $projectMatch.Success) {
+            throw "读取项目版本失败：$cmakeLists 里找不到 project(...)"
+          }
+          $tokens = @([regex]::Matches($projectMatch.Groups[1].Value,
+            '"((?:[^"\\]|\\.)*)"|([^\s()]+)') | ForEach-Object {
+              if ($_.Groups[1].Success) { $_.Groups[1].Value } else { $_.Groups[2].Value }
+            })
+          $versionSpec = $null
+          for ($i = 0; $i -lt $tokens.Count; $i++) {
+            if ($tokens[$i] -ieq 'VERSION') {
+              if (($i + 1) -lt $tokens.Count) { $versionSpec = $tokens[$i + 1] }
+              break
             }
           }
-          if ([string]::IsNullOrWhiteSpace($ver)) {
-            # 版本只影响发布物料命名，读不到不让 job 死掉。
-            $ver = '0.1.0'
-            Write-Host '::warning title=version::CMAKE_PROJECT_VERSION 读取失败，回退 0.1.0'
+          if ([string]::IsNullOrWhiteSpace($versionSpec)) {
+            throw "读取项目版本失败：$cmakeLists 的 project(...) 缺少 VERSION"
           }
-          Write-Host "PROJECT_VERSION=$ver"
+
+          # 版本分量变量的简单 set(<NAME> <value>) 定义（当前 CMakeLists 用 MAJOR/MINOR/PATCH）。
+          $vars = @{}
+          foreach ($m in [regex]::Matches($code,
+            '(?m)^[ \t]*set[ \t]*\([ \t]*([A-Za-z_][A-Za-z0-9_]*)[ \t]+([^\s()]+)')) {
+            $name = $m.Groups[1].Value
+            if (-not $vars.ContainsKey($name)) {
+              $vars[$name] = $m.Groups[2].Value.Trim('"')
+            }
+          }
+          $expandGuard = 0
+          while ($versionSpec -match '\$\{([A-Za-z_][A-Za-z0-9_]*)\}') {
+            $name = $Matches[1]
+            if (-not $vars.ContainsKey($name)) {
+              throw ('读取项目版本失败：project(VERSION) 引用了无法解析的变量 ${' + $name + '}')
+            }
+            $versionSpec = $versionSpec.Replace('${' + $name + '}', [string]$vars[$name])
+            $expandGuard++
+            if ($expandGuard -gt 16) {
+              throw "读取项目版本失败：project(VERSION) 变量展开层数过深（$versionSpec）"
+            }
+          }
+
+          if ($versionSpec -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "读取项目版本失败：project(VERSION) 解析结果非法：'$versionSpec'（期望 MAJOR.MINOR.PATCH）"
+          }
+          Write-Host "PROJECT_VERSION=$versionSpec"
           # 直接写 LF：artifact 名取自这个值，避免 CRLF 的 \r 混进名字
-          # （Out-File 在 Windows 上会按 CRLF 写）。
-          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "value=$ver`n")
+          # （Out-File / Add-Content 在 Windows 上会按 CRLF 写）。
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "value=$versionSpec`n")
 
       # ---------------------------------------------------------------------
       #  7. 打包编译产物：build/<platform>/bin/ → dist/*.zip

@@ -82,9 +82,6 @@ scripts/                       ← 脚本根目录（见 §2.2）
 2. 否则取**本插件 DLL 所在目录**：若末级目录名是 `plugins`，上跳一层得到宿主 exe 目录，
    再拼 `/scripts`；其它布局（DLL 与 exe 同目录）直接用 DLL 所在目录 + `/scripts`。
 
-> **0.3.0 改名**：环境变量改为 `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`（旧名
-> `PLUGIN_SHOT_SCRIPTS_DIR` / `PLUGIN_SHOT_DATA_DIR` 仍兼容）。
-
 环境变量**只影响脚本从哪加载**，不改变 `host.fs.*` 的白名单（白名单固定是
 「数据目录 / 图片目录 / scripts 目录」三者，见 §5.4）。目录不存在只记一条 INFO，
 "没有脚本"是合法状态（插件照常加载，`plugin_children_list` 为空）。

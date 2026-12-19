@@ -154,14 +154,6 @@ int main(int argc, char** argv) {
     if (ec) {
         spdlog::warn("Cannot create data directory {}: {}", core::dataPath, ec.message());
     }
-    // 数据目录迁移/回退的提示：getDataPath() 早于日志初始化，只能等 logger 就绪后输出。
-    if (!core::dataPathNotice.empty()) {
-        if (core::dataPathNoticeIsWarning) {
-            spdlog::warn("{}", core::dataPathNotice);
-        } else {
-            spdlog::info("{}", core::dataPathNotice);
-        }
-    }
 
     // 配置文件在插件加载之前读：插件加载阶段要读 plugins.disabled，配置目录
     // 在 init 里还会把已存值灌回插件。

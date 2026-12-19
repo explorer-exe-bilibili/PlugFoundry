@@ -36,9 +36,11 @@ files/lang/ja-JP.json
 ## 当前官方包
 
 本目录当前随安装包提供 `zh-TW.json`（繁體中文，台湾用语；`@meta.fallback` 为
-`zh-CN`），覆盖宿主 `core` 与全部内置插件的 zh-CN 文案。启用翻译插件
-（`translator.main/enabled=1`）后，语言下拉里的「繁體中文」即显示繁体文案；
-包内缺文本时按回退链落到 zh-CN。
+`zh-CN`），覆盖宿主 `core` 与全部内置插件的 zh-CN 文案，含 `capture.pipeline`、
+`auto_update.main`、`script.host` 的 5 个内置脚本示例，以及 `notify.main` 下由
+`auto_update.main` 贡献的动态通知类型开关文案（当前 18 个 owner / 418 条）。
+启用翻译插件（`translator.main/enabled=1`）后，语言下拉里的「繁體中文」即显示繁体
+文案；包内缺文本时按回退链落到 zh-CN。
 
 ## 文件格式
 
@@ -46,8 +48,8 @@ files/lang/ja-JP.json
 {
   "@meta": { "tag": "ja-JP", "name": "日本語", "fallback": "en-US" },
   "texts": {
-    "core":        { "settings.open": "設定", "capture.request": "撮影" },
-    "hotkey.main": { "config.capture_hotkey.label": "撮影ホットキー" }
+    "core":        { "settings.open": "設定", "app.quit": "終了" },
+    "hotkey.main": { "config.capture.label": "撮影ホットキー" }
   }
 }
 ```
@@ -72,7 +74,7 @@ files/lang/ja-JP.json
 [
   {"id":"@language/ja-JP","texts":{"ja-JP":"日本語"},"fallback":"en-US"},
   {"id":"settings.open","texts":{"ja-JP":"設定"},"target":"core","priority":200},
-  {"id":"config.capture_hotkey.label","texts":{"ja-JP":"撮影ホットキー"},"target":"hotkey.main","priority":200}
+  {"id":"config.capture.label","texts":{"ja-JP":"撮影ホットキー"},"target":"hotkey.main","priority":200}
 ]
 ```
 

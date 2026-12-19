@@ -5,9 +5,8 @@
 //     本文件在 create 阶段订阅 lists.changed，并按快照刷新注册表用的模型；
 //   · 注册：HotkeyWindow 只读本类的快照，不直接碰列表服务（依赖方向单一）。
 //
-// 实际组合键仍存在宿主配置 hotkey.main/<id> 里，与旧版 shot.configurable 的
-// 存盘键完全一致（设置页 lists.update -> set_config -> 宿主写 hotkey.main/<id>），
-// 所以这里不需要新存储，也不自己写 config.json。
+// 实际组合键存在宿主配置 hotkey.main/<id> 里（设置页 lists.update -> set_config ->
+// 宿主写 hotkey.main/<id>），本类只读写这个现行键，不自己写 config.json。
 
 #include "hotkey_catalog.h"
 
@@ -37,18 +36,6 @@ const char kListsChangedTopic[] = "lists.changed"; /**< 宿主 → 所有：列�
  * 组合键不可能等于它。
  */
 const char kMissingConfigValue[] = "\x01hotkey.missing";
-
-/** @brief 旧版静态配置键 → 新条目 id（迁移只写新键，旧键留给回滚）。 */
-struct LegacyMapping {
-    const char* oldKey; /**< 旧配置键，如 "hotkey.main/capture_hotkey"。 */
-    const char* newId;  /**< 新条目 id，如 "capture"。 */
-};
-
-const LegacyMapping kLegacyMappings[] = {
-    {"hotkey.main/capture_hotkey", "capture"},
-    {"hotkey.main/region_hotkey", "region"},
-    {"hotkey.main/settings_hotkey", "settings"},
-};
 
 /**
  * @brief 从 JSON 条目里取字符串字段；类型不对时按缺失处理。
@@ -134,12 +121,11 @@ HotkeyCatalog::~HotkeyCatalog() { stop(); }
 
 bool HotkeyCatalog::start(const ShotHostServices* host) {
     m_host = host;
-    // 迁移必须在第一次 reload 之前：设置页第一次读动态配置项时就要看到旧值。
+    // 先发布内置条目，下面 reload() 才能把 hotkey_list 快照解析成注册模型。
     try {
-        migrateLegacyConfig();
         publishContribution();
     } catch (...) {
-        // 迁移/发布失败不阻止插件：内置三个条目仍然在，热键按默认值注册。
+        // 发布失败不阻止插件：内置三个条目仍然在，热键按默认值注册。
         shot::Logger(host).warn("[hotkey] 初始化 hotkey_list 贡献时发生异常，已按内置条目继续");
     }
 
@@ -310,36 +296,6 @@ void HotkeyCatalog::reload() {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_entries = std::move(merged);
-    }
-}
-
-void HotkeyCatalog::migrateLegacyConfig() {
-    if (m_host == nullptr) {
-        return;
-    }
-    shot::Config config(m_host);
-    if (!config.available()) {
-        shot::Logger(m_host).warn("[hotkey] 宿主未提供配置服务，跳过旧热键配置迁移");
-        return;
-    }
-    for (const LegacyMapping& mapping : kLegacyMappings) {
-        const std::string oldValue = config.getString(mapping.oldKey, kMissingConfigValue);
-        if (oldValue == kMissingConfigValue) {
-            continue;  // 旧键不存在：没什么可迁移的
-        }
-        // 新键不存在才迁移；新键存在（哪怕是用户清空后的空串）绝不覆盖。
-        // 禁用→启用会重复 create，但第二次新键已经存在，所以这段天然幂等。
-        const std::string newKey = std::string(kHotkeyMainId) + "/" + mapping.newId;
-        if (config.getString(newKey.c_str(), kMissingConfigValue) != kMissingConfigValue) {
-            continue;
-        }
-        if (config.setString(newKey.c_str(), oldValue)) {
-            shot::Logger(m_host).info("[hotkey] 旧配置迁移：" + std::string(mapping.oldKey) +
-                                      " → " + newKey);
-        } else {
-            shot::Logger(m_host).warn("[hotkey] 旧配置迁移失败：" + newKey +
-                                      "（宿主拒绝写入），继续使用默认组合键");
-        }
     }
 }
 

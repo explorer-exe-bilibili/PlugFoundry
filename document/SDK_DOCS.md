@@ -29,7 +29,7 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 | `cmake/ShotPlugin.cmake` 等 5 个模块 | `cmake/` | 原文拷贝 | `shot_add_plugin()` 与构建期校验 |
 | vcpkg 的 nlohmann-json 整树 | `third_party/include/nlohmann/` | 抽取拷贝 | 必须是整树，单 `json.hpp` 编不过 |
 | vcpkg 的 `stb_*.h` | `third_party/include/` | 抽取拷贝（扁平） | 源码写 `"stb_image_write.h"` |
-| `tools/plugin_sdk/licenses/` | `THIRD_PARTY_LICENSES/` | 原文拷贝 | nlohmann / stb 许可证全文 |
+| `tools/plugin_sdk/licenses/` | `THIRD_PARTY_LICENSES/` | 原文拷贝 | 15 份第三方许可证全文（含 nlohmann-json / stb / OpenCV 等，组件清单见 `NOTICE`） |
 | 根 `LICENSE` / `NOTICE` | `LICENSE` / `NOTICE` | 原文拷贝 | 宿主与第三方声明 |
 | `tools/plugin_sdk/templates/` | `templates/` | 整树拷贝 | `generic` / `image_processor` / `image_saver` / `lib_provider` |
 | `tools/plugin_sdk/demos/` | `demos/` | 整树拷贝 | `watermark` / `archive` 完整示例工程 |
@@ -172,8 +172,9 @@ SDK 内文件是**发布产物**，不手工编辑；改内容改仓库源，再
 
 ## 4. 已知漂移点（截至本文）
 
-1. `document/README_SDK.md` 仍保留部分"宿主仓库的 `document/xxx.md`"式引用与"nlohmann/stb
-   自备"的旧说法，需在 SDK v2 文档改写时一并处理（本文件与 `AUTHORING.md` 已按新事实书写）。
+1. ~~`document/README_SDK.md` 仍保留部分"宿主仓库的 `document/xxx.md`"式引用与"nlohmann/stb
+   自备"的旧说法~~ 已清理：README_SDK 现按 SDK 内布局与内置 nlohmann-json / stb 书写，
+   许可证摘要覆盖随包附带的 15 份全文。
 2. `include/shot_plugin_helpers/shot_i18n.h` 头注释仍写"插件工程需要
    `find_package(nlohmann_json)`"；SDK 模式已内置 nlohmann（`third_party/include`），
    注释待宿主侧同步。

@@ -60,7 +60,7 @@
 
 | key | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
-| `algorithm` | ENUM | `algorithm.correlate` | 位移估计算法：`algorithm.hash` / `algorithm.correlate` / `algorithm.phase`（见 §3.1）。候选值本身就是文案 key，旧配置里的 `hash` / `correlate` / `phase` 仍然接受 |
+| `algorithm` | ENUM | `algorithm.correlate` | 位移估计算法：`algorithm.hash` / `algorithm.correlate` / `algorithm.phase`（见 §3.1）。候选值本身就是文案 key；只接受带命名空间的现行值，以及预留的 `auto` / `algorithm.auto`（不是设置页候选，见 §3.1） |
 | `max_height` | INT | `30000` | 长图高度上限（像素，范围 1000~120000）；达到后停止拼接，仍需手动保存。画布内存约 宽×高×4 字节：30000 高、1020 宽约 122MB，120000 约 490MB |
 
 ### 3.1 如何选算法
@@ -83,10 +83,10 @@
   算法都可能选中"周期别名"并给出高分。实测三种失败方式不同：`hash` 倾向选更大的
   |位移| 别名，`correlate`/`phase` 倾向选更小的别名；画面信息不足时也可能记缺口。
   缓解办法是让目标窗口里出现可见的、非周期内容（行号、滚动条位置、图片）。
-- 配置值 `auto` 是多算法融合的预留值：当前只被解析并回落到 `correlate`，**不在
-  设置页候选里**；融合逻辑留待后续。
+- 配置值 `auto` / `algorithm.auto` 是多算法融合的预留值：当前只被解析并回落到
+  `correlate`，**不在设置页候选里**；融合逻辑留待后续。
 
-> **实验特性**：本插件默认在插件列表里禁用（宿主默认 `plugins.disabled` 含
+> **实验特性**：本插件在新配置下默认禁用（宿主在 `plugins.disabled` 缺失时的默认列表含
 > `long_capture.main`）；在设置页勾选启用并重启宿主后，托盘命令与热键才会出现。
 
 触发热键不再是本插件的配置项：`hotkey_list` 贡献里的 `combo` 只是默认值，用户改键后

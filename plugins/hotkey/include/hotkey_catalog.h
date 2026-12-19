@@ -10,7 +10,7 @@
 //    · create 时订阅 lists.changed、发布 hotkey.main 自己的三个内置条目；
 //    · 读 shot.host.plugin_lists 的 hotkey_list 快照（失败/不存在按内置条目降级）；
 //    · 把条目解析成注册表要用的模型（默认组合键、事件、负载、显示 key）；
-//    · 动态配置项的值：实际组合键存在宿主配置 hotkey.main/<id>（与旧配置机制一致）。
+//    · 动态配置项的值：实际组合键存在宿主配置 hotkey.main/<id>。
 //
 //  线程模型：start / reload / set_config 都只在宿主 main 线程发生；热键线程通过
 //  entries() 拿一份副本，不直接碰宿主服务。m_mutex 保护快照与变更回调。
@@ -60,7 +60,7 @@ public:
     HotkeyCatalog& operator=(const HotkeyCatalog&) = delete;
 
     /**
-     * @brief 在 create 阶段启动目录：迁移旧配置 → 发布内置条目 → 订阅 lists.changed → 读快照。
+     * @brief 在 create 阶段启动目录：发布内置条目 → 订阅 lists.changed → 读快照。
      *
      * 宿主没有列表服务 / 事件总线时安静降级：仍然给出内置三个条目，热键照常注册。
      *
@@ -129,15 +129,6 @@ private:
      * @return 固定三项，顺序 capture / region / settings。
      */
     static std::vector<HotkeyEntry> builtinEntries();
-
-    /**
-     * @brief 把旧版静态配置键一次性映射到新条目 id。
-     *
-     * 旧版（列表驱动之前）把三个热键存在 hotkey.main/capture_hotkey 等键上，
-     * 新版按条目 id 存在 hotkey.main/capture 等键上。只有"新键不存在、旧键存在"
-     * 时才写，所以重复 create（禁用→启用）是幂等的，不需要额外的"已迁移"标记。
-     */
-    void migrateLegacyConfig();
 
     /** @brief 发布 hotkey.main 自己的 hotkey_list 贡献（失败只 WARN，不阻止启动）。 */
     void publishContribution();

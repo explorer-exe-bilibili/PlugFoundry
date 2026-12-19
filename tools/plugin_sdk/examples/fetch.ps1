@@ -6,8 +6,8 @@
     让 AI/用户不必下载完整宿主源码或 SDK，也能拿到"按类型参考"的示例：
       默认 -Source release：从 GitHub Release 下载
         plugfoundry-sdk-<ver>-win64.zip，解压出 examples/<name>（C++ 工程）
-        或 scripts/<name>（Lua 脚本插件，零编译）；0.3.0 起的 release 用新资产名，
-        更早的 release 只有旧名 plugin-shot-sdk-*，脚本会在新名下载失败时自动回退；
+        或 scripts/<name>（Lua 脚本插件，零编译）；只使用这一现行资产名，
+        下载失败直接报错，不改用旧资产名；
       -Source repo：从 codeload 下载 main 分支 tar.gz，只抽
         <repo>/tools/plugin_sdk/examples/<name>/ 或 tools/plugin_sdk/scripts/<name>/
         （tar.exe 不可用时回退 zip）。
@@ -66,16 +66,10 @@ $scriptDir = $PSScriptRoot
 $ReleaseBase = "https://github.com"
 if ($env:PLUGFOUNDRY_FETCH_RELEASE_BASE) {
     $ReleaseBase = $env:PLUGFOUNDRY_FETCH_RELEASE_BASE.TrimEnd("/")
-} elseif ($env:PLUGIN_SHOT_FETCH_RELEASE_BASE) {
-    # 旧环境变量名（0.3.0 改名前的镜像配置）只做兼容回退；新代码一律用 PLUGFOUNDRY_*。
-    $ReleaseBase = $env:PLUGIN_SHOT_FETCH_RELEASE_BASE.TrimEnd("/")
 }
 $CodeloadBase = "https://codeload.github.com"
 if ($env:PLUGFOUNDRY_FETCH_CODELOAD_BASE) {
     $CodeloadBase = $env:PLUGFOUNDRY_FETCH_CODELOAD_BASE.TrimEnd("/")
-} elseif ($env:PLUGIN_SHOT_FETCH_CODELOAD_BASE) {
-    # 旧环境变量名（0.3.0 改名前的镜像配置）只做兼容回退；新代码一律用 PLUGFOUNDRY_*。
-    $CodeloadBase = $env:PLUGIN_SHOT_FETCH_CODELOAD_BASE.TrimEnd("/")
 }
 if ([string]::IsNullOrEmpty($scriptDir)) {
     $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -239,8 +233,7 @@ function Test-Sha256 {
 function Get-FromRelease {
     param([string]$VersionText, [string[]]$Targets, [string]$DestDir, [string]$TempDir)
 
-    # 资产名迁移：0.3.0 起是 plugfoundry-sdk-*；更早的 release（<= 0.2.0）只有旧名
-    # plugin-shot-sdk-*。先试新名，下载失败再回退旧名，并在输出里写明用的是旧资产。
+    # 资产名固定为现行命名 plugfoundry-sdk-*；不再回退 0.3.0 之前的旧资产名。
     $zipName = "plugfoundry-sdk-$VersionText-win64.zip"
     $baseUrl = "$ReleaseBase/$Repo/releases/download/v$VersionText/$zipName"
     $zipPath = Join-Path $TempDir $zipName
@@ -251,22 +244,10 @@ function Get-FromRelease {
     try {
         Invoke-Download -Uri $baseUrl -OutFile $zipPath
     } catch {
-        $legacyName = "plugin-shot-sdk-$VersionText-win64.zip"
-        $legacyUrl = "$ReleaseBase/$Repo/releases/download/v$VersionText/$legacyName"
-        Write-Host "[fetch] 新资产名不可用，回退旧资产名 $legacyName（0.2.0 及更早的 release 用旧名）"
-        Write-Host "[fetch] 下载 $legacyUrl"
-        $zipName = $legacyName
-        $baseUrl = $legacyUrl
-        $zipPath = Join-Path $TempDir $zipName
-        $shaPath = Join-Path $TempDir "$zipName.sha256"
-        try {
-            Invoke-Download -Uri $baseUrl -OutFile $zipPath
-        } catch {
-            throw ("无法下载 SDK 核心包：$($_.Exception.Message)`n" +
-                   "  当前离线/无网络时不能用 -Source release；" +
-                   "请改用 -Source repo（需要能访问 codeload.github.com），" +
-                   "或直接复制本机已解压 SDK 的 examples/<name> 目录。")
-        }
+        throw ("无法下载 SDK 核心包（$baseUrl）：$($_.Exception.Message)`n" +
+               "  当前离线/无网络时不能用 -Source release；" +
+               "请改用 -Source repo（需要能访问 codeload.github.com），" +
+               "或直接复制本机已解压 SDK 的 examples/<name> 目录。")
     }
     try {
         Invoke-Download -Uri "$baseUrl.sha256" -OutFile $shaPath

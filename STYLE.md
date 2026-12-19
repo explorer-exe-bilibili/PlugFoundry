@@ -102,7 +102,7 @@ plugins/my_plugin/
 ### 2.3 编码与换行
 
 - **UTF-8 无 BOM**（注释、文档里有大量中文）；**LF**；文件末尾留一个换行。
-- 仓库是**混合行尾**（历史原因）：`.gitignore`、`.vscode/` 下的 json、根 CMake/CMakePresets/CMakeSettings、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/host/version.h.in`、部分 `tools/verify/*.ps1`、`tools/package/*.ps1`、`plugins/long_capture/**`、`plugins/region_selector/**` 等是 CRLF；编辑既有文件时保持其现有行尾（用 `git ls-files --eol <path>` 确认），新文件一律 LF。
+- 仓库是**混合行尾**（历史原因）：`.gitignore`、`.vscode/` 下的 json、根 CMake/CMakePresets、`app.rc.in`、`cmake/kill_running.bat`、`document/README_SDK.md`、`include/host/version.h.in`、部分 `tools/verify/*.ps1`、`tools/package/*.ps1`、`plugins/long_capture/**`、`plugins/region_selector/**` 等是 CRLF；编辑既有文件时保持其现有行尾（用 `git ls-files --eol <path>` 确认），新文件一律 LF。
 - 不要用会改写编码的编辑器/工具保存中文文档。**提交前确认文件里没有 U+FFFD 替换字符**（历史上 `README.md` 就被写坏过一次「依赖驱动」），`git diff` 里出现 `�` 立刻修。
 
 ---

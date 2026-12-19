@@ -180,14 +180,6 @@ public:
     static bool hasLanguage(std::string_view tag);
 
     /**
-     * @brief 按标签查语言注册表项（大小写不敏感，`_` 视同 `-`）。
-     * @param[in] tag 候选标签，如 "zh-cn" / "zh_CN"。
-     * @return 注册表项；不认识时返回 nullptr。
-     * @note 只看内置注册表；要判断"目录里有没有"（含语言包）请用 hasLanguage。
-     */
-    static const Language* findLanguage(std::string_view tag);
-
-    /**
      * @brief 把标签规范成 BCP-47 写法（语言小写、地区大写，`_` 换成 `-`）。
      * @param[in] tag 任意写法的标签，如 "zh_cn" / "EN-us"。
      * @return 规范标签；空输入返回空串。

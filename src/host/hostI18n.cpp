@@ -253,19 +253,6 @@ bool I18n::hasLanguage(std::string_view tag) {
     return findInCatalog(languages, normalized) != nullptr;
 }
 
-const I18n::Language* I18n::findLanguage(std::string_view tag) {
-    const std::string normalized = normalizeTag(tag);
-    if (normalized.empty()) {
-        return nullptr;
-    }
-    for (const Language& language : kLanguages) {
-        if (normalizeTag(language.tag) == normalized) {
-            return &language;
-        }
-    }
-    return nullptr;
-}
-
 std::string I18n::normalizeTag(std::string_view tag) {
     std::string out;
     std::size_t start = 0;

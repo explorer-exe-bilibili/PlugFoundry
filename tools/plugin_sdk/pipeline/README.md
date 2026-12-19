@@ -83,7 +83,7 @@ plugfoundry-sdk-0.3.0-win64\
 ```bat
 :: 1) 从模板生成工程（模板在叠加包里，要显式给 TEMPLATES_DIR）
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
-"D:\src\cmake\bin\cmake.exe" ^
+cmake ^
     -DTEMPLATE=pipeline_host ^
     -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
@@ -93,10 +93,10 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
     -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 2) 构建
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
+cmake -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
+cmake --build %USERPROFILE%\src\acme_pipeline\build
 
 :: 3) 装进宿主：build\bin\plugins\acme_pipeline.dll -> 宿主 plugins\ 目录
 

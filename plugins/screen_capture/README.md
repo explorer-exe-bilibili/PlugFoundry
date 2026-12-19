@@ -176,7 +176,7 @@ buffer 的真实像素尺寸；门户的 stream `size` 属性属于 compositor �
 | key | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `include_cursor` | BOOL | `"1"` | Windows/X11：抓屏时是否把当前鼠标光标一起合成进截图。Wayland 下没有可执行语义（光标由门户/合成器决定），见 §5.4 与 §6.4 |
-| `source` | ENUM | `source.monitor` | Wayland：共享整个输出（`source.monitor`）还是单个窗口（`source.window`）；改变后下一次建立/重建会话生效。Windows 与 X11 忽略。候选值本身就是文案 key，旧配置里的 `monitor` / `window` 仍然接受 |
+| `source` | ENUM | `source.monitor` | Wayland：共享整个输出（`source.monitor`）还是单个窗口（`source.window`）；改变后下一次建立/重建会话生效。Windows 与 X11 忽略。候选值本身就是文案 key；只接受这两个带命名空间的现行值，其它值按非法值拒绝并保留原值 |
 
 `ShotConfigDesc::label/tooltip` 存的是**文案 key**，不是最终显示文本；设置页按
 `display(owner, key)` 到 `i18n_list` 里取当前语言（owner 是 `screen_capture.main`）：
@@ -189,9 +189,8 @@ buffer 的真实像素尺寸；门户的 stream `size` 属性属于 compositor �
 key 规范、语言表格式与回退行为见 §3.3。
 
 - 值一律用字符串表达；布尔只接受 `"1"`/`"0"`/`"true"`/`"false"`，ENUM 只接受
-  描述符里声明的值（`source.monitor` / `source.window`；旧配置里的 `monitor` /
-  `window` 仍然接受并归一成新键），其它写法按非法值拒绝并保留原值
-  （不把 `"yes"`/`"2"`/`"Monitor"` 静默当成合法值）。
+  描述符里声明的值（`source.monitor` / `source.window`），其它写法（包括旧裸技术值）
+  按非法值拒绝并保留原值（不把 `"yes"`/`"2"`/`"Monitor"` 静默当成合法值）。
 - **线程模型**：`capture` 在流水线 worker 线程、`set_config` 在宿主 main 线程，
   两项配置都用 `std::atomic` 保存；一次抓屏只在开头读一次快照。`source` 的变更
   由采集层在下一次 describe/capture 时比较并重建门户会话。
@@ -582,7 +581,7 @@ Xlib 线程安全由各组件各自负责。
 - [ ] Linux/Wayland：`destroy` 路径先停 PipeWire 流、再结束门户会话、最后 join 两个线程？
 - [ ] Linux/Wayland：process 回调里的异常都就地吞掉（不越过 C 回调边界）、坏 buffer 有 stride/offset 防护？
 - [ ] Linux/Wayland：光标限制只 WARN 一次、没有假装 `include_cursor` 生效？
-- [ ] Linux/Wayland：`source` 只接受 `monitor` / `window`，改变后下一次截屏会重建会话？
+- [ ] Linux/Wayland：`source` 只接受 `source.monitor` / `source.window`，改变后下一次截屏会重建会话？
 - [ ] `metadata.json` 的 `interfaces` 与 `kIfaces[]` 一致（`shot.screen_capture` + `shot.configurable`）？
 - [ ] 新增用户可见文案已进 `kLangTables`（`config.*` / `ui.*`），key 与 `capture_settings.cpp` 一致？
 - [ ] macOS 平台是"CMake 跳过"，没有未验证的实现分支？

@@ -5,9 +5,8 @@
 //
 //  默认两个目录：
 //    · 官方：<exe 目录>/files/lang   —— 随安装包分发，priority 200；
-//    · 用户：%LOCALAPPDATA%\PlugFoundry\langs —— 升级不覆盖，priority 300。
-//      新目录不存在而旧品牌的 %LOCALAPPDATA%\plugin-shot\langs 还在（一次性迁移失败/
-//      用户手工保留）时退回扫描旧目录，保证升级后用户语言包不丢。
+//    · 用户：Windows = %LOCALAPPDATA%\PlugFoundry\langs、POSIX = $HOME/.PlugFoundry/langs
+//      —— 升级不覆盖，priority 300。
 //  exe 目录在 ABI 里没有暴露（数据目录不在契约里），所以 Windows 用
 //  GetModuleFileNameW(nullptr) 取，Linux/macOS 走 /proc/self/exe / dyld。
 //
@@ -55,15 +54,6 @@ public:
      * @return 目录；取不到用户目录时返回空路径。
      */
     static std::filesystem::path defaultUserDirectory();
-
-    /**
-     * @brief 旧品牌用户语言包目录（0.2.x 及更早：%LOCALAPPDATA%\plugin-shot\langs）。
-     *
-     * 只在默认目录不存在时作为兼容回退使用（见 resolve）；取不到时返回空路径。
-     *
-     * @return 目录；取不到用户目录时返回空路径。
-     */
-    static std::filesystem::path legacyUserDirectory();
 
 private:
     /**

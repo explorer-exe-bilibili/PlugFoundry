@@ -7,7 +7,7 @@
 //    {
 //      "@meta": {"tag":"ja-JP","name":"日本語","fallback":"en-US"},   // 也可写成 "ja-JP"
 //      "texts": {"core": {"settings.open":"設定"},
-//                "hotkey.main": {"config.capture_hotkey.label":"撮影ホットキー"}}
+//                "hotkey.main": {"config.capture.label":"撮影ホットキー"}}
 //    }
 //
 //  校验原则：坏包只 WARN + 跳过，绝不让插件加载失败、更不打印 ERROR。

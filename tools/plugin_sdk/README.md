@@ -38,7 +38,7 @@ tools/plugin_sdk/
 │   ├── example.tray_capture_action/  #   托盘命令 + 全局热键触发截图（action）
 │   ├── example.archive_by_date/      #   按日期归档截图（action，fs 复制/移动 + host.time）
 │   └── example.event_logger/         #   事件日志助手（action，配置 + i18n + 托盘自测）
-├── licenses/               # 随 SDK 分发的第三方许可证（nlohmann / stb）
+├── licenses/               # 随 SDK 分发的 15 份第三方许可证全文（nlohmann-json / stb / OpenCV / spdlog / fmt / GLFW / Dear ImGui / Lua / NFD / zlib / libpng / libjpeg-turbo / libwebp / libtiff / liblzma；清单见 NOTICE）
 └── new_plugin.cmake        # 脚手架：拷模板/示例 + 替换占位符（SDK 线维护）
 ```
 
@@ -215,10 +215,9 @@ build\Windows\bin\PlugFoundry.exe --test-plugin D:\work\acme_foo\build\bin\plugi
 
 ## 8. 验证现状（2026-11-14，Windows 开发机）
 
-> **历史记录说明**：本节是改名（Plugin-shot → PlugFoundry，0.3.0）前后陆续做的验证。
-> 0.3.0 前的构建产物在 release/本地叫 `plugin-shot-sdk-*` / `plugin-shot-pipeline-sdk-*`；
-> 为与现状一致，下文资产名统一按新名 `plugfoundry-*` 书写，版本号保留当时的。
-> 0.3.0 起的正式资产名见 `skills/` 里的 sdk-acquire 与 `examples/fetch.ps1|fetch.sh`。
+> **历史记录说明**：本节是 0.3.0 开发过程陆续做的验证记录；下文资产名统一按现行
+> `plugfoundry-*` 书写，版本号保留当时的。当前正式资产名与获取方式见 `skills/` 里的
+> sdk-acquire 与 `examples/fetch.ps1|fetch.sh`（固定使用现行名，不回退旧资产名或旧环境变量）。
 
 用 `dist/plugfoundry-sdk-0.1.0-win64.zip` 解压出的 SDK、MSVC 19.51 + CMake 4.4.0-rc1
 + Ninja 实测：

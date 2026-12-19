@@ -31,7 +31,7 @@ const char kKeyMaxHeight[] = "max_height";
 // 默认值只在描述符里写一遍：构造函数也从这个常量取初始值，避免"描述符默认值"
 // 与"初始值"两处漂移。默认 correlate：它最耐相似行/重复内容，见插件 README。
 // 跨边界的 ENUM 值是带命名空间的键（algorithm.*），它们同时是 i18n key；
-// 这里仍保存裸技术名给 parseStitchAlgorithm 用，旧配置里的裸值也继续接受。
+// 内部保存枚举，parseStitchAlgorithm 用裸技术名做匹配。
 const char kAlgorithmPrefix[] = "algorithm.";
 const char kDefaultAlgorithm[] = "correlate";
 const char kDefaultMaxHeight[] = "30000";
@@ -124,13 +124,17 @@ std::int32_t LongCaptureConfig::set(const char* key, const char* value) {
     }
     std::lock_guard<std::mutex> lock(m_mutex);
     if (std::strcmp(key, kKeyAlgorithm) == 0) {
-        // ENUM 的候选值是带命名空间的键（algorithm.hash 等），旧配置里存的是裸技术名
-        // （hash / correlate / phase）——两种写法都接受，内部统一保存枚举。
-        // "auto" 由 parseStitchAlgorithm 接受并回落到 correlate（多算法融合留待后续，
-        // 见 stitch_estimator.cpp 的 TODO）。
-        const char* name = value;
-        const std::size_t prefixLength = std::strlen(kAlgorithmPrefix);
-        if (std::strncmp(value, kAlgorithmPrefix, prefixLength) == 0) {
+        // ENUM 只接受带命名空间的现行值（algorithm.hash 等），裸技术名（hash / correlate /
+        // phase）不再兼容。auto / algorithm.auto 是预留的多算法融合值（当前回落到
+        // correlate，见 stitch_estimator.cpp 的 TODO），不是旧别名，单独放行。
+        const char* name = nullptr;
+        if (std::strcmp(value, "auto") == 0 || std::strcmp(value, "algorithm.auto") == 0) {
+            name = "auto";
+        } else {
+            const std::size_t prefixLength = std::strlen(kAlgorithmPrefix);
+            if (std::strncmp(value, kAlgorithmPrefix, prefixLength) != 0) {
+                return -1;  // 不带命名空间的裸值：拒绝，保留原值
+            }
             name = value + prefixLength;
         }
         StitchAlgorithm parsed = m_values.algorithm;

@@ -168,13 +168,12 @@ std::int32_t SaverConfig::set(const char* key, const char* value) {
         return 0;
     }
     if (std::strcmp(key, kKeyFormat) == 0) {
-        // 同时接受新键（format.png / format.jpeg）与旧值（png / jpeg）：用户已有配置
-        // 里存的还是旧值，升级后必须照常生效；写入后内部一律归一成技术名。
+        // 只接受带命名空间的现行键（format.png / format.jpeg）；内部统一保存技术名，
+        // 裸值（png / jpeg）不再兼容。
         const char* format = nullptr;
-        if (std::strcmp(value, kOptionPng) == 0 || std::strcmp(value, kFormatPng) == 0) {
+        if (std::strcmp(value, kOptionPng) == 0) {
             format = kFormatPng;
-        } else if (std::strcmp(value, kOptionJpeg) == 0 ||
-                   std::strcmp(value, kFormatJpeg) == 0) {
+        } else if (std::strcmp(value, kOptionJpeg) == 0) {
             format = kFormatJpeg;
         } else {
             return -1;  // 非法取值：拒绝，保留原值，宿主可以继续工作

@@ -1,5 +1,110 @@
 # 更新日志
 
+## 清理轮 — 2026-12-19（P0 文档/死代码清理与 M-01..M-05 迁移层删除）
+
+> 用户确认当前**没有真实用户、无迁移成本**并明确授权删除旧兼容迁移层。本轮不新增功能、
+> 不改 ABI（仍 2.1）、版本仍 0.3.0、未重新打包 `dist/`。以下清理是一次性不兼容简化：
+> 旧数据/旧键/旧裸值不再迁移、不再回退、不再读取。
+
+### 删除的迁移兼容
+
+- **M-01 旧数据目录与旧环境变量回退**：
+  - 宿主 `src/host/base.cpp` / `include/host/base.h`：删除 `plugin-shot` / `.plugin-shot` 旧目录、
+    `PLUGIN_SHOT_DATA_DIR` 回退、数据目录整体改名/复制迁移函数与 `dataPathNotice*` 提示；
+    只认 `PLUGFOUNDRY_DATA_DIR` 与 `%LOCALAPPDATA%\PlugFoundry` / `~/.PlugFoundry`。
+  - `plugins/script_host/src/script_paths.cpp`：删除 `PLUGIN_SHOT_SCRIPTS_DIR` /
+    `PLUGIN_SHOT_DATA_DIR` 与旧 `.plugin-shot` 目录回退；只认 `PLUGFOUNDRY_SCRIPTS_DIR` /
+    `PLUGFOUNDRY_DATA_DIR` 与现行默认布局。
+  - `plugins/translator/src/pack_dirs.cpp`：删除 `legacyUserDirectory()` 与旧
+    `plugin-shot/langs` 回退；用户语言包目录只扫当前 `%LOCALAPPDATA%\PlugFoundry\langs` /
+    `~/.PlugFoundry/langs`（`pack_dirs` 配置覆盖/官方目录/priority 语义不变）。
+- **M-02 删除 `config.schema` 1→2 迁移**：`src/host/setDefaultConfig.cpp` 不再读写 schema、
+  不再迁移已有 `plugins.disabled`；`setifno` 仍只在键缺失时写入默认
+  `["example.invert","example.grayscale","long_capture.main"]`（长截图仍默认禁用；已有键原样
+  保留，不再自动补入 `long_capture.main`）。
+- **M-03 删除旧热键配置键迁移**：`hotkey.main/{capture,region,settings}_hotkey` 到条目 id 的
+  复制、`long_capture.main/hotkey` 到 `hotkey.main/start` 的复制全部删除；只认
+  `hotkey.main/<条目 id>`（如 `capture` / `region` / `settings` / `start`）。同步
+  `tools/verify/e2e_clipboard.ps1`、`e2e_hotkey_capture.ps1` 只读写新键。
+- **M-04 删除裸 ENUM 旧值兼容**（只接受带命名空间的现行值；裸旧值被 set_config 返回 -1 并
+  保留原值）：
+  - `screen_capture.main/source` 仅 `source.monitor` / `source.window`；
+  - `image_saver.main/format` 仅 `format.png` / `format.jpeg`；
+  - `example.grayscale/mode` 仅 `mode.luma` / `mode.average`；
+  - `long_capture.main/algorithm` 仅 `algorithm.hash` / `algorithm.correlate` / `algorithm.phase`；
+    **保留 `auto` 与 `algorithm.auto` 预留值语义**（非旧别名，解析仍回落到 correlate；
+    `stitch_estimator.cpp` 未删）；
+  - SDK 内 `templates/image_saver`、`examples/action_archive`、`demos/archive` 删除裸
+    `jpeg/jpg/bmp`、`copy` 旧值接受分支；未识别的 format 仍按原逻辑回退 PNG，未知 mode 仍
+    按原逻辑回退 Move；`demos/archive` 目录保留。
+- **M-05 删除 SDK fetch 旧回退**：`tools/plugin_sdk/examples/fetch.ps1` 与 `fetch.sh` 只认
+  `PLUGFOUNDRY_FETCH_RELEASE_BASE` / `PLUGFOUNDRY_FETCH_CODELOAD_BASE`，只下载
+  `plugfoundry-sdk-<版本>-win64.zip`（及 `.sha256`）；删除 `PLUGIN_SHOT_FETCH_*` 与旧
+  `plugin-shot-sdk-*` 资产名回退，失败时直接报错并提示 `-Source repo` / 手动复制示例目录。
+  两套技能副本同步为同一规则。
+
+### P0 零运行行为清理
+
+- `tools/verify/common.ps1`：删除无调用的 `Get-PrimaryScreenSize` / `Find-Window` /
+  `Find-WindowByTitles`；把 `smoke_cursor_capture.ps1` 的健壮 `Set-ConfigValue`（单元素数组、
+  缺文件/坏 JSON、保留其它项、UTF-8 无 BOM）合并为 `common.ps1` 唯一实现。
+- 死代码：删除 `HostRescanController::monitoring()`、`I18n::findLanguage(std::string_view)`
+  声明/定义与 SDK generic 模板无引用常量 `kTrayLabel`。
+- 构建残骸：删除 `CMakeLists.txt` 的 `USE_MIXED_LINKING` / `static-dynamic-ffmpeg` 分支与
+  `include/host/version.h.in` 的 `#cmakedefine USE_MIXED_LINKING`。
+- `.github/workflows/cmake.yml`：版本读取不再静默回退 `0.1.0`，改为从 CMakeLists 的
+  `project(... VERSION ...)` 解析变量/注释/引号，缺失或非法直接失败；清理过期 workflow 注释。
+- IDE/忽略：`.vscode/setting.json` 纠正为 `settings.json`；`c_cpp_properties.json` 去掉写死的
+  旧 VS2022 编译器路径；`launch.json` 清理 CodeLLDB 冲突字段；`tasks.json` 把
+  `-DENABLE_KILL_RUNNING=OFF` 移到 configure 任务；删除已被 `CMakePresets.json` 取代的
+  `CMakeSettings.json`；`.gitignore` 删除重复 `build/`。
+- 验证脚本：`smoke_region_window.ps1` 在 `Backup-Config` 后设置 `core/theme_color=#4C9AFF`
+  （与断言一致，避免真实配置是绿色时误失败）；`smoke_settings_i18n.ps1` 补 UTF-8 BOM
+  （Windows PowerShell 5.1 可直接运行）。
+
+### 文档、SDK 与语言包
+
+- 清理过时 i18n/热键示例键（`config.capture_hotkey.label` 等），文档统一使用现行
+  `config.<id>.label` key。
+- `files/lang/zh-TW.json` 删除退休 core 键（`capture.request`、`region.capture`、
+  `plugin.error.required_by`、`capture.error.host_shutting_down`），补齐
+  `capture.pipeline` / `script.host` / `auto_update.main` / `settings_ui.main` 更新区块及
+  notify 动态开关文案；当前 **18 个 owner / 418 条**，与各内置插件语言表 key 集对齐。
+- SDK 文档去掉硬编码 `D:\src\cmake...` 本机路径、过期“13 个内置插件”数法与不完整许可证摘要
+  （列明随包 15 份）；`README*.md` / `PLATFORMS.md` 区分历史 CI run 与当前待复跑状态，不把历史
+  结果写成现状保证；`BUILD_LINUX.md` 统一默认 12 个 `.so`（显式 OpenCV 时 14 个）与
+  Windows-only `export_sdk`/`package_sdk` 范围。
+- 全部文档同步为迁移层删除后的语义；`skills/plugfoundry-dev/**` 与
+  `dsh-plugin-plugfoundry-dev/skills/plugfoundry-dev/**` 9 个文件保持逐字节一致。
+
+### 验证（清理轮本机）
+
+- `bash tools/verify/build.sh --clean-first` 全量重建 **exit 0**（Windows Release；含清理后的
+  CMake/工作流配置）。之后 `bash tools/verify/build.sh` **exit 0**。
+- WSL Ubuntu 24.04 默认 Linux 配置（`SHOT_ENABLE_OPENCV=OFF`）清理后重新 configure + 增量构建
+  **exit 0**（改动过的宿主/插件源重新编译；`build/Linux` 现有目录里上次 OpenCV 配置留下的
+  `opencv_provider.so` / `example_processor.so` 属历史未清产物，不计入默认 12 个产物口径）。
+- 全部 15 个 Windows 插件产物 `--test-plugin` **PASS**：pass 10–34 / fail 0 / skip 2–6 / warn 0
+  （auto_update、notify、settings_ui 分别为 18/19/10 通过）。
+- 真机冒烟/ e2e：`smoke_settings.ps1` **8/8**、`smoke_capture.ps1` **8/8**、
+  `smoke_plugin_test.ps1` **6/6**（PowerShell 5.1）、`smoke_settings_i18n.ps1` **13/13**
+  （PowerShell 5.1）、`smoke_cursor_capture.ps1` **13/13**、`smoke_region_window.ps1`
+  **11/11**、`e2e_hotkey_capture.ps1` **6/6**、`e2e_clipboard.ps1` **5/5**、
+  `smoke_i18n_translator.ps1` **20/20**（PowerShell 5.1）。
+- 真实宿主隔离行为探针：
+  - 空配置启动后 `plugins.disabled=["example.grayscale","example.invert","long_capture.main"]`、
+    无 `config.schema`；
+  - 旧热键键（`capture_hotkey` / `long_capture.main/hotkey`）不生效，注册回落默认
+    `Ctrl+Alt+S` / `Ctrl+Alt+L`；新键 `hotkey.main/capture`、`hotkey.main/start` 生效
+    （`Ctrl+Alt+F9` / `Ctrl+Alt+F10`）；
+  - 经宿主 `lists.update` 实测 20 项：裸 `monitor/window/png/jpeg/luma/average/hash/correlate/phase`
+    全部拒绝，命名空间新值全部接受，`auto` / `algorithm.auto` 仍接受；
+  - `fetch.ps1` 只请求新环境变量基址与新资产名，旧 `PLUGIN_SHOT_FETCH_*` 被忽略，失败信息含
+    `-Source repo` 提示；`fetch.sh` `bash -n` 通过；
+  - `zh-TW.json` JSON 合法且 18 owner / 418 key；两套 skill 9 文件一致。
+- 本轮没有重新运行真实 GitHub Actions；CI 文档状态来自审计/现有 run 记录，workflow 改动用
+  PyYAML 解析与 PowerShell 5.1/7 提取步骤测试覆盖（当前版本解析为 `0.3.0`，6 类错误输入均报错）。
+
 ## 未发布 — 2026-12-19（Windows 自动更新 / 通用通知动态开关 / 设置页软件更新）
 
 > 版本号仍为 **0.3.0**（本轮未改 CMake 版本、未打新发布包）；以下为本轮新增与明确的不兼容变更。

@@ -20,7 +20,7 @@ agent 会**先判断能不能用零编译的 Lua 脚本插件**（`scripts/<id>/
   `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`）、宿主便携包
   （`PlugFoundry-<版本>-win64.zip`）与技能/bundle 名同步更新。
   **ABI `shot.*`、CMake `SHOT_*` 变量、C++ 命名空间 `shot::` 与插件 id 不变**，旧插件继续可用；
-  0.2.0 及更早的旧名（`plugin-shot-sdk-*`、`plugin-shot-dev`、`dsh-plugin-shot-dev`）不再使用。
+  0.2.0 及更早的旧包名与旧技能/bundle 名不再使用。
 - 本 bundle 名 `dsh-plugin-plugfoundry-dev`、技能名 `plugfoundry-dev`；
   技能正文与 0.2.0 一致（Lua 优先决策树 + 编译器策略见下），只改品牌/路径/URL/资产名。
 

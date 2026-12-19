@@ -20,21 +20,21 @@
 :: 2) 需要 OpenCV 的插件才叠加：把 opencv 包里的 opencv\ 整个放进核心 SDK 根
 ::    写"流水线插件"再叠加 Pipeline SDK：把 pipeline 包里的 pipeline\ 放进核心 SDK 根
 :: 3) 从模板生成一个插件工程
-"D:\src\cmake\bin\cmake.exe" -DTEMPLATE=generic ^
+cmake -DTEMPLATE=generic ^
     -DDEST=%USERPROFILE%\src\acme_foo ^
     -DPLUGIN_ID=acme.foo -DPLUGIN_NAME="ACME Foo" ^
     -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 4) 构建（Release；Debug 换 -DCMAKE_BUILD_TYPE=Debug）
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
+cmake -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
+cmake --build %USERPROFILE%\src\acme_foo\build
 
 :: 5) 产物：acme_foo\build\bin\plugins\acme_foo.dll
 ```
 
 :: 或者直接拷一个能跑的示例工程（不需要宿主源码，见 §6.4.1）
-"D:\\src\\cmake\\bin\\cmake.exe" -DEXAMPLE=action_archive ^
+cmake -DEXAMPLE=action_archive ^
     -DDEST=%USERPROFILE%\\src\\acme_archive ^
     -P C:\\sdk\\plugfoundry-sdk-0.3.0-win64\\tools\\new_plugin.cmake
 
@@ -148,9 +148,7 @@ plugfoundry-sdk-0.3.0-win64/
 ├── README.md                     # 本文档
 ├── LICENSE                       # 宿主许可证（Apache License 2.0 全文）
 ├── NOTICE                        # 第三方组件清单
-├── THIRD_PARTY_LICENSES/         # 分发的第三方许可证全文
-│   ├── nlohmann-json.MIT.txt
-│   └── stb.LICENSE
+├── THIRD_PARTY_LICENSES/         # 15 份第三方许可证全文（与 NOTICE 的组件清单对应；见 §14）
 ├── include/                      # ★ 契约头 + 插件侧工具头（导出即契约，勿手改；不含宿主内部头）
 │   ├── plugin_api.h              #   契约汇总头（只 include，插件只包含它）
 │   ├── plugin_api/               #   契约正文，按主题一个子头（13 个）
@@ -219,7 +217,7 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
 `tools/new_plugin.cmake` 是纯 CMake 脚本（不依赖 Python / PowerShell），用 `cmake -P` 运行：
 
 ```bat
-"D:\src\cmake\bin\cmake.exe" ^
+cmake ^
     -DTEMPLATE=generic ^
     -DDEST=%USERPROFILE%\src\acme_foo ^
     -DPLUGIN_ID=acme.foo ^
@@ -252,14 +250,14 @@ Debug 构建额外需要 OpenCV 叠加包里的 `opencv/lib/debug` 与 `opencv/b
 
 ```bat
 :: Release
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
+cmake -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build
+cmake --build %USERPROFILE%\src\acme_foo\build
 
 :: Debug（换构建目录，别和 Release 混）
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build-debug ^
+cmake -S %USERPROFILE%\src\acme_foo -B %USERPROFILE%\src\acme_foo\build-debug ^
     -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_foo\build-debug
+cmake --build %USERPROFILE%\src\acme_foo\build-debug
 ```
 
 > 需要 MSVC 环境（`cl.exe` / `link.exe` 在 PATH 上）。从普通 cmd 里构建前先执行
@@ -299,9 +297,9 @@ SDK 还附带两个**完整示例**（`demos/`，不是模板、没有占位符�
 
 ```bat
 :: 直接编译示例（不用脚手架）
-"D:\src\cmake\bin\cmake.exe" -S <SDK 根>\demos\watermark -B %TEMP%\wm-build ^
+cmake -S <SDK 根>\demos\watermark -B %TEMP%\wm-build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release -DSHOT_SDK_ROOT=<SDK 根>
-"D:\src\cmake\bin\cmake.exe" --build %TEMP%\wm-build
+cmake --build %TEMP%\wm-build
 ```
 
 ### 6.4.1 完整示例库（`examples/`，按类型参考）
@@ -323,7 +321,7 @@ SDK 还附带两个**完整示例**（`demos/`，不是模板、没有占位符�
 
 ```bat
 :: A) 用脚手架只拷一个示例（示例没有占位符，原样复制）
-"D:\\src\\cmake\\bin\\cmake.exe" -DEXAMPLE=processor_mosaic ^
+cmake -DEXAMPLE=processor_mosaic ^
     -DDEST=%USERPROFILE%\\src\\acme_mosaic ^
     -P <SDK 根>\\tools\\new_plugin.cmake
 
@@ -341,7 +339,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File <SDK 根>\\examples\\fetch.p
 `examples/` 是需要编译的 C++ 示例；`scripts/` 是**不需要编译**的 Lua 脚本插件示例。
 每个目录 = 一个脚本插件（`metadata.json` + `main.lua` + `README.md`），由宿主的原生
 插件 `script_host`（`script.host`）加载：把整个目录拷进宿主 `<exe 目录>/scripts/`
-（或 `PLUGFOUNDRY_SCRIPTS_DIR` 指向的目录；旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容），重启宿主或发一次
+（或 `PLUGFOUNDRY_SCRIPTS_DIR` 指向的目录），重启宿主或发一次
 `--publish script_host.reload` 即生效——**不需要 CMake、MSVC 或本 SDK**。
 
 | 示例 | 类型（`index.json`） | 一句话用途 | 用到的脚本 API |
@@ -398,7 +396,7 @@ plugfoundry-pipeline-sdk-0.3.0-win64\     ← 解压（单根目录）
 
 ```bat
 :: 1) 从 Pipeline 模板生成工程（注意 TEMPLATES_DIR 指向叠加包）
-"D:\src\cmake\bin\cmake.exe" ^
+cmake ^
     -DTEMPLATE=pipeline_host ^
     -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
@@ -408,11 +406,11 @@ plugfoundry-pipeline-sdk-0.3.0-win64\     ← 解压（单根目录）
     -P C:\sdk\plugfoundry-sdk-0.3.0-win64\tools\new_plugin.cmake
 
 :: 2) 构建（与普通插件完全相同；不需要 OpenCV/vcpkg）
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
+cmake -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
+cmake --build %USERPROFILE%\src\acme_pipeline\build
 
 :: 3) 装进宿主：build\bin\plugins\acme_pipeline.dll -> 宿主 plugins\ 目录
 
@@ -496,7 +494,7 @@ shot_add_plugin(acme_cv
 ```
 
 同一个 `ShotPlugin.cmake` 也服务宿主仓库内的构建：宿主仓库根没有 `manifest.json`，
-SDK 模式判为关，13 个内置插件的行为完全不变。
+SDK 模式判为关，宿主仓库自身的内置插件构建行为完全不变。
 
 ---
 
@@ -663,13 +661,31 @@ if errorlevel 1 exit /b 1
 
 ## 14. 许可证
 
-| 组件 | 许可证 | 文件 |
+PlugFoundry 宿主与契约（SDK 的 `include/`、`cmake/`、`docs/`、`templates/`）以
+Apache License 2.0 发布（`LICENSE`）。核心包随附 `NOTICE` 与 `THIRD_PARTY_LICENSES/`
+下的 **15 份**第三方许可证全文（与仓库 `tools/plugin_sdk/licenses/` 同步）：
+
+| 文件（`THIRD_PARTY_LICENSES/`） | 组件 | 许可证 |
 | --- | --- | --- |
-| PlugFoundry 宿主与契约（SDK 的 `include/`、`cmake/`、`docs/`、`templates/`） | Apache License 2.0 | `LICENSE` |
-| nlohmann-json 3.12.0（`third_party/include/nlohmann/`） | MIT（Copyright (c) 2013-2022 Niels Lohmann） | `THIRD_PARTY_LICENSES/nlohmann-json.MIT.txt` |
-| stb 2024-07-29（`third_party/include/stb_*.h`） | MIT / Public Domain 双许可（Copyright (c) 2017 Sean Barrett） | `THIRD_PARTY_LICENSES/stb.LICENSE` |
-| OpenCV 4.12.0（可选叠加包 `opencv/`） | Apache License 2.0（OpenCV 4.x 起） | `NOTICE` / 上游 OpenCV 发布包 |
-| OpenCV 的编解码/压缩传递依赖（jpeg / libpng / libtiff / libwebp / zlib / lzma / sharpyuv / turbojpeg） | 各自 BSD/MIT/Zlib/Public-Domain 类许可 | `NOTICE` 列了组件清单；全文见各上游发布包 |
+| `nlohmann-json.MIT.txt` | nlohmann-json 3.12.0（`third_party/include/nlohmann/`） | MIT |
+| `stb.LICENSE` | stb 2024-07-29（`third_party/include/stb_*.h`） | MIT / Public Domain 双许可 |
+| `OpenCV.Apache-2.0.txt` | OpenCV 4.12.0（可选 `opencv/` 叠加包） | Apache License 2.0 |
+| `spdlog.MIT.txt` | spdlog | MIT |
+| `fmt.MIT.txt` | {fmt}（spdlog 内置） | MIT |
+| `DearImGui.MIT.txt` | Dear ImGui | MIT |
+| `glfw.zlib-libpng.txt` | GLFW | zlib/libpng |
+| `lua.MIT.txt` | Lua 5.5 | MIT |
+| `nativefiledialog-extended.zlib.txt` | nativefiledialog-extended | zlib |
+| `zlib.txt` | zlib | zlib License |
+| `libpng.txt` | libpng | libpng License |
+| `libjpeg-turbo.txt` | libjpeg-turbo | BSD-3-Clause / Zlib |
+| `libwebp.txt` | libwebp | BSD-3-Clause |
+| `libtiff.txt` | libtiff | libtiff License |
+| `liblzma.txt` | xz / liblzma | public domain（见全文） |
+
+核心 SDK 的 `third_party/include` 只内置 nlohmann-json / stb 两个 header-only 依赖，
+OpenCV 头与运行库来自可选 `opencv/` 叠加包；`NOTICE` 是完整组件清单，`THIRD_PARTY_LICENSES/`
+的 15 份全文覆盖宿主、插件与 SDK 分发的组件，具体以各上游许可证原文为准。
 
 `NOTICE` 是随 SDK 分发的第三方组件清单；再分发 SDK 或把 SDK 内容打进你的发布物时，
 请保留 `LICENSE`、`NOTICE` 与 `THIRD_PARTY_LICENSES/` 三处。

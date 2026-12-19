@@ -71,7 +71,6 @@ target/
 # test output & cache
 Testing/
 .cache/
-build/
 .vs/
 sdk/
 *.db

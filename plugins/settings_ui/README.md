@@ -227,7 +227,8 @@ metadata description（`document/LISTS.md` §5.6）；`plugin_list` 读不到时
 ### 4.1 热键组合录入（`options == "hotkey"`）
 
 `kind == STRING` 且描述符 `options` 为 `"hotkey"`（大小写不敏感）的配置项（目前是 hotkey
-插件的 `capture_hotkey` / `region_hotkey` / `settings_hotkey`）不再显示文本框，而是：
+插件按 `hotkey_list` 动态生成的 `capture` / `region` / `settings` 等条目，存盘键
+`hotkey.main/<id>`）不再显示文本框，而是：
 
 1. 行内显示当前组合键（空值显示「（未设置）」）+「录入…」按钮；
 2. 点按钮弹一个**模态窗**独占键盘（鼠标与键盘导航都被挡在弹窗外，其它控件不响应），
@@ -552,7 +553,7 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
   是文本 key，渲染时 `Impl::resolve(owner, 值)` → `i18n_list[(owner,值)] ?? 值`。
   **ENUM 的候选值本身就是 i18n key**（插件负责命名空间，如 `format.png` /
   `source.monitor`）：设置页只解析显示，存储与写值都是原始 key，不做拼接/剥离；
-  插件读配置时需兼容旧版本存下的技术值（如 `png` / `monitor`）。
+  插件读配置时只接受描述符声明的现行候选值（带命名空间的 i18n key），不兼容旧裸技术值。
 - 插件页的名字/描述也按同一规则解析：名字用 `plugin.name`，描述用
   `plugin.description`（owner 都是插件 id）；解析不到时分别回退 `plugin_list` 里的
   metadata name / description（`document/LISTS.md` §5.6）。

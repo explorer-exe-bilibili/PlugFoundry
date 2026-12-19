@@ -34,7 +34,7 @@ Ubuntu 24.04 / X11 会话验证。macOS 从未真机运行，也没有成功的�
 > （Wayland）的 portal ScreenCast 整屏采集、门户定格图拖选（确认后覆盖层立即消失、无“应用无
 > 响应”、保存+剪贴板）、通知、剪贴板、D-Bus 触发、设置页、语言包与托盘。
 > **仍待验证（保持 🟡/🚫）**：X11 多显示器 / 多 X screen / 负坐标；Wayland 窗口悬停（协议
-> 不允许，属平台限制）；macOS 全部（含构建）；CI 的 Linux / macOS job（等下一轮结果）。
+> 不允许，属平台限制）；macOS 全部（含构建）；CI 结果另按“历史 run / 最近可见 run”记录在 §4。
 > `long_capture` 仍为 Windows-only。
 > **0.1.0（2026-11-15）插件开发链路补充**：Windows 真机验证了"离线 SDK 核心包（无 vcpkg 解压即编译）
 > → `--test-plugin` 自检 PASS → DLL 装进宿主 `--capture` 生效"的完整闭环（含两个 demo：时间水印 /
@@ -52,7 +52,7 @@ Ubuntu 24.04 / X11 会话验证。macOS 从未真机运行，也没有成功的�
 > 并行改动不计为平台支持。✅ 只给本轮真机回归确认过的项（见上方清单）：Windows 全链路；
 > Linux 的采集 / 框选 / 热键（X11）/ D-Bus 触发（Wayland）/ 剪贴板 / 通知 / 设置页 / 语言包 /
 > 托盘，**均为单显示器环境**。**X11 多显示器 / 多 X screen / 负坐标、Wayland 窗口悬停（协议
-> 限制）、macOS 与 CI 的 Linux / macOS job 仍不升 ✅**，详见 §3.1、§3.2、§3.4 与 §4。
+> 限制）、macOS 与 CI 当前状态仍不升 ✅**（CI 历史/当前证据分开记录，见 §4），详见 §3.1、§3.2、§3.4 与 §4。
 
 ## 1. 记号
 
@@ -97,8 +97,9 @@ Linux 宿主与既有插件的 `.so`（含屏幕采集、框选、`session_contr
 `script_host.so` 随 Linux 构建产出，其脚本层真机交互未单独验证（§2）；Wayland 抓屏走
 portal 授权 + ScreenCast、框选是门户定格图 B 方案、剪贴板经 XWayland 桥接，这些平台限制仍在，
 但“能跑通”已由真机证据确认。**仍未验证的只有**：X11 多显示器 / 多 X screen / 负坐标；
-Wayland 窗口悬停（协议不允许，属平台限制）；macOS（无构建、无真机）；CI 的 Linux / macOS job
-（等下一轮结果，不随真机验证升级）。Linux 产物仍按目标发行版构建（glibc 约束见 §4.2）。
+Wayland 窗口悬停（协议不允许，属平台限制）；macOS（无真机，历史 CI 曾通过 configure/build）；
+CI 的当前结果见 §4（历史 run 只作记录，不随真机验证升级）。Linux 产物仍按目标发行版构建
+（glibc 约束见 §4.2）。
 
 **自动更新插件与通知重构的验证范围**：`plugins/auto_update` 只在 Windows 构建（Linux/macOS
 在 `shot_add_plugin()` 前跳过），附带独立 `PlugFoundryUpdater.exe`。Windows 11 真机已完成：
@@ -179,7 +180,7 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 
 | 能力 | 要补齐什么 | 现状 / 备注 |
 | --- | --- | --- |
-| 构建 | 先让 vcpkg `arm64-osx` + CMake preset 通过 configure/build；统一本地默认 `x64-osx` 与 CI 的 `arm64-osx`；处理 Mach-O 贴尾对 ad-hoc 签名的影响 | CI 的 macOS job 现已通过 configure/build（2026-11-14 run）；仍无真机运行 |
+| 构建 | 先让 vcpkg `arm64-osx` + CMake preset 通过 configure/build；统一本地默认 `x64-osx` 与 CI 的 `arm64-osx`；处理 Mach-O 贴尾对 ad-hoc 签名的影响 | 历史 2026-11-14 run 的 macOS job 曾通过 configure/build；最近可见 run 因 vcpkg baseline 未进入构建（修复后待复跑）；仍无真机运行 |
 | 屏幕采集 | ScreenCaptureKit（macOS 12.3+）或 `CGDisplayStream`；申请“屏幕录制”TCC 权限；多显示器坐标与光标 | 当前只有 GDI 实现，macOS 构建期跳过 |
 | 全局热键 | `RegisterEventHotKey`（Carbon/HIToolbox，不需要辅助功能授权）或 `CGEventTap`（需要“辅助功能”授权） | 没有原生实现；macOS 编 `hotkey_window_stub.cpp`（发布列表与配置项、不注册），且 macOS 从未成功构建 |
 | 剪贴板 | `NSPasteboard` 写 `NSImage`/PNG | 没有实现；`clipboard` 的 CMake 里已留 TODO |
@@ -195,25 +196,30 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 `cmake --preset release` + `cmake --build --preset release`，最后只做一次
 `PlugFoundry --help` 冒烟。它证明“构建脚本没有在 runner 上立刻炸”，不证明平台可用。
 
-| 平台 | configure | build | 真机运行 | 结论 |
-| --- | --- | --- | --- | --- |
-| Windows | ✅ 本机与 Windows job | ✅ | ✅ 完整采集/设置/热键/剪贴板/通知/框选 e2e（本轮 e2e 脚本全绿） | 唯一完整可用平台 |
-| Linux（X11 / Wayland 共用） | ✅ 本机 WSL2 与 Linux job（ubuntu-24.04，2026-11-14 run） | ✅ 默认 12 个 .so（显式 OpenCV 时 14 个） | 🟡 仅 `--help`，真实桌面未跑（真机见 §2/§3） | CI 只证明“能编译” |
-| macOS | ✅ macOS job（2026-11-14 run） | ✅ CI 产物 | ❌ 无真机 | CI 只证明能编译，无真机结论 |
+CI 的“已配置”“历史 run”“最近可见 run”“本机真机验证”是四类不同证据，不要混写成
+“三平台全绿”的现状保证：
 
-- **Windows job**：最近一次可见的 CI run 中通过；本机真机验证（`tools/verify/`）是主要证据。
-- **Linux job**：WSL2 Ubuntu 24.04 + GCC 13.3 全量构建通过，默认配置产出宿主与 12 个 `.so`
-  （16 个插件工程减去仅 Windows 的 `long_capture` / `auto_update` 与默认跳过的
-  `opencv_provider` / `example_processor`；含 `script_host`，以及 `screen_capture` /
-  `region_selector` / `session_control` / `clipboard` / `notify` / `tray` 的 Linux 实现与带
-  X11 分支的 `hotkey`；显式 `-DSHOT_ENABLE_OPENCV=ON` 并装系统 OpenCV 时为 14 个）；
-  `--help` 退出 0。2026-11-14 的 CI run（ubuntu-24.04）中 Linux job 通过；CI 只跑 `--help`，
-  真实桌面仍以真机验证为准。
-- **macOS job**：2026-11-14 的 CI run 中通过 configure/build；本机没有 Mac，仍无真机运行。
-- **CI 的 Linux job 已绿**：2026-11-14 的 run 在 `ubuntu-24.04` 上通过（此前 22.04 因 libportal /
-  pipewire 版本太旧失败）；workflow 已安装 `libglib2.0-dev` / `libportal-dev` /
-  `libpipewire-0.3-dev` / `libspa-0.2-dev` / `libnotify-dev` / X11 开发包。CI 只跑 `--help`，
-  runner 没有真实 Wayland 会话，不能据此判断桌面可用。
+- **已配置**：三平台矩阵 + vcpkg 清单缓存 + Linux apt 依赖（含 libportal / PipeWire /
+  libglib / libnotify / X11 开发包）；Windows 另有 bin artifact 与最佳努力的宿主便携包 /
+  SDK 打包。
+- **历史 run（2026-11-14）**：三个 job 全部通过（Linux 使用 `ubuntu-24.04`，此前 22.04 因
+  libportal / PipeWire 版本过旧失败）。这是历史记录，不代表之后的提交已经复跑通过。
+- **最近可见 run**：Windows job 通过；Linux / macOS 在 configure 阶段因
+  `vcpkg-configuration.json` 的 builtin-baseline（fresh clone 读不到维护者 fork 上的合并提交）
+  失败。baseline 已在仓库改为上游等价提交，但尚未看到复跑结果；**当前状态以 Actions 最新 run
+  为准**，本文不预判复跑结论。
+- **本机验证（独立于 CI）**：Windows 真机全链路与 `tools/verify/` 冒烟/e2e 见 §2/§3；
+  WSL Ubuntu 24.04 全量构建通过，默认配置产出宿主与 12 个 `.so`（16 个插件工程减去仅
+  Windows 的 `long_capture` / `auto_update` 与默认跳过的 `opencv_provider` /
+  `example_processor`；显式 `-DSHOT_ENABLE_OPENCV=ON` 并装系统 OpenCV 时为 14 个）；
+  `--help` 退出 0；真实桌面验证见 §2/§3（Linux 真机为单显示器/单 X screen）。
+
+| 平台 | 历史 CI（2026-11-14） | 最近可见 CI | 本机真机验证 | 结论 |
+| --- | --- | --- | --- | --- |
+| Windows | ✅ 构建 + `--help` 通过 | ✅ job 通过 | ✅ 完整采集/设置/热键/剪贴板/通知/框选 e2e（见 §2/§3） | 唯一完整真机可用平台；CI 只证明能构建 |
+| Linux（X11 / Wayland 共用） | ✅ 构建 + `--help` 通过（ubuntu-24.04） | ❌ configure 因 vcpkg baseline 失败，修复后待复跑 | ✅ WSL 构建；Ubuntu 24 X11 / Ubuntu 26 Wayland 真机核心链路（单显示器） | CI 只证明能编译；真机状态见 §2/§3 |
+| macOS | ✅ configure/build 通过 | ❌ configure 因 vcpkg baseline 失败，修复后待复跑 | ❌ 无真机（仅代码审计） | 无真机结论；历史通过不应读成当前保证 |
+
 - **CI 绿 ≠ 平台可用**：
   1. `--help` 在日志、插件加载和 GUI 初始化之前就返回，连插件都没加载；
   2. Linux 构建产物里已经有 `screen_capture`，但 runner 没有真实 Wayland 会话，portal/PipeWire

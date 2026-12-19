@@ -86,6 +86,7 @@ Write-Step "区域框选：悬停吸附 / 单击截窗口 / 拖动选区"
 Stop-Host
 Backup-Config
 Set-ConfigValue "hotkey.main/region" "Ctrl+Alt+A"
+Set-ConfigValue "core/theme_color" "#4C9AFF"
 
 # 控制台窗口现在通常由 Windows Terminal 承载（类名不再是 ConsoleWindowClass），
 # 所以不按类名找：给 cmd 起唯一标题，再按标题枚举顶层窗口。

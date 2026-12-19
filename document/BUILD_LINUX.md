@@ -64,7 +64,7 @@ nativefiledialog-extended、stb、lua 等依赖，**耗时较长**；之后的�
 | 构建 | Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / CMake 3.28.3 / Ninja 1.11.1 / Release |
 | 运行（X11） | Ubuntu 24.04 / X11 / 单显示器 / 单 X screen |
 | 运行（Wayland） | Ubuntu 26 / Wayland / 单显示器 |
-| 产物 | `build/Linux/bin/PlugFoundry` + `build/Linux/bin/plugins/*.so`（12 个；`long_capture` 仅 Windows） |
+| 产物 | `build/Linux/bin/PlugFoundry` + `build/Linux/bin/plugins/*.so`（默认 12 个；`long_capture` / `auto_update` 仅 Windows，显式开启 OpenCV 时 14 个） |
 | 验证范围 | 整屏采集、区域框选、保存、剪贴板、通知、设置页、语言包、托盘；X11 全局热键；Wayland D-Bus 触发 |
 
 **未验证**：X11 多显示器 / 多 X screen / 负坐标；Wayland 窗口悬停（协议限制）；macOS。
@@ -191,19 +191,17 @@ cmake -S . -B build/Linux -G Ninja \
 注意：Linux 没有 Windows 那种"OpenCV 动态树 + 包目录 runtime"的部署支持（该机制是
 Windows 静态混合布局的一部分）；Linux 产物仍然靠 RPATH 找 OpenCV `.so`。
 
-### 4.4 导出离线插件 SDK（可选）
+### 4.4 离线插件 SDK
 
-```bash
-cmake --build build/Linux --target export_sdk
-```
-
-产物在仓库根的 `sdk/`（不入库），第三方插件可以只依赖它编译。
+当前 `export_sdk` / `package_sdk` 只在根 `CMakeLists.txt` 的 Windows 分支定义，Linux
+没有 SDK 导出/打包目标，只支持从源码构建宿主与插件；需要 SDK 请使用 Windows 包
+（见根 README「打包发布物料」与 `document/README_SDK.md`）。
 
 ### 4.5 产物
 
 ```text
 build/Linux/bin/PlugFoundry          # 宿主
-build/Linux/bin/plugins/*.so         # 13 个插件（long_capture 仅 Windows）
+build/Linux/bin/plugins/*.so         # 默认 12 个插件（SHOT_ENABLE_OPENCV=OFF；显式开启并装系统 OpenCV 时 14 个；long_capture/auto_update 仅 Windows）
 build/Linux/bin/files/lang/          # 官方语言包（含 zh-TW）
 ```
 
@@ -233,7 +231,8 @@ cd build/Linux/bin
 | 日志 | `~/.PlugFoundry/logs/host.log` |
 | 截图 | XDG 图片目录（`$XDG_PICTURES_DIR` → `user-dirs.dirs` → `$HOME/Pictures`；中文桌面通常是 `~/图片`） |
 
-> 0.3.0 起配置/日志目录是 `~/.PlugFoundry`（旧 `~/.plugin-shot` 首次启动自动迁移，同 Windows）。
+> 配置/日志目录是 `~/.PlugFoundry`；数据目录与脚本目录可分别用 `PLUGFOUNDRY_DATA_DIR` /
+> `PLUGFOUNDRY_SCRIPTS_DIR` 覆盖。
 
 `--publish ... --expect capture.done` 成功时 stdout 打印 `capture.done` JSON（`path` / `width` /
 `height`），退出码 0；采集/保存失败或超时退出码 1，未知参数/未知别名 2。插件加载失败不会让
@@ -363,7 +362,7 @@ grep -E "Host runtime ready|\[capture.pipeline\] 已保存|Successfully loaded m
   ~/.PlugFoundry/logs/host.log | tail -20
 
 # 4) 确认插件都在
-ls plugins/*.so | wc -l    # 应为 12（不含仅 Windows 的 long_capture）
+ls plugins/*.so | wc -l    # 默认应为 12（不含仅 Windows 的 long_capture / auto_update；显式开启 OpenCV 时 14）
 
 # 5) 看二进制依赖（排查缺库）
 ldd ./PlugFoundry | grep "not found" || echo "no missing libs"

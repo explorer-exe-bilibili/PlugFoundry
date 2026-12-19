@@ -81,12 +81,6 @@ function Get-VirtualDesktopRect {
     }
 }
 
-# 物理主显示器尺寸（写断言时用）。
-function Get-PrimaryScreenSize {
-    $rect = Get-VirtualDesktopRect
-    return [pscustomobject]@{ Width = $rect.Width; Height = $rect.Height }
-}
-
 function Write-Step([string]$message) {
     Write-Host ""
     Write-Host "== $message ==" -ForegroundColor Cyan
@@ -204,28 +198,6 @@ function Complete-HostStandardOutput($Process) {
     [System.IO.File]::WriteAllText($path, $text, $encoding)
 }
 
-# 按窗口类名/标题找顶层窗口（GLFW 在 Win32 上的类名固定是 GLFW30）。
-function Find-Window([string]$ClassName, [string]$TitleLike, [int]$TimeoutSeconds = 20) {
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        $script:foundWindow = [IntPtr]::Zero
-        [DshVerifyWindow]::EnumWindows({
-            param($hwnd, $lparam)
-            $cls = New-Object System.Text.StringBuilder 256
-            [DshVerifyWindow]::GetClassNameW($hwnd, $cls, 256) | Out-Null
-            $title = New-Object System.Text.StringBuilder 256
-            [DshVerifyWindow]::GetWindowTextW($hwnd, $title, 256) | Out-Null
-            if ($cls.ToString() -eq $ClassName -and ($TitleLike -eq "" -or $title.ToString() -like $TitleLike)) {
-                $script:foundWindow = $hwnd
-            }
-            return $true
-        }, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { return $script:foundWindow }
-        Start-Sleep -Milliseconds 250
-    }
-    return [IntPtr]::Zero
-}
-
 # 设置窗口标题随界面语言变化（"PlugFoundry 设置" / "PlugFoundry Settings"），
 # 所以默认不按标题找：按宿主进程 id + GLFW 窗口类 + 可见 + 合理尺寸定位。
 # 需要断言标题的脚本再传 -TitlePatterns（任一通配符命中即可）。
@@ -271,32 +243,6 @@ function Find-SettingsWindow {
                 if (-not $matched) { return $true }
             }
             $script:foundWindow = $hwnd
-            return $true
-        }, [IntPtr]::Zero) | Out-Null
-        if ($script:foundWindow -ne [IntPtr]::Zero) { return $script:foundWindow }
-        Start-Sleep -Milliseconds 250
-    }
-    return [IntPtr]::Zero
-}
-
-# 按窗口类 + 多个标题通配符查找；任一标题命中即返回。语义与 Find-Window 相同。
-function Find-WindowByTitles([string]$ClassName, [string[]]$TitlePatterns, [int]$TimeoutSeconds = 20) {
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    while ((Get-Date) -lt $deadline) {
-        $script:foundWindow = [IntPtr]::Zero
-        [DshVerifyWindow]::EnumWindows({
-            param($hwnd, $lparam)
-            $cls = New-Object System.Text.StringBuilder 256
-            [DshVerifyWindow]::GetClassNameW($hwnd, $cls, 256) | Out-Null
-            if ($cls.ToString() -ne $ClassName) { return $true }
-            $title = New-Object System.Text.StringBuilder 256
-            [DshVerifyWindow]::GetWindowTextW($hwnd, $title, 256) | Out-Null
-            foreach ($pattern in $TitlePatterns) {
-                if ($title.ToString() -like $pattern) {
-                    $script:foundWindow = $hwnd
-                    break
-                }
-            }
             return $true
         }, [IntPtr]::Zero) | Out-Null
         if ($script:foundWindow -ne [IntPtr]::Zero) { return $script:foundWindow }
@@ -447,29 +393,42 @@ function Get-ConfigValue([string]$Key) {
 }
 
 # 写一个配置项（只改 config.json；调用前必须 Stop-Host，改完再启动宿主读取）。
-# 保持 version/configItems 结构；缺文件时建最小骨架。其它已有项原样保留。
-function Set-ConfigValue([string]$Key, [string]$Value) {
+# 为什么要手写 JSON：PowerShell 5.1 的 ConvertFrom-Json/ConvertTo-Json 对单元素数组、
+# 属性顺序都有坑；这里"解析 → 改一项 → 写回"，并强制 UTF-8 无 BOM
+# （宿主用 nlohmann 解析，不赌它对 BOM 的处理）。其它已有项原样保留。
+function Set-ConfigValue {
+    param(
+        [string]$Key,
+        [string]$Value
+    )
     $doc = $null
     if (Test-Path $script:ConfigPath) {
-        $doc = Get-Content $script:ConfigPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        $raw = Get-Content $script:ConfigPath -Raw -Encoding UTF8
+        try { $doc = $raw | ConvertFrom-Json } catch { $doc = $null }
     }
     if ($null -eq $doc) {
-        $doc = [pscustomobject]@{ version = "0.1.0"; configItems = @() }
+        # 没有配置文件（或文件已损坏）：造一份只有 configItems 的最小文档，其余默认值宿主会补。
+        $doc = [pscustomobject]@{ configItems = @() }
     }
-    if ($null -eq $doc.configItems) {
-        $doc | Add-Member -NotePropertyName configItems -NotePropertyValue @() -Force
+    $items = New-Object System.Collections.ArrayList
+    if ($null -ne $doc.configItems) {
+        foreach ($item in @($doc.configItems)) {
+            if ($null -ne $item) { [void]$items.Add($item) }
+        }
     }
     $found = $false
-    foreach ($item in $doc.configItems) {
+    foreach ($item in $items) {
         if ($item.name -eq $Key) {
             $item.value = $Value
             $found = $true
         }
     }
     if (-not $found) {
-        $doc.configItems += [pscustomobject]@{ name = $Key; value = $Value }
+        [void]$items.Add([pscustomobject]@{ name = $Key; value = $Value })
     }
-    ($doc | ConvertTo-Json -Depth 8) | Set-Content $script:ConfigPath -Encoding UTF8
+    $doc | Add-Member -NotePropertyName configItems -NotePropertyValue @($items) -Force
+    $json = ConvertTo-Json -InputObject $doc -Depth 10
+    [System.IO.File]::WriteAllText($script:ConfigPath, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
 # 保存插件的输出目录（配置为空 = 系统图片目录）。

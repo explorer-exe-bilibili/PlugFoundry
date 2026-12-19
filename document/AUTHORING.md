@@ -13,8 +13,8 @@
 > `SETTINGS.md`（设置页）、`PLATFORMS.md`（平台矩阵）。
 
 > **改名提示（0.3.0）**：产品旧名 **Plugin-shot**，现名 **PlugFoundry**（中文「插件工坊」）。
-> 宿主可执行文件是 `PlugFoundry.exe`，配置/日志目录是 `%LOCALAPPDATA%\PlugFoundry`（旧目录首次
-> 启动自动迁移）；插件契约与 SDK 头文件仍是 `shot.*` / `SHOT_*` **legacy 前缀**，照常使用即可。
+> 宿主可执行文件是 `PlugFoundry.exe`，配置/日志目录是 `%LOCALAPPDATA%\PlugFoundry`（Linux
+> `~/.PlugFoundry`）；插件契约与 SDK 头文件仍是 `shot.*` / `SHOT_*` **legacy 前缀**，照常使用即可。
 
 ## 目录
 
@@ -607,7 +607,7 @@ PlugFoundry.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 
 自检做什么：把被测 DLL（及同目录/一级包目录能解析到的依赖提供者，包目录含 `runtime/`）
 拷进隔离插件目录 → 设
-`PLUGFOUNDRY_DATA_DIR`（旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容）指向临时目录 → 走真实的 `HostRuntime`（扫描/校验/依赖/加载 + 真实
+`PLUGFOUNDRY_DATA_DIR` 指向临时目录 → 走真实的 `HostRuntime`（扫描/校验/依赖/加载 + 真实
 服务表）→ 逐插件检查 metadata、模块表、能力行为、配置项回写、列表贡献、i18n → 真实卸载并
 重载一次（验证热卸载）→ 清理隔离目录（`--keep-data` 时保留）。
 
@@ -679,9 +679,9 @@ PlugFoundry.exe --test-plugin build/bin/plugins/acme_archive.dll --json-out repo
 | --- | --- |
 | 数据目录 | Windows `%LOCALAPPDATA%\PlugFoundry\`；Linux `~/.PlugFoundry/` |
 | 日志 | `<数据目录>/logs/host.log`（UTF-8） |
-| 配置 | `<数据目录>/config.json`（含 `plugins.disabled`、`configItems`、`config.schema`） |
+| 配置 | `<数据目录>/config.json`（含 `plugins.disabled`、`configItems`） |
 | 插件 | 宿主 exe 同级的 `plugins/` |
-| 隔离模式 | 环境变量 `PLUGFOUNDRY_DATA_DIR` 可覆盖数据目录（自检模式内部使用；旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容） |
+| 隔离模式 | 环境变量 `PLUGFOUNDRY_DATA_DIR` 可覆盖数据目录（自检模式内部使用） |
 
 ---
 

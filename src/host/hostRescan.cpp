@@ -100,10 +100,6 @@ void HostRescanController::requestRescan() {
     HostServices::requestMainThreadWork();
 }
 
-bool HostRescanController::monitoring() const {
-    return m_thread.joinable();
-}
-
 void HostRescanController::monitorLoop() {
     for (;;) {
         {

@@ -178,18 +178,6 @@ bool LongCapture::start(const ShotHostServices* host) {
         shot::Logger(host).warn("[long_capture] 发布 CLI 别名 long-capture 失败（事件队列满或宿主太旧）");
     }
 
-    // 旧版把长期热键存在自己的配置项 long_capture.main/hotkey 里；现在归 hotkey.main
-    // 统一管理。首次启动搬一次（新键已有值时不覆盖），否则用户原来的组合键会被重置。
-    {
-        shot::Config config(host);
-        const std::string legacy = config.getString("long_capture.main/hotkey");
-        if (!legacy.empty() && config.getString("hotkey.main/start").empty()) {
-            if (config.setString("hotkey.main/start", legacy)) {
-                shot::Logger(host).info("[long_capture] 旧热键已迁移到 hotkey.main/start");
-            }
-        }
-    }
-
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_running = true;

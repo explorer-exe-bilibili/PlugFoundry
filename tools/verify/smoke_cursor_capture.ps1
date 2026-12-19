@@ -31,47 +31,6 @@ $windowRadius = 96
 # 留阈值是为了躲开 DWM 抗锯齿或极端情况下 1~2 个像素的噪声。
 $minDiffPixels = 10
 
-# ---------------------------------------------------------------------------
-#  临时配置修改：只动 include_cursor 一项，其余配置原样保留。
-#  为什么要手写 JSON：PowerShell 5.1 的 ConvertFrom-Json/ConvertTo-Json 对单元素
-#  数组、属性顺序都有坑；这里"解析 → 改一项 → 写回"，并强制 UTF-8 无 BOM
-#  （宿主用 nlohmann 解析，不赌它对 BOM 的处理）。
-# ---------------------------------------------------------------------------
-function Set-ConfigValue {
-    param(
-        [string]$Key,
-        [string]$Value
-    )
-    $doc = $null
-    if (Test-Path $script:ConfigPath) {
-        $raw = Get-Content $script:ConfigPath -Raw -Encoding UTF8
-        try { $doc = $raw | ConvertFrom-Json } catch { $doc = $null }
-    }
-    if ($null -eq $doc) {
-        # 没有配置文件（或文件已损坏）：造一份只有 configItems 的最小文档，其余默认值宿主会补。
-        $doc = [pscustomobject]@{ configItems = @() }
-    }
-    $items = New-Object System.Collections.ArrayList
-    if ($null -ne $doc.configItems) {
-        foreach ($item in @($doc.configItems)) {
-            if ($null -ne $item) { [void]$items.Add($item) }
-        }
-    }
-    $found = $false
-    foreach ($item in $items) {
-        if ($item.name -eq $Key) {
-            $item.value = $Value
-            $found = $true
-        }
-    }
-    if (-not $found) {
-        [void]$items.Add([pscustomobject]@{ name = $Key; value = $Value })
-    }
-    $doc | Add-Member -NotePropertyName configItems -NotePropertyValue @($items) -Force
-    $json = ConvertTo-Json -InputObject $doc -Depth 10
-    [System.IO.File]::WriteAllText($script:ConfigPath, $json, (New-Object System.Text.UTF8Encoding($false)))
-}
-
 # 截图保存目录里当前的文件名集合（跑宿主之前记一份，之后据此找"本次新产生的"）。
 function Get-ScreenshotNames {
     param([string]$Directory)

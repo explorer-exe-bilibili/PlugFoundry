@@ -168,17 +168,16 @@ std::int32_t copyDesc(const ShotConfigDesc* src, ShotConfigDesc* out) {
     return 0;
 }
 
-/** @brief 把 ENUM 候选值（format.png 等）解析成内部格式；不认识的值回退 PNG。 */
+/** @brief 把 ENUM 候选值（format.png / format.jpeg / format.bmp）解析成内部格式；未识别值回退 PNG。 */
 SaverFormat parseFormat(const char* value) {
     if (value == nullptr) {
         return SaverFormat::Png;
     }
-    // 同时接受"带命名空间的候选值"和裸技术名，方便手改配置的人。
-    if (std::strcmp(value, "format.jpeg") == 0 || std::strcmp(value, "jpeg") == 0 ||
-        std::strcmp(value, "jpg") == 0) {
+    // 只接受带命名空间的现行候选值；裸技术名（jpeg / jpg / bmp 等）不再兼容。
+    if (std::strcmp(value, "format.jpeg") == 0) {
         return SaverFormat::Jpeg;
     }
-    if (std::strcmp(value, "format.bmp") == 0 || std::strcmp(value, "bmp") == 0) {
+    if (std::strcmp(value, "format.bmp") == 0) {
         return SaverFormat::Bmp;
     }
     return SaverFormat::Png;

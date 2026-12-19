@@ -17,10 +17,11 @@
 宿主很小，插件可以独立编译、独立分发、运行期热插拔；ABI 只追加，数据形状不进契约。
 
 > **改名说明（0.3.0）**：本项目曾用名 **Plugin-shot**，**0.3.0 起更名为 PlugFoundry（插件工坊）**。
-> 可执行文件、配置/日志目录、发布包与 SDK 全部换用新名；契约里的 `shot.*` interface id、`SHOT_*`
+> 可执行文件、配置/日志目录、环境变量、发布包与 SDK 全部使用新名：配置/日志目录为
+> `%LOCALAPPDATA%\PlugFoundry`（Linux `~/.PlugFoundry`），数据/脚本目录环境变量为
+> `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR`。契约里的 `shot.*` interface id、`SHOT_*`
 > 宏、`shot::` 命名空间与 `shot_module_entry` 导出符号是 **legacy 前缀**，为兼容既有插件而保留
-> （ABI 仍是 2.1，插件 id 也不变）；旧配置目录 `%LOCALAPPDATA%\plugin-shot`（Linux `~/.plugin-shot`）首次启动自动迁移，
-> 旧环境变量 `PLUGIN_SHOT_*` 仍然兼容。
+> （ABI 仍是 2.1，插件 id 也不变）。
 
 ## 30 秒了解
 
@@ -152,7 +153,7 @@
 | 混合 DPI 多显示器采集（物理虚拟桌面 3584x1600；采集线程 DPI 上下文兜底；负 origin 未实机验证） | ✅ 可用（`document/CAPTURE.md` §2.1） |
 | 设置页 DPI（双屏 150%+100%：跨屏拖动重缩放、几何按目标屏 clamp、不累积；其它 DPI 组合/三屏未验证） | ✅ 可用（`document/SETTINGS.md` §6.1） |
 | 命令行（0.2.0 通用化）：`--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果、`--quit`、`--settings`、`--test-plugin <dll>`（插件自检）、`--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` 是**插件贡献的别名**（`--update-check` 由 auto_update 贡献：检查完成打印 `update.checked` JSON 并以 0 退出） | ✅ 可用（宿主零截图/更新知识；见 `document/CAPTURE.md` §7、[`document/PIPELINE.md`](document/PIPELINE.md) §2、[`document/LISTS.md`](document/LISTS.md) §5.7） |
-| GitHub Actions 跨平台 CI（Linux/macOS/Windows 矩阵 + vcpkg 缓存 + preset 构建 + `--help` 冒烟） | ✅ 2026-11-14 的 run 三平台 job 全部通过（Linux 用 ubuntu-24.04）；CI 只跑 `--help`，真实平台状态见「平台」与 [`document/PLATFORMS.md`](document/PLATFORMS.md) |
+| GitHub Actions 跨平台 CI（Linux/macOS/Windows 矩阵 + vcpkg 缓存 + preset 构建 + `--help` 冒烟） | 🟡 已配置三平台矩阵；历史 2026-11-14 的 run 三 job 通过，最近可见 run 的 Windows job 通过、Linux / macOS 因 vcpkg baseline 在 configure 失败（已修复、待复跑，以 Actions 最新 run 为准）；CI 只跑 `--help`，真实平台状态见「平台」与 [`document/PLATFORMS.md`](document/PLATFORMS.md) |
 | 宿主自身设置（`core` 伪插件：界面语言 / 日志级别 / 控制台 / 文件日志 / 主题色） | ✅ 可用 |
 | 插件元数据贴尾（`metadata.json` → DLL 尾部，纯 CMake） | ✅ 可用（宿主加载前读取：预筛 + 依赖拓扑排序） |
 | 元数据构建期校验（id 唯一 / interfaces 已注册 / abi 与头一致 / 依赖语法） | ✅ 可用（`cmake/ValidatePluginMeta.cmake`） |
@@ -302,9 +303,11 @@ Linux X11 分支用的是系统 X11 开发包（`libx11-dev` / `libxext-dev` / `
 `libxrandr-dev` / 可选 `libxcomposite-dev`，见「平台」），同样不是 vcpkg 依赖。Linux 侧已用 WSL Ubuntu
 24.04 编译通过，Windows 侧全量构建 exit 0。
 
-**CI**：`.github/workflows/cmake.yml` 已就绪（Linux / macOS / Windows 矩阵 + vcpkg 清单缓存 +
-CMake preset 构建 + `--help` 无头冒烟）。2026-11-14 的 run 三个 job 全部通过（Linux 用
-ubuntu-24.04）；CI 只证明构建与 `--help` 冒烟，不代表真实桌面可用。逐条结论见
+**CI**：`.github/workflows/cmake.yml` 已配置 Linux / macOS / Windows 三平台矩阵（vcpkg 清单缓存 +
+CMake preset 构建 + `--help` 无头冒烟）。历史 2026-11-14 的 run 三个 job 全部通过（Linux 用
+ubuntu-24.04）；最近可见的 run 中 Windows job 通过，Linux / macOS 在 configure 阶段因 vcpkg
+baseline 失败（baseline 已在仓库修正，尚未看到复跑结果；当前状态以 Actions 最新 run 为准）。
+CI 只证明构建与 `--help` 冒烟，不代表真实桌面可用。逐条结论见
 [`document/PLATFORMS.md`](document/PLATFORMS.md) §4。
 
 **跨平台可编译性现状**：Linux 已在 WSL2 实测（Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 /
@@ -443,9 +446,8 @@ DLL 装进一个隔离数据目录（不读写用户配置与日志），跑加�
 `%LOCALAPPDATA%\PlugFoundry\config.json`（宿主设置与插件配置项都在这里，键是 `<owner>/<id>`，
 与 `config_list` 条目的 `owner` / `id` 一一对应）。
 
-> 0.3.0 起配置/日志目录是 `%LOCALAPPDATA%\PlugFoundry`（Linux `~/.PlugFoundry`；首次启动自动迁移旧
-> `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot`）；脚本目录/数据目录环境变量也改名为 `PLUGFOUNDRY_SCRIPTS_DIR` /
-> `PLUGFOUNDRY_DATA_DIR`，旧 `PLUGIN_SHOT_*` 仍兼容。
+> 配置/日志目录是 `%LOCALAPPDATA%\PlugFoundry`（Linux `~/.PlugFoundry`）；脚本目录/数据目录环境变量是
+> `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`。
 
 ### 多显示器与 DPI
 
@@ -850,7 +852,8 @@ StatusNotifierItem + `com.canonical.dbusmenu`）；`capture_pipeline`（0.2.0 �
 `example_processor`、`opencv_provider`、`translator`。
 
 **仍未验证**：X11 多显示器 / 多 X screen / 负坐标；Wayland 窗口悬停（协议不允许，属平台限制）；
-macOS 全部（CI 的 macOS job 已能通过 configure/build，但没有真机运行）。
+macOS 全部（历史 CI run 曾通过 configure/build，最近可见 run 因 vcpkg baseline 未完成 configure，
+且始终没有真机运行）。
 
 **完整的跨平台能力矩阵（Windows / Wayland / X11 / macOS 每格状态、原因与补齐路径）见
 [`document/PLATFORMS.md`](document/PLATFORMS.md)；本节只保留构建与验证结论，不要读成
@@ -862,8 +865,8 @@ macOS 全部（CI 的 macOS job 已能通过 configure/build，但没有真机�
 | Linux（WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`） | ✅ 编译通过（构建环境）：configure + build 通过（0 warning），默认 `SHOT_ENABLE_OPENCV=OFF` 产出 `PlugFoundry` 与 12 个 `.so`（`capture_pipeline` / `clipboard` / `hotkey`（含 X11 分支）/ `image_saver` / `notify` / `region_selector` / `screen_capture` / `script_host` / `session_control` / `settings_ui` / `translator` / `tray`；仅 Windows 的 `long_capture` / `auto_update` 与依赖 OpenCV 的 `example_processor` / `opencv_provider` 默认跳过；显式开启 OpenCV 并装系统依赖时为 14 个）；`--help` 退出 0；真机功能验证见下面两行（本轮 notify/settings_ui 改动 Linux 只重新编译通过，未真机复测）。产物 glibc 上限见上文 |
 | Linux（Wayland，默认目标） | ✅ 已验证（Ubuntu 26 真机，单显示器）：portal ScreenCast 整屏截图（含系统授权弹窗）；门户定格图 + 自有窗口拖选的 B 方案框选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板；隐藏后先 `glfwPollEvents`、编码在工作线程）；`session_control` 的 D-Bus 触发；剪贴板（经 XWayland 桥接）；libnotify 通知；设置页（页签/插件页/枚举多语言）；语言包切换；托盘（SNI + dbusmenu，顶栏图标/菜单正常）。剩余：窗口悬停吸附属协议限制（不提供）、多屏 / HiDPI 拼接未实现。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux（X11，第二优先） | ✅ 已验证（Ubuntu 24.04 真机，单显示器/单 X screen）：整屏采集（Ctrl+Alt+S / D-Bus）；`XGrabKey` 热键（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O）；框选覆盖层（XComposite 背景快照，不再灰遮罩、覆盖层高于顶栏/dock、悬停窗口吸附、顶栏/dock 与四角吸附=全屏、单击截窗、拖框、Esc 取消、确认后保存+剪贴板）；libnotify 通知（标题/正文、应用名正确、点击打开）；剪贴板；设置页；语言包；D-Bus 触发；托盘（顶栏图标/菜单）。剩余：多显示器 / 多 X screen / 负坐标未验证。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
-| macOS | **未构建、未在真机验证**：CI 的 macOS job 已能通过 configure/build（2026-11-14 run），但只有代码审计（`base.cpp` 的 `_NSGetExecutablePath` / 空串 UB / HOME 兜底）；没有真实构建/运行结论 |
-| GitHub Actions | 2026-11-14 的 run 三平台 job 全部通过（见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §4）；CI 只做 `--help` 冒烟，不代表平台可用 |
+| macOS | **未构建、未在真机验证**：历史 2026-11-14 run 的 macOS job 曾通过 configure/build；最近可见 run 因 vcpkg baseline 未进入构建（修复待复跑），仍只有代码审计（`base.cpp` 的 `_NSGetExecutablePath` / 空串 UB / HOME 兜底）；没有真实构建/运行结论 |
+| GitHub Actions | 🟡 已配置三平台矩阵；历史 2026-11-14 run 三 job 通过，最近可见 run 的 Windows job 通过、Linux / macOS 在 configure 因 vcpkg baseline 失败（baseline 已修正、待复跑，以 Actions 最新 run 为准）；CI 只做 `--help` 冒烟，不代表平台可用。详见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 |
 
 表里的 Linux 结论都来自同一份二进制；X11 与 Wayland 的运行能力差别很大（Wayland 不允许全局
 抓屏、全局热键、全局覆盖层），见矩阵的两列。
@@ -881,7 +884,8 @@ libxkbcommon-dev libwayland-dev`）、`libselinux1-dev libpam0g-dev`。`nativefi
 `libxext-dev` + `libxfixes-dev` + `libxrandr-dev`，X11 热键/框选/剪贴板要 `libx11-dev`）
 与“现在是否已装”的完整清单见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §4.1。本机 WSL
 已装齐这些包、Linux 构建通过；CI 的 apt 步骤也已包含这些包（X11 组见当前 workflow 的 apt 段，
-更早一轮见 `fc2d69e`），最近可见 run 的失败点在 vcpkg baseline，修复后未复跑。
+更早一轮见 `fc2d69e`）。最近可见 run 中 Windows job 通过，Linux / macOS 在 configure 阶段因
+vcpkg baseline 失败；baseline 已在仓库修正，尚未看到复跑结果，当前状态以 Actions 最新 run 为准。
 
 ## 许可
 

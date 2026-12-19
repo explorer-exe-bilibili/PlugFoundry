@@ -6,8 +6,7 @@
 #
 #  用例覆盖：hotkey 插件（注册/触发）、capture.pipeline 流水线插件（worker 线程）、
 #  image_saver。0.2.0 起流水线在插件里，日志前缀是 `[capture.pipeline]`；
-#  热键从 config.json 的 hotkey.main/capture 读（列表驱动后的新键，旧键
-#  capture_hotkey 兜底），默认 Ctrl+Alt+S；
+#  热键从 config.json 的 hotkey.main/capture 读（列表驱动后的新键），默认 Ctrl+Alt+S；
 #  解析不了的写法会跳过按键（只验证注册日志），不会误判。
 #
 #  用法： powershell -NoProfile -ExecutionPolicy Bypass -File tools/verify/e2e_hotkey_capture.ps1
@@ -31,9 +30,6 @@ $process = Start-Host -WarmupSeconds 6
 Check "宿主仍在运行" (-not $process.HasExited)
 
 $hotkeySpec = Get-ConfigValue "hotkey.main/capture"
-if (-not $hotkeySpec -or $hotkeySpec -eq "<missing>" -or $hotkeySpec -eq "<no-config>") {
-    $hotkeySpec = Get-ConfigValue "hotkey.main/capture_hotkey"   # 旧键：迁移前的配置
-}
 if (-not $hotkeySpec -or $hotkeySpec -eq "<missing>" -or $hotkeySpec -eq "<no-config>") {
     $hotkeySpec = "Ctrl+Alt+S"
 }

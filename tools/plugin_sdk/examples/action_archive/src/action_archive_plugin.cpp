@@ -104,10 +104,9 @@ const char* const kLangTables[] = {
     R"json("mode.copy":"Copy"})json",
 };
 
-/** @brief 把 ENUM 候选值解析成内部枚举；不认识的值回退 move。 */
+/** @brief 把 ENUM 候选值解析成内部枚举；只认 mode.copy，其余值（含 mode.move）回退 move。 */
 ArchiveMode parseMode(const char* value) {
-    if (value != nullptr &&
-        (std::strcmp(value, "mode.copy") == 0 || std::strcmp(value, "copy") == 0)) {
+    if (value != nullptr && std::strcmp(value, "mode.copy") == 0) {
         return ArchiveMode::Copy;
     }
     return ArchiveMode::Move;

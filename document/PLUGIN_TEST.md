@@ -15,7 +15,7 @@
 因此它验证的是"宿主真的会怎么加载这个插件"，而不是另写一套模拟器。隔离体现在：
 
 - 数据目录 = `<系统临时目录>/plugfoundry-test/<pid>-<毫秒>`，通过环境变量
-  `PLUGFOUNDRY_DATA_DIR`（旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容）在解析 `core::dataPath` **之前**生效；日志、`config.json`、
+  `PLUGFOUNDRY_DATA_DIR` 在解析 `core::dataPath` **之前**生效；日志、`config.json`、
   插件输出全部落在这里，不碰用户真实目录；
 - 隔离目录的配置里 `plugins.disabled` 被清空、界面语言按 `--language` 写入，避免
   "用户在真实配置里禁用过它 / 换过语言"影响验收结论；

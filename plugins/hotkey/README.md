@@ -29,7 +29,7 @@ plugins/hotkey/
 └── src/
     ├── plugin_entry.cpp            # 唯一导出符号 + ABI 胶水 + 语言表（kLangTables）
     ├── hotkey_binding.cpp          # 热键语法解析（纯函数，可单独测试）
-    ├── hotkey_catalog.cpp          # 订阅 lists.changed、读快照、贡献内置项、旧配置迁移
+    ├── hotkey_catalog.cpp          # 订阅 lists.changed、读快照、贡献内置项、动态配置值
     ├── hotkey_config.cpp           # 动态配置声明与值读写（转调 HotkeyCatalog）
     ├── hotkey_window.cpp           # Windows：生命周期 / 线程握手 / 事件订阅
     ├── hotkey_window_message.cpp   # Windows：窗口类 / 消息循环 / 暂停状态 / WM_HOTKEY 分发
@@ -138,7 +138,7 @@ ScrollLock 开着时事件 state 会多出锁位，只抓 `Ctrl+Alt+S` 会"按�
 - 动态项固定为 `kind=STRING`、`key=<entry.id>`、`label=<entry.label>`（缺省
   `id`）、`default_value=<entry.combo>`、`options="hotkey"`；设置页因此仍然用
   现有的"按组合键录入"控件，不需要新的控件类型。
-- 存盘键沿用旧机制：`hotkey.main/<entry.id>`。值一律字符串，落盘归宿主。
+- 存盘键是 `hotkey.main/<entry.id>`。值一律字符串，落盘归宿主。
 - `enabled` 仍是唯一静态项，label/tooltip 是文本 key，由 `kLangTables` 解析。
 - 三个内置项的 label key：`config.capture.label` / `config.region.label` /
   `config.settings.label`（tooltip 同名 `.tooltip`）。
@@ -275,7 +275,7 @@ Windows 用 `PostMessage`，X11 用 self-pipe）：
 
 | 时机 | 插件做什么 |
 | --- | --- |
-| `create(index, host)` | 构造目录 → 迁移旧配置 → 发布三条 `hotkey_list` 内置项 → 订阅 `lists.changed` → 读一次快照 |
+| `create(index, host)` | 构造目录 → 发布三条 `hotkey_list` 内置项 → 订阅 `lists.changed` → 读一次快照 |
 | `init(self, host)` | 构造 `shot::I18n` 并发布语言表 → 起热键线程 → 建隐藏消息窗口（Windows）/ 打开 X11 连接（Linux）→ 按快照注册热键 |
 | `lists.changed` | 宿主 main 线程重读快照；热键线程整批撤销 + 按新快照注册 |
 | 按键到达 | Windows：`WM_HOTKEY` 按注册 id 找条目；X11：按 keycode + 修饰位找条目；随后发布 `event`（负载 `data`） |
@@ -294,20 +294,14 @@ Windows 用 `PostMessage`，X11 用 self-pipe）：
 线程退出时 `XCloseDisplay`，抓取随连接关闭自动释放，并且退出前也显式
 `XUngrabKey` 一次。
 
-## 9. 旧配置迁移
+## 9. 配置键与读取规则
 
-列表驱动之前的三个静态配置键是：
+本插件只读写宿主配置 `hotkey.main/<条目 id>`（例如 `hotkey.main/capture`）；旧版静态热键键
+不再迁移或读取，也没有"新键不存在才从旧键复制"的兼容步骤。
 
-| 旧键 | 新键（条目 id） |
-| --- | --- |
-| `hotkey.main/capture_hotkey` | `hotkey.main/capture` |
-| `hotkey.main/region_hotkey` | `hotkey.main/region` |
-| `hotkey.main/settings_hotkey` | `hotkey.main/settings` |
-
-create 时对每一对做"新键不存在、旧键存在 → 把旧值写进新键"的迁移，并在日志里
-打一条 INFO。新键存在时（哪怕值是用户清空后的空串）绝不覆盖；禁用→启用会重复
-create，但第二次新键已经存在，所以迁移是幂等的，不需要额外的"已迁移"标记。
-旧键保留不删，方便回滚；它们不再被读取。
+- 键不存在、或值非空但语法非法 → WARN 后回落到条目的 `combo`；`combo` 也非法才跳过；
+- 键存在且值为空串 = 显式清空（不注册该项），见 §6；
+- 重复 `create`（禁用→启用）直接按当前快照与现行配置键重新注册，幂等。
 
 ## 10. 平台限制与降级
 

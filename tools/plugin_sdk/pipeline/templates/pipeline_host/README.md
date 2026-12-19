@@ -31,7 +31,7 @@
 ```bat
 call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat"
 
-"D:\src\cmake\bin\cmake.exe" ^
+cmake ^
     -DTEMPLATE=pipeline_host ^
     -DTEMPLATES_DIR=C:\sdk\plugfoundry-sdk-0.3.0-win64\pipeline\templates ^
     -DDEST=%USERPROFILE%\src\acme_pipeline ^
@@ -51,11 +51,11 @@ call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\v
 
 ```bat
 :: Release（Debug 把 CMAKE_BUILD_TYPE 换成 Debug、换一个构建目录）
-"D:\src\cmake\bin\cmake.exe" -S %USERPROFILE%\src\acme_pipeline ^
+cmake -S %USERPROFILE%\src\acme_pipeline ^
     -B %USERPROFILE%\src\acme_pipeline\build ^
     -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     -DSHOT_SDK_ROOT=C:\sdk\plugfoundry-sdk-0.3.0-win64
-"D:\src\cmake\bin\cmake.exe" --build %USERPROFILE%\src\acme_pipeline\build
+cmake --build %USERPROFILE%\src\acme_pipeline\build
 ```
 
 产物：`build\bin\plugins\acme_pipeline.dll`（Linux 为 `.so`），metadata 已贴在 DLL 尾部。

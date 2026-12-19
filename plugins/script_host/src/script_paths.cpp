@@ -88,12 +88,6 @@ const char* readEnv(const char* name) {
     return (value != nullptr && value[0] != '\0') ? value : nullptr;
 }
 
-/** @brief 判断路径是否为已存在的目录（不抛异常）。 */
-bool directoryExists(const std::string& path) {
-    std::error_code ec;
-    return std::filesystem::is_directory(toPath(path), ec) && !ec;
-}
-
 /**
  * @brief 用户目录的父路径：Windows 为 %LOCALAPPDATA%，POSIX 为 $HOME。
  * @return 路径（末尾无分隔符）；取不到时返回空串。
@@ -215,11 +209,8 @@ std::string moduleDirectory() {
 }
 
 std::string scriptsDirectory() {
-    // 0.3.0 起变量改名为 PLUGFOUNDRY_SCRIPTS_DIR；旧 PLUGIN_SHOT_SCRIPTS_DIR 只作兼容回退。
+    // 脚本目录覆盖变量：PLUGFOUNDRY_SCRIPTS_DIR（空串视为未设置）。
     const char* overridePath = readEnv("PLUGFOUNDRY_SCRIPTS_DIR");
-    if (overridePath == nullptr) {
-        overridePath = readEnv("PLUGIN_SHOT_SCRIPTS_DIR");
-    }
     if (overridePath != nullptr) {
         return normalizePath(overridePath, std::filesystem::current_path().string());
     }
@@ -237,11 +228,8 @@ std::string scriptsDirectory() {
 }
 
 std::string dataDirectory() {
-    // 与宿主 src/base.cpp 同一套优先级：新变量优先，旧变量兼容回退（新变量已设置时不读旧变量）。
+    // 与宿主 src/base.cpp 同一套优先级：PLUGFOUNDRY_DATA_DIR 非空时优先，否则用用户目录下的默认位置。
     const char* overridePath = readEnv("PLUGFOUNDRY_DATA_DIR");
-    if (overridePath == nullptr) {
-        overridePath = readEnv("PLUGIN_SHOT_DATA_DIR");
-    }
     if (overridePath != nullptr) {
         return stripTrailingSeparators(overridePath);
     }
@@ -253,18 +241,10 @@ std::string dataDirectory() {
         return stripTrailingSeparators((ec ? std::string(".") : current) + "/PlugFoundry");
     }
 #ifdef _WIN32
-    const std::string target = stripTrailingSeparators(base + "\\PlugFoundry");
-    const std::string legacy = stripTrailingSeparators(base + "\\plugin-shot");
+    return stripTrailingSeparators(base + "\\PlugFoundry");
 #else
-    const std::string target = stripTrailingSeparators(base + "/.PlugFoundry");
-    const std::string legacy = stripTrailingSeparators(base + "/.plugin-shot");
+    return stripTrailingSeparators(base + "/.PlugFoundry");
 #endif
-    // 镜像宿主的数据目录结果：宿主启动时已把旧目录一次性迁移到新目录；迁移失败时
-    // 宿主回退读旧目录（此时新目录不存在），这里跟它选同一个，脚本 fs 白名单才不会误判。
-    if (!directoryExists(target) && directoryExists(legacy)) {
-        return legacy;
-    }
-    return target;
 }
 
 std::string picturesDirectory() {

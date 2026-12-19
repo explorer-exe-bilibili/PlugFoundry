@@ -69,8 +69,8 @@ bash tools/verify/build.sh --target translator
 {
   "@meta": { "tag": "ja-JP", "name": "日本語", "fallback": "en-US" },
   "texts": {
-    "core":        { "settings.open": "設定", "capture.request": "撮影" },
-    "hotkey.main": { "config.capture_hotkey.label": "撮影ホットキー" }
+    "core":        { "settings.open": "設定", "app.quit": "終了" },
+    "hotkey.main": { "config.capture.label": "撮影ホットキー" }
   }
 }
 ```

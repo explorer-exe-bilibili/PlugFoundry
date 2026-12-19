@@ -357,7 +357,7 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
 
 ```json
 {"list":"i18n_source_list","owner":"hotkey.main","items":[
-  {"id":"config.capture_hotkey.label","texts":{"zh-CN":"截屏热键","en-US":"Capture hotkey"}},
+  {"id":"config.capture.label","texts":{"zh-CN":"截屏热键","en-US":"Capture hotkey"}},
   {"id":"settings.open","texts":{"ja-JP":"設定"},"target":"core","priority":200}
 ]}
 ```
@@ -397,7 +397,7 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
   {"owner":"core","id":"auto","text":"Follow system"},
   {"owner":"core","id":"en-US","text":"English"},
   {"owner":"core","id":"fr-FR","text":"Français (untranslated)"},
-  {"owner":"hotkey.main","id":"config.capture_hotkey.label","text":"Capture hotkey"}
+  {"owner":"hotkey.main","id":"config.capture.label","text":"Capture hotkey"}
 ]
 ```
 
@@ -478,9 +478,8 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
   tick 里先处理 `lists.add` 再重建 `config_list`（此时 `lists.changed` 还没 flush）
   也能看到新条目。`config_list` 快照本身的重建时机仍由宿主决定（插件加载/启停、
   `lists.update` / `lists.commit`、`i18n` 语言目录变化、`hotkey_list` 贡献变化）。
-- **旧配置迁移**：`hotkey.main` 在 create 时把 `capture_hotkey` / `region_hotkey` /
-  `settings_hotkey` 三个旧键迁移到 `capture` / `region` / `settings`（仅当新键
-  不存在）；旧键保留不删。
+- **配置键**：`hotkey.main` 只读写带命名空间的现行配置键 `hotkey.main/<条目 id>`
+  （如 `hotkey.main/capture`）；不做旧键迁移，也不读取其它历史键名。
 - **平台**：非 Windows（Wayland）仍然贡献/读取本列表与配置项，但 provider 不注册
   全局热键，启动 WARN 指向 `session_control` 的 D-Bus 入口。
 

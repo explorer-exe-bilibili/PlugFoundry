@@ -22,11 +22,11 @@
 | 宿主产物 | `build\Windows\bin\PlugFoundry.exe`，插件在 `build\Windows\bin\plugins\`（平铺 DLL + 包目录插件）；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
 | 自动更新助手 | `build\Windows\bin\PlugFoundryUpdater.exe`（独立控制台小 exe；由 `plugins/auto_update/CMakeLists.txt` 的 `PlugFoundryUpdater` 目标产出；打包脚本强制要求并打进便携包顶层）；更新数据在 `<PLUGFOUNDRY_DATA_DIR 或 %LOCALAPPDATA%\PlugFoundry>\updates\`（`state.json`/`result.json`/`updater.log`/`backups/`/`<版本>/stage`） |
 | 静态混合产物 | `build\Windows\bin\`：根目录**零第三方 DLL**（/MD 系统 CRT 除外），普通插件平铺、唯一动态库集合在 `plugins\opencv_provider\runtime\`；两棵 vcpkg 树在 `build\Windows\vcpkg_installed`（主树）与 `build\Windows\vcpkg-opencv`（OpenCV 动态树）；便携包见 §6.1.1 |
-| 配置文件 | `%LOCALAPPDATA%\PlugFoundry\config.json`（0.3.0 起；新 POSIX 路径 `~/.PlugFoundry`，首次启动自动迁移旧 `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot`） |
+| 配置文件 | `%LOCALAPPDATA%\PlugFoundry\config.json`（POSIX 路径 `~/.PlugFoundry`）；只认当前路径，不迁移/读取旧 `plugin-shot` 目录 |
 | 日志 | `%LOCALAPPDATA%\PlugFoundry\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
-| 改名与兼容 | 产品 0.3.0 起更名 **PlugFoundry**（旧名 **Plugin-shot**，中文「插件工坊」）：可执行文件 `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`、环境变量 `PLUGFOUNDRY_*`（旧 `PLUGIN_SHOT_*` 仍兼容）；契约 `shot.*` / `SHOT_*` / `shot::` / `shot_module_entry` 与插件 id 是 **legacy 前缀，一律不改** |
+| 改名与兼容 | 产品 0.3.0 起更名 **PlugFoundry**（旧名 **Plugin-shot**，中文「插件工坊」）：可执行文件 `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`、环境变量 `PLUGFOUNDRY_*`；旧数据目录/旧环境变量及配置迁移已删除，不再回退或读取。契约 `shot.*` / `SHOT_*` / `shot::` / `shot_module_entry` 与插件 id 是 **legacy 前缀，一律不改** |
 | CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` 是**插件贡献的别名**（`cli_command_list`；`--update-check` 由 auto_update 贡献，检查完成打印 `update.checked` JSON 后退出 0，失败退出 1） |
-| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGFOUNDRY_SCRIPTS_DIR` 覆盖（旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容）；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
+| 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGFOUNDRY_SCRIPTS_DIR` 覆盖；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
 | 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
 | 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugfoundry-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugfoundry-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
 | 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/PlugFoundry-<版本>-win64.zip` + `.sha256` + `update.json`（自动更新清单；见 `tools/package/README.md`） |
@@ -654,9 +654,18 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     会清掉旧布局遗留的根 DLL 并断言），`plugins/opencv_provider/runtime/` 是唯一动态库目录。
 34. **改名不能改到 ABI / 插件 id 上**：0.3.0 起产品名是 **PlugFoundry**（中文「插件工坊」），
     但 `shot.*` interface id / 宿主服务 id、`SHOT_*` 宏、`shot::` 命名空间、`shot_module_entry`
-    导出符号和插件 id 前缀都是 **legacy 兼容面**，一律不改；旧配置目录 `%LOCALAPPDATA%\plugin-shot`（Linux `~/.plugin-shot`）
-    与旧环境变量 `PLUGIN_SHOT_*` 只在启动期做迁移/兼容兜底。改这些字面量会同时破坏已发布插件与
+    导出符号和插件 id 前缀都是 **legacy 兼容面**，一律不改。改这些字面量会同时破坏已发布插件与
     用户配置；新增能力沿用同一前缀即可。
+35. **旧迁移层已按“无真实用户”授权删除，不要从旧文档/旧分支加回**：宿主与 `script_host` 只认
+    `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR` 和 `%LOCALAPPDATA%\PlugFoundry` /
+    `~/.PlugFoundry`（translator 用户语言包目录同理），不再兼容 `PLUGIN_SHOT_*`、旧 `plugin-shot`
+    目录或 `plugin-shot/langs`；`config.schema` 不再读写，`plugins.disabled` 默认列表只在键缺失时
+    写入（含 `long_capture.main`，已有键不迁移、不自动补项）；旧热键键
+    `capture_hotkey`/`region_hotkey`/`settings_hotkey`/`long_capture.main/hotkey` 已删，只认
+    `hotkey.main/<id>`；旧裸 ENUM 值（`monitor`/`window`、`png`/`jpeg`、`luma`/`average`、
+    `hash`/`correlate`/`phase`、archive `copy`/`move`）不再接受，**唯一例外是 `long_capture` 的
+    `auto`/`algorithm.auto` 预留值必须保留**；SDK fetch 只认 `PLUGFOUNDRY_FETCH_*` 与
+    `plugfoundry-sdk-*` 资产名。清理轮细节见 CHANGELOG“清理轮”条目。
 
 ---
 

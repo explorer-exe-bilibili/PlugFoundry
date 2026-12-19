@@ -24,7 +24,7 @@ scripts/<脚本 id>/
 
 脚本目录解析顺序：
 
-1. 环境变量 `PLUGFOUNDRY_SCRIPTS_DIR`（非空即用，便于测试/自定义位置；旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容）；
+1. 环境变量 `PLUGFOUNDRY_SCRIPTS_DIR`（非空即用，便于测试/自定义位置）；
 2. 否则 `<宿主 exe 所在目录>/scripts`。插件 DLL 在 `<exe 目录>/plugins` 下时自动上跳一层；
    其它布局（DLL 与 exe 同目录）直接用 DLL 所在目录。
 
@@ -128,7 +128,7 @@ host.on("capture.done", function(payload) end)  -- 顶层或 on_load 里注册
 | `host.timer.cancel(id)` | `bool` | 取消定时器 |
 | `host.time.now()` | number | 当前 Unix epoch 秒（double，毫秒精度，如 `1763834400.123`；受系统时钟调整影响） |
 | `host.time.format(fmt[, epoch])` | `string` / `nil,err` | 本地时间格式化；`fmt` 是 strftime 格式（UTF-8，≤256 字节，不含 NUL），`epoch` 省略取当前时间 |
-| `host.paths.data()` | 路径 | 宿主数据目录（`PLUGFOUNDRY_DATA_DIR` 优先；旧名 `PLUGIN_SHOT_DATA_DIR` 仍兼容） |
+| `host.paths.data()` | 路径 | 宿主数据目录（`PLUGFOUNDRY_DATA_DIR` 优先） |
 | `host.paths.pictures()` | 路径 | 系统图片目录（Windows 跟随「图片」库重定位） |
 | `host.paths.scripts()` | 路径 | 脚本根目录 |
 | `host.i18n.text(key, fallback)` | `string` | 按当前语言取脚本自己的文本 key（相对脚本 id，如 `"name"`；也接受完整 `<脚本 id>.<key>`） |

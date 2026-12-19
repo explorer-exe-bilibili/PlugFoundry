@@ -19,12 +19,11 @@ plugins, runtime hot-plug, an append-only ABI, and UI data that never enters the
 
 > **Rename note (0.3.0)**: this project used to be called **Plugin-shot**; starting with
 > **0.3.0** it is **PlugFoundry** (Chinese name **插件工坊**). The executable, config/log
-> directory, release packages and SDK use the new name. The contract's `shot.*` interface ids,
-> `SHOT_*` macros, `shot::` namespace and `shot_module_entry` export are a **legacy prefix**
-> kept for existing plugins (ABI stays 2.1, plugin ids unchanged). The old config directory
-> (`%LOCALAPPDATA%\plugin-shot`; on Linux `~/.plugin-shot`) is migrated automatically on first
-> start, and the old
-> `PLUGIN_SHOT_*` environment variables remain supported.
+> directory, environment variables, release packages and SDK use the new name: the config/log
+> directory is `%LOCALAPPDATA%\PlugFoundry` (Linux `~/.PlugFoundry`), and the data/script
+> directory variables are `PLUGFOUNDRY_DATA_DIR` / `PLUGFOUNDRY_SCRIPTS_DIR`. The contract's
+> `shot.*` interface ids, `SHOT_*` macros, `shot::` namespace and `shot_module_entry` export are
+> a **legacy prefix** kept for existing plugins (ABI stays 2.1, plugin ids unchanged).
 
 ## At a glance
 
@@ -166,7 +165,7 @@ capability. Screenshots are the current main line.
 | Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §5.1) |
 | Settings-window DPI (dual-screen 150%+100%: live rescale while dragging across monitors, geometry clamped to the target screen's DPI, non-accumulating; other DPI mixes / 3+ screens unverified) | ✅ working (`document/SETTINGS.md` §6.1) |
 | Command line (generic since 0.2.0): `--publish <topic> [--data/--expect/--fail/--timeout-ms]` to publish and wait for a result, `--quit`, `--settings`, `--test-plugin <dll>` (plugin self-test), `--help`; `--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` are **plugin-contributed aliases** (`--update-check` is contributed by auto_update: prints the `update.checked` JSON and exits 0 when the check finishes) | ✅ working (zero screenshot/update knowledge in the host; see `document/CAPTURE.md` §7, [`document/PIPELINE.md`](document/PIPELINE.md) §2 and [`document/LISTS.md`](document/LISTS.md) §5.7) |
-| GitHub Actions cross-platform CI (Linux/macOS/Windows matrix + vcpkg cache + presets + `--help` smoke) | ✅ all three jobs pass in the 2026-11-14 run (Linux on ubuntu-24.04); CI only runs the `--help` smoke, so see Platform for real availability |
+| GitHub Actions cross-platform CI (Linux/macOS/Windows matrix + vcpkg cache + presets + `--help` smoke) | 🟡 matrix configured; the historical 2026-11-14 run passed all three jobs, while the latest visible run passed the Windows job and failed Linux / macOS at configure on the vcpkg baseline (fix committed, re-run pending — check the latest Actions run); CI only runs the `--help` smoke, so see Platform for real availability |
 | Host settings (`core` pseudo-plugin: UI language / log level / console / file log / theme color) | ✅ working |
 | Plugin metadata appended to the DLL tail (`metadata.json`, CMake only) | ✅ working (the host reads it before loading: prefilter + dependency topological sort) |
 | Build-time metadata validation (unique ids / registered interfaces / abi matches the header / dependency syntax) | ✅ working (`cmake/ValidatePluginMeta.cmake`) |
@@ -326,10 +325,13 @@ Linux X11 branch uses system X11 development packages (`libx11-dev` / `libxext-d
 `libxfixes-dev` / `libxrandr-dev`, see Platforms), which are not vcpkg dependencies either.
 The Linux side has been compiled under WSL Ubuntu 24.04, and the full Windows build exits 0.
 
-**CI**: `.github/workflows/cmake.yml` is ready (Linux / macOS / Windows matrix + vcpkg manifest
-cache + CMake presets + headless `--help` smoke test). The 2026-11-14 run passes all three jobs
-(Linux on ubuntu-24.04); CI only proves the build + `--help` smoke test, not real desktop
-availability. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 for the per-platform conclusion.
+**CI**: `.github/workflows/cmake.yml` configures the Linux / macOS / Windows matrix (vcpkg
+manifest cache + CMake presets + headless `--help` smoke test). The historical 2026-11-14 run
+passed all three jobs (Linux on ubuntu-24.04); the latest visible run passed the Windows job
+while Linux / macOS failed at configure on the vcpkg baseline (the baseline fix is in the repo,
+no re-run has been observed yet — check the latest Actions run for current status). CI only
+proves the build + `--help` smoke test, not real desktop availability. See
+[`document/PLATFORMS.md`](document/PLATFORMS.md) §4 for the per-platform conclusion.
 
 **Cross-platform status**: Linux has been verified locally under WSL2 (Ubuntu 24.04.5 LTS /
 GCC 13.3.0 / x86_64 / vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release): configure +
@@ -487,10 +489,8 @@ Logging goes through spdlog: console plus `%LOCALAPPDATA%\PlugFoundry\logs\host.
 Configuration lives in `%LOCALAPPDATA%\PlugFoundry\config.json` (host settings and plugin items,
 keyed as `<owner>/<id>`, matching the `owner` / `id` of a `config_list` entry).
 
-> Since 0.3.0 the config/log directory is `%LOCALAPPDATA%\PlugFoundry` (Linux `~/.PlugFoundry`;
-> the old `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot` is migrated automatically on first start); the script/data
-> directory variables are now `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`, and the old
-> `PLUGIN_SHOT_*` names remain supported.
+> The config/log directory is `%LOCALAPPDATA%\PlugFoundry` (Linux `~/.PlugFoundry`); the script/data
+> directory variables are `PLUGFOUNDRY_SCRIPTS_DIR` / `PLUGFOUNDRY_DATA_DIR`.
 
 ### Multi-monitor and DPI
 
@@ -947,8 +947,9 @@ compile `hotkey_window_stub.cpp`. Also cross-platform buildable: `settings_ui` (
 `example_processor`, `opencv_provider`, `translator`.
 
 **Still unverified**: X11 multi-monitor / multi X screen / negative origin; Wayland hover-to-pick
-window (not allowed by the protocol, a platform limitation); macOS entirely (the macOS CI job now
-configures/builds, but there is no real-hardware run).
+window (not allowed by the protocol, a platform limitation); macOS entirely (the historical CI run
+configured/built macOS, the latest visible run stopped at configure on the vcpkg baseline, and
+there is still no real-hardware run).
 
 **The complete capability matrix (Windows / Wayland / X11 / macOS, one status per cell, with
 reasons and porting gaps) is [`document/PLATFORMS.md`](document/PLATFORMS.md); this section keeps
@@ -960,8 +961,8 @@ only build/verification conclusions — do not read it as "supported everywhere"
 | Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), the default `SHOT_ENABLE_OPENCV=OFF` build produces `PlugFoundry` and 12 `.so` files (`capture_pipeline` / `clipboard` / `hotkey` (with its X11 branch) / `image_saver` / `notify` / `region_selector` / `screen_capture` / `script_host` / `session_control` / `settings_ui` / `translator` / `tray`; Windows-only `long_capture` / `auto_update` and default-skipped `example_processor` / `opencv_provider` are not built; explicit `-DSHOT_ENABLE_OPENCV=ON` with system OpenCV yields 14); `--help` exits 0; real-hardware verification is covered by the next two rows (this round notify/settings_ui changes compiled on Linux only, not re-tested on real hardware). `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
 | Linux (Wayland, default target) | ✅ verified (Ubuntu 26 real hardware, single monitor): portal ScreenCast full-screen capture (incl. the system permission dialog); the portal-snapshot + drag-selection plan B (the overlay disappears immediately after confirming, no "application not responding", save + clipboard; polls `glfwPollEvents` after hiding, encodes on a worker thread); the `session_control` D-Bus trigger; the X11-selection clipboard (through XWayland); libnotify notifications; the settings window (tabs / plugin page / enum i18n); language-pack switching; the tray (SNI + dbusmenu, top-bar icon/menu work). Remaining: hover-to-pick-window is a protocol limitation (not provided), multi-monitor / HiDPI stitching is not implemented. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux (X11, second priority) | ✅ verified (Ubuntu 24.04 real hardware, single monitor / single X screen): full-screen capture (Ctrl+Alt+S / D-Bus); `XGrabKey` hotkeys (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O); the selection overlay (XComposite background snapshot, no more grey mask, overlay above the top bar/dock, hover-to-pick-window, top bar/dock and screen-corner snapping = full screen, click-to-capture-window, drag selection, Esc to cancel, save + clipboard after confirming); libnotify notifications (title/body, correct app name, click to open); clipboard; settings window; language packs; D-Bus triggering; the tray (top-bar icon/menu). Remaining: multi-monitor / multi X screen / negative origin unverified. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
-| macOS | **not built and not verified on real hardware**: the CI macOS job now configures/builds (2026-11-14 run); code audit only (`base.cpp`'s `_NSGetExecutablePath` / empty-string UB / HOME fallback); no real build or run result |
-| GitHub Actions | all three jobs pass in the 2026-11-14 run (Linux on ubuntu-24.04; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §4); a green CI run only covers build + `--help`, not real platform usability |
+| macOS | **not built and not verified on real hardware**: the historical 2026-11-14 CI run configured/built macOS; the latest visible run stopped before the build on the vcpkg baseline (fix pending re-run), and there is still only a code audit (`base.cpp`'s `_NSGetExecutablePath` / empty-string UB / HOME fallback); no real build or run result |
+| GitHub Actions | 🟡 matrix configured; the historical 2026-11-14 run passed all three jobs, while the latest visible run passed Windows and failed Linux / macOS at configure on the vcpkg baseline (fix committed, re-run pending — check the latest Actions run); CI only runs the `--help` smoke, not real platform usability. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 |
 
 The Linux results above come from one binary; X11 and Wayland differ greatly at runtime
 (Wayland disallows global screen capture, global hotkeys and global overlays) — see the two
@@ -983,8 +984,9 @@ needs `libx11-dev` + `libxext-dev` + `libxfixes-dev` + `libxrandr-dev`, while X1
 hotkeys/selection/clipboard need `libx11-dev`), together with what is already installed, are
 listed in [`document/PLATFORMS.md`](document/PLATFORMS.md) §4.1. The local WSL install has all
 of these and the Linux build passes; the CI apt step also includes them (see the apt section of the
-current workflow for the X11 group; the earlier round is `fc2d69e`), while the last visible run
-still failed on the vcpkg baseline (fixed but not re-run).
+current workflow for the X11 group; the earlier round is `fc2d69e`). In the latest visible run the
+Windows job passed, while Linux / macOS failed at configure on the vcpkg baseline; the baseline is
+fixed in the repo but no re-run has been observed yet — check the latest Actions run for current status.
 
 ## License
 

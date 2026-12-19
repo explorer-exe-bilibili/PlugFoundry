@@ -114,9 +114,6 @@ public:
      */
     bool applyPending();
 
-    /** @brief 监视线程是否在跑（只允许 main 线程调用）。 */
-    bool monitoring() const;
-
 private:
     /** @brief 监视线程主体：轮询指纹，检测到变化只置标志 + 唤醒 main 线程。 */
     void monitorLoop();

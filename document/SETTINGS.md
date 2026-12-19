@@ -83,12 +83,10 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
   互等会卡死宿主。只读的 `list_json` 可以在任意线程调用，不受这条限制。
 - `plugins.disabled` 是宿主内部键（JSON 字符串数组，如 `["example.invert"]`），由宿主读写，
   插件不感知；它的值在插件扫描之前读取，所以"禁用 → 重启"仍然生效。
-- `config.schema` 是宿主内部键（INT，当前 `2`）：记录**配置内容的结构版本**，只用于
-  启动期一次性迁移，不出现在设置页。`setDefaultConfig()` 在插件扫描之前执行：schema
-  缺失或 `< 2` 时把 `long_capture.main` 追加进现有 `plugins.disabled`（已存在不重复；
-  值不是合法 JSON 数组时只 WARN、保持原值），然后写 `config.schema=2` 并立即落盘。
-  为什么不用顶层 `version`：那个跟宿主版本走，补丁版升级也会变，不能表达"配置内容
-  需要迁移到第几代"。
+- 新配置或 `plugins.disabled` 缺失时，`setDefaultConfig()` 在插件扫描之前写入默认禁用列表
+  `["example.invert","example.grayscale","long_capture.main"]`（两个示例处理器避免改写首张
+  截图；`long_capture` 作为实验特性默认禁用，可在设置页启用后重启生效）。该默认只在键缺失
+  时写入（`setifno`）；已有的 `plugins.disabled` 原样保留，宿主不读取或迁移旧配置。
 
 ### 2.1 运行期动态配置项（以 `hotkey.main` 为例）
 
@@ -109,14 +107,13 @@ UI 线程里发生（见 `document/EVENT_BUS.md` 的线程模型）。
   但 `config_list` 是宿主快照，重建时机仍由宿主决定（启动、插件启停、
   `lists.update` / `lists.commit`、语言目录变化、`hotkey_list` 变化）。
 
-**热键冲突与迁移**（`document/LISTS.md` §5.5 是完整 schema）：
+**热键冲突与配置键**（`document/LISTS.md` §5.5 是完整 schema）：
 
 - 同一组合键在进程内先到者注册（注册顺序 = `hotkey_list` 顺序），后者 WARN 跳过，
   不静默换键；
 - 配置值为空串 = 设置页语义上的"清空/不设热键"，provider 不注册该项；
 - 配置值非空但语法非法 → WARN 后回落到条目的 `combo`，`combo` 也非法才跳过；
-- 旧版三个键（`hotkey.main/capture_hotkey` 等）在 start 时迁移到新条目 id
-  （仅当新键不存在，幂等，旧键保留）。
+- 实际组合键只按当前条目键 `hotkey.main/<id>` 读写；其它历史键不再迁移或读取。
 
 ## 3. 插件注册表：`shot.host.plugin_registry`
 
@@ -446,8 +443,8 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 
 - **ENUM 的候选值是 i18n key（插件负责命名空间，如 `format.png` / `source.monitor`）**：
   设置页只 `display(owner, 候选值)` 解析显示，存储与写值都是原始 key，不做任何拼接/
-  剥离；查不到译文时回退显示候选值本身。插件读配置时必须兼容旧版本存下的技术值
-  （例如 `png` / `monitor`），不能假设配置里一定是新 key。
+  剥离；查不到译文时回退显示候选值本身。插件只接受描述符声明的现行候选值（带命名空间
+  的 i18n key），其它值按非法值拒绝并保留原值。
 
 - **PATH 的对话框类型**：描述符的 `options` 用来声明该 PATH 指文件还是目录——
   `"directory"`（也接受 `"dir"` / `"folder"`）弹"选择文件夹"，`"file"` 弹"打开文件"，
@@ -727,6 +724,6 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 - [ ] 改了两个宿主服务之一？→ 同步 `include/plugin_api.h`、`document/ABI_POLICY.md`
       登记表与布局锚点、`SHOT_ABI_MINOR`、各插件 `metadata.json` 的 `abi.minor`
 - [ ] 新增 ENUM 候选值的文案时，i18n key 就是候选值本身（插件负责命名空间），
-      设置页只解析显示、存储原 key；插件同时兼容旧配置里的技术值？
+      设置页只解析显示、存储原 key；插件只接受现行命名空间值（不兼容旧裸技术值）？
 - [ ] 涉及插件卸载？→ 插件 `deinit` 里停线程、退订总线、销毁窗口了吗？
 - [ ] 改了启停/级联/入口兜底或 `plugins.changed` 语义？→ 同步本文件 §3.1–§3.2 与 README
