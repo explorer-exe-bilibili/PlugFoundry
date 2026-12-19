@@ -1,4 +1,4 @@
-// 气泡文本与发送：把 capture.done / capture.failed 拼成通知标题与正文，交给 Shell。
+// 气泡文本与发送：把 capture.done / capture.failed / notify.request 变成气泡，交给 Shell。
 //
 // 文本链路（排查"标题乱码"时先看这里）：
 //   · 语言表 / 配置值是 UTF-8（源文件用 /utf-8 编译，见 cmake/ShotPlugin.cmake）；
@@ -9,8 +9,13 @@
 //   这行：首字符是预期的汉字码点（如 U+622A 截）就说明本插件送进去的是正确的文本，
 //   问题在显示侧（系统通知中心缓存 / 旧构建 / 用 ANSI 编辑器看日志）。
 //
-// 标题来源：配置项 `title` 非空时用它的展开结果（见 notify_title.cpp），否则用
-// toast.success_title / toast.failed_title 这两条多语言默认标题。
+// 标题来源：截屏内建通知在配置项 `capture_title` 非空时用它的展开结果（见
+// notify_title.cpp），否则用 toast.success_title / toast.failed_title 这两条多语言
+// 默认标题；通用通知直接使用 notify.request 的 title/body（调用方已本地化）。
+//
+// 开关：截屏成功/失败分别看动态开关 capture.success / capture.failed；通用通知按
+// (owner,id) 查注册表后看 `<owner>/<id>`。两条路径都走 notificationAllowed（总开关
+// + 类型开关），避免口径不一致。
 
 #include "notify_toast.h"
 
@@ -21,6 +26,7 @@
 #include <nlohmann/json.hpp>
 
 #include "notify_config.h"
+#include "notify_request.h"
 #include "notify_title.h"
 #include "notify_toast_impl.h"
 #include "shot_plugin_helpers.h"
@@ -116,14 +122,27 @@ const char* NotifyToast::Impl::localized(const char* key, const char* fallback) 
     return (i18n != nullptr) ? i18n->tr(key, fallback) : fallback;
 }
 
+bool NotifyToast::Impl::allowNotification(const char* typeConfigId) const {
+    if (config == nullptr) {
+        return false;
+    }
+    if (config->notificationAllowed(typeConfigId)) {
+        return true;
+    }
+    const std::string kind = (typeConfigId != nullptr) ? typeConfigId : "<null>";
+    shot::Logger(host).debug("[notify] 通知已关闭（enabled=0 或 " + kind + "=0），跳过 " +
+                             kind + " 通知");
+    return false;
+}
+
 std::wstring NotifyToast::Impl::configuredTitle(const char* defaultKey,
                                                 const char* defaultFallback,
                                                 const std::string& path, int width,
                                                 int height) const {
     if (config != nullptr) {
-        // config->title() 返回拷贝（设置页线程可能同时改写）；expandTitle 对空模板
-        // 返回空串，这里统一当成"用默认标题"。
-        const std::string expanded = expandTitle(config->title(), path, width, height);
+        // config->captureTitle() 返回拷贝（设置页线程可能同时改写）；expandTitle 对
+        // 空模板返回空串，这里统一当成"用默认标题"。
+        const std::string expanded = expandTitle(config->captureTitle(), path, width, height);
         if (!expanded.empty()) {
             const std::wstring wide = toWide(expanded);
             if (!wide.empty()) {
@@ -143,8 +162,7 @@ void NotifyToast::Impl::onCaptureDone(const std::string& payload) {
     if (config == nullptr) {
         return;
     }
-    if (!config->enabled() || !config->showOnSuccess()) {
-        shot::Logger(host).debug("[notify] enabled/show_on_success=0，跳过成功提示");
+    if (!allowNotification(kTypeCaptureSuccess)) {
         return;
     }
     std::string path;
@@ -187,8 +205,7 @@ void NotifyToast::Impl::onCaptureFailed(const std::string& payload) {
     if (config == nullptr) {
         return;
     }
-    if (!config->enabled() || !config->showOnError()) {
-        shot::Logger(host).debug("[notify] enabled/show_on_error=0，跳过失败提示");
+    if (!allowNotification(kTypeCaptureFailed)) {
         return;
     }
     std::string reason;
@@ -209,6 +226,39 @@ void NotifyToast::Impl::onCaptureFailed(const std::string& payload) {
                        kMaxInfoChars);
     shot::Logger(host).info("[notify] capture.failed：" + reason);
     showBalloon(title.c_str(), text.c_str(), NIIF_WARNING);
+}
+
+void NotifyToast::Impl::onNotifyRequest(const std::string& payload) {
+    if (config == nullptr) {
+        return;
+    }
+    NotifyRequest request;
+    if (!parseNotifyRequest(payload, request, shot::Logger(host))) {
+        return;  // 非法负载已由 parseNotifyRequest 记 WARN
+    }
+    const std::string configId = request.owner + "/" + request.id;
+    if (!config->isExternalTypeRegistered(request.owner, request.id)) {
+        shot::Logger(host).warn("[notify] notify.request 引用了未注册的通知类型：" + configId +
+                                "，已丢弃");
+        return;
+    }
+    if (!allowNotification(configId.c_str())) {
+        return;
+    }
+    std::wstring wideTitle = toWide(request.title);
+    std::wstring wideBody = toWide(request.body);
+    if ((!request.title.empty() && wideTitle.empty()) ||
+        (!request.body.empty() && wideBody.empty())) {
+        shot::Logger(host).warn("[notify] notify.request 的 title/body 不是合法 UTF-8，已丢弃");
+        return;
+    }
+    // 与截屏通知一样走 Shell 的定长缓冲：Windows 正文保留头尾、中间用 … 截断；
+    // 标题由 showBalloon 的 wcsncpy_s(_TRUNCATE) 安全截到缓冲区上限。
+    wideBody = truncateMiddle(wideBody, kMaxInfoChars);
+    // 通用通知没有可点击目标：清掉上一次成功截屏留下的路径，点它不做任何事。
+    lastImagePath.clear();
+    shot::Logger(host).info("[notify] notify.request：" + configId);
+    showBalloon(wideTitle.c_str(), wideBody.c_str(), NIIF_INFO);
 }
 
 void NotifyToast::Impl::showBalloon(const wchar_t* title, const wchar_t* text, DWORD infoFlags) {

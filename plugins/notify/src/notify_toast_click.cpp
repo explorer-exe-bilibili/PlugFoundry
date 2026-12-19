@@ -6,7 +6,8 @@
 //
 // 为什么记住"最近一次的图片路径"而不是把路径塞进 Shell：NOTIFYICONDATA 没有携带
 // 自定义载荷的字段，气泡的标题/正文也不能回读；所以 onCaptureDone 在发气泡时记下
-// lastImagePath，点击时用它。失败通知没有图片路径，会清掉这个值，点它不做任何事。
+// lastImagePath，点击时用它。失败通知与通用通知没有可点击目标，会清掉这个值，
+// 点它们不做任何事。
 //
 // 安全约定：图片不存在只 WARN，绝不弹 MessageBox / 错误对话框——点击通知是低风险
 // 动作，打断用户比什么都不做更糟。
@@ -82,7 +83,8 @@ void NotifyToast::Impl::onNotifyIconEvent(LPARAM lparam) {
 
 void NotifyToast::Impl::openLastImage() {
     if (lastImagePath.empty()) {
-        shot::Logger(host).debug("[notify] 通知被点击，但这条通知没有图片路径（失败通知），忽略");
+        shot::Logger(host).debug(
+            "[notify] 通知被点击，但这条通知没有图片路径（失败通知或通用通知），忽略");
         return;
     }
     if (!fileExists(lastImagePath)) {

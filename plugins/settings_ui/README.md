@@ -4,8 +4,10 @@
 宿主只调 `init` / `deinit` / `post_to_plugin`，既不知道插件开了几个线程，也拿不到窗口句柄。
 配置项来自宿主列表服务 `shot.host.plugin_lists` 的 `config_list` JSON 快照，插件启停来自
 `shot.host.plugin_registry`，脚本子项来自 `script.host` 贡献的 `plugin_children_list`；
+「常规」页顶部的「软件更新」状态来自 `auto_update.main` 贡献的只读 `update_status_list` 快照；
 写值与提交是事件（`lists.update` / `lists.commit`），脚本启停/重载也是事件
-（`plugin_children.set_enabled` / `script_host.reload`），本插件**不直接调用任何其它插件**
+（`plugin_children.set_enabled` / `script_host.reload`），更新检查/下载/安装同样只发布事件
+（`update.check` / `update.action`），本插件**不直接调用任何其它插件**
 ——所有读写都由宿主转调（契约与线程模型见
 `document/LISTS.md`、`document/SETTINGS.md`、`document/EVENT_BUS.md`）。
 
@@ -41,12 +43,13 @@ plugins/settings_ui/
     ├── settings_hotkey.cpp         # STRING + options="hotkey" 的"按组合键录入"控件（模态弹窗 + suspend/resume）
     ├── settings_color.cpp          # STRING + options="#..." 的颜色控件（预设色块 + 自定义取色弹窗 + hex 输入）
     ├── settings_plugin_table.cpp   # 插件管理页签（pipeline 分组树 + 脚本子组/即时启停 + 被依赖插件的禁用确认弹窗）
+    ├── settings_update.cpp         # 「常规」页顶部「软件更新」状态区：update_status_list 解析/渲染 + 空负载事件
     └── settings_apply.cpp          # 应用状态机（lists.update / commit）、取消 / 恢复默认、事件 / 等待超时、脚本即时启停
 ```
 
 公共头一个类一个（`SettingsWindow` / `SettingsPanel` 各占一个），`*_impl.h`、
 `settings_icon.h` 与 `settings_dialog.h` 是**内部头**：只被本插件的 `.cpp` 包含。`.cpp`
-按关注点拆分（模型 / 表单 / 配置分组 / 热键录入 / 插件表 / 提交、生命周期 / 图形 /
+按关注点拆分（模型 / 表单 / 配置分组 / 热键录入 / 颜色 / 插件表 / 更新状态区 / 提交、生命周期 / 图形 /
 几何 / 窗口图标 / 对话框），每个文件都能一句话说清职责（`STYLE.md` §6.8）。
 
 ## 2. 构建
@@ -76,7 +79,7 @@ cmake --build build
 | `imgui`（glfw / opengl3 binding） | 表单控件与后端 | 静态库，两个后端已编进 `imgui.lib`，只链接 `imgui::imgui` |
 | `glfw3` | 窗口 / OpenGL 上下文 / 事件循环 | vcpkg 导出的 CMake 包名是 `glfw3`，target 是 `glfw`；是动态库，运行时与宿主同目录 |
 | `nativefiledialog-extended` | PATH 的「浏览…」 | 动态库；vcpkg 包名与它同名，CMake 包名却是 **`nfd`**（target `nfd::nfd`） |
-| `nlohmann-json` | 解析 `config_list` / `lists.updated` / `plugins.changed` 的 JSON 负载 | header-only，不引入运行库 |
+| `nlohmann-json` | 解析 `config_list` / `update_status_list` / `lists.updated` / `plugins.changed` 的 JSON 负载 | header-only，不引入运行库 |
 | OpenGL | 渲染 | Windows 链系统 `opengl32`；Linux/macOS 链 `OpenGL::GL` |
 
 **平台支持**：
@@ -104,11 +107,12 @@ POSIX 上仍需确认的点（都留了代码里的 `// TODO:`）：
 | 时机 | 插件做什么 |
 | --- | --- |
 | `init(self, host)` | 订阅 5 个主题（下表全部）；起 UI 线程，`glfwInit` 后建**隐藏**窗口 + GL 上下文 + ImGui，Windows 上同时按与托盘相同的来源设置窗口图标（§3.1）；返回 `0` 时已就绪 |
-| `settings.open` | 显示窗口（显示前按当前配置复核窗口图标，§3.1）+ 全量刷新模型（窗口已显示时只刷新，不重置位置） |
+| `settings.open` | 显示窗口（显示前按当前配置复核窗口图标，§3.1）+ 全量刷新模型（含重读 `update_status_list` 的「软件更新」区，§4.7；窗口已显示时只刷新，不重置位置） |
 | `config.applied` | 保存完成：结束"保存配置"等待；空闲时重建配置区（保留未应用的本地修改，见 §4）；按与托盘相同的口径重读 `tray.main/icon`，来源变了才切换窗口图标（§3.1） |
-| `lists.changed` | `list == "config_list"` 时重建配置区：按 owner+id 把未应用的本地修改合并回去，不丢用户正在编辑的值 |
+| `lists.changed` | `list == "update_status_list"` 时**只**重读更新状态快照并刷新「软件更新」区，不重建配置区、不碰未应用编辑（§4.7）；其它已知列表按 §6.1 刷新配置区（`config_list` 按 owner+id 合并回未应用修改）/ 插件表 / 脚本树 |
 | `lists.updated` | 写值结果：按同 `tag` 匹配本次提交；`ok=false` 的项标红显示 `reason`，然后自动进入 `lists.commit` |
 | `plugins.changed` | 整表重新枚举注册表与配置列表（节可能增删），把负载里的 `reason` 显示在对应行，结束"应用中…" |
+| 点击「检查更新」/ 条件动作按钮 | 只发布空负载的 `update.check` / `update.action`（经 `shot::EventBus`）：不直接调用 auto_update、不发 `lists.update` / `lists.commit`、不改本地模型；等 auto_update 更新 `update_status_list` 后的 `lists.changed` 回填（§4.7） |
 | 点击热键项的「录入…」/ 结束录入 | 发布 `hotkey.suspend` / `hotkey.resume`（空负载）：让 hotkey 插件撤销 / 恢复全局注册，避免录入时按到旧组合键先触发真实动作（见 §4.1） |
 | 窗口跨屏拖动 | GLFW `content scale` 回调置脏标记 → 下一帧从默认样式基线重算 `ScaleAllSizes` + `FontScaleMain`（运行中 150% ↔ 100% 自动重缩放，不累积）；`settings.open` 恢复几何到另一块屏时也会先按目标屏 DPI 重建，第一帧就是对的 |
 | X / Esc | 只隐藏窗口：点 X 清掉 GLFW 的 should-close 标记，Esc 由键盘回调置位后统一 `glfwHideWindow`；线程、窗口、GL 上下文全部保留（正在录入热键时 Esc 先取消录入、正在等待禁用确认时 Esc 先回退确认，见 §4.1 / §4.3） |
@@ -162,6 +166,8 @@ Alt-Tab 的窗口图标设成和托盘相同的来源（实现：`src/settings_i
 分「常规 / 插件」两个页签（`document/SETTINGS.md` §6）：
 
 - 「常规」：按提供者分 `CollapsingHeader` 的滚动内容，宿主 `core` 固定在最前；
+  滚动区最上方（配置节之前）在宿主提供了合法 `update_status_list` 快照时先显示「软件更新」
+  区块（§4.7），没有合法快照时不占任何布局；
   脚本运行时（`role == "script_host"`）的配置节再**按脚本分组**（组标题 = 脚本名 + 灰字 id，
   见 §4.6），其它提供者仍是一节一张表；
 - 「插件」：按作用域分组的插件树（pipeline → 能力小节 → 提供者 + 最后的「公共插件」），
@@ -405,6 +411,53 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 两段不相邻区间时显示成两组同名标题（顺序优先于合并）；配置项与 `plugin_children_list` 短暂
 不同步时最多是组标题显示 id / 名字换一帧，不影响任何配置项的读写。
 
+### 4.7 软件更新状态区（`update_status_list`）
+
+「常规」页签滚动区最上方（操作条下方、配置节之前）在
+`shot::PluginLists(host).json("update_status_list")` 能读到合法快照时显示「软件更新」区块；
+读不到、空、非 JSON、非数组或数组里没有合法对象时整块不显示（安静降级，不占布局、不报错）。
+数据由 `auto_update.main` 用 `lists.add` 贡献，是宿主注入 `owner` 后的 **JSON 数组**；设置页只读
+快照，取第一个合法对象（优先 `id == "status"`，没有时退回第一个 JSON 对象；非对象条目跳过），
+把字段拷成本地 `UpdateStatus`：
+
+| 字段 | 类型 | 默认 / 说明 |
+| --- | --- | --- |
+| `id` | string | 条目标识；优先取 `id == "status"` 的对象，其余字段不依赖它 |
+| `state` | string 枚举 | `idle` / `checking` / `up_to_date` / `available` / `downloading` / `ready` / `installing` / `error`；缺失或非字符串按 `idle`，未知值显示通用文本「未知的更新状态」 |
+| `current_version` | string | 当前版本；缺失为空串，界面显示「当前版本 未知」 |
+| `latest_version` | string，可空 | 最新版本；`available` / `ready` 时显示「发现新版本：<版本>」/「更新已就绪：<版本>」，为空时显示不带版本的通用文案 |
+| `last_checked_at` | 整数 Unix 秒 | 0、负数、越界或本地时间转换失败都显示「从未检查」；有效值按**本地时间**显示「上次检查：YYYY-MM-DD HH:mm」 |
+| `action` | string 枚举 | `none` / `download` / `install`；缺失或非字符串按 `none`，其它值不显示动作按钮 |
+| `progress` | 可选整数 0..100 | 仅 `downloading` 有意义；缺失/非数字不显示百分比，数字越界 clamp 到 0..100（「正在下载更新… N%」） |
+| `message` | 可选 string | auto_update 给的最终文本，**直接显示、不二次翻译**；`state == "error"` 时并入「更新失败：<message>」状态行，其它状态在状态行下方作为提示换行显示 |
+
+区块内容与行为：
+
+- 标题「软件更新」、`当前版本 …`、上次检查时间、按 `state` 的状态文本（正常 / 成功 / 警告 /
+  错误沿用现有主题语气色：`up_to_date` 成功；`available` / `ready` 警告；`error` 错误；其余正常）；
+- 「检查更新」按钮：除 `checking` / `downloading` / `installing` 外都可用（`ready` 状态仍可重新检查）；
+- 条件动作按钮：`action == "download"` 显示「下载更新」，`action == "install"` 显示「重启并安装更新」，
+  只受 `action` 与上述忙碌状态控制；
+- 点击按钮只经 `shot::EventBus` 发布**空负载**事件：检查更新发 `update.check`，动作按钮发
+  `update.action`。设置页不直接调用 auto_update、不发 `lists.update` / `lists.commit`、不进入
+  「应用」状态机、不碰配置编辑缓冲与未应用修改；点击后也不在本地假定成功或改写状态——按钮置灰 /
+  恢复与状态文案完全由 auto_update 随后更新的 `lists.changed(update_status_list)` 快照决定
+  （等待期间重复点击最多重复发同一条空负载事件，去重归 auto_update）；
+- 区块用 `ImGui::PushID` 隔离 id，底部用 `Separator` 与配置节分开；不弹模态。
+
+**刷新时机（绝不每帧解析 JSON）**：
+
+| 触发 | 动作 |
+| --- | --- |
+| `SettingsPanel::refresh(host)`（打开窗口 / `settings.open` / 全量刷新 / `plugins.changed`） | `refreshUpdateStatus()` 重读并解析 `update_status_list` |
+| `lists.changed` 负载 `{"list":"update_status_list"}` | 只调 `refreshUpdateStatus()` 刷新更新状态区并返回；**不调用** `refreshConfig()`，不重建配置区/插件表，不丢未应用编辑 |
+| 渲染每帧 | 只读 `Impl::updateStatus` 本地副本，不访问列表服务、不解析 JSON |
+
+降级：列表读不到/空/非 JSON/非数组/无合法对象时 `UpdateStatus::available == false`，区块整块
+不显示；非 JSON/非数组的格式错误在连续失败期间最多记一条中文 WARN（解析恢复成功后复位）；宿主
+没有事件总线或队列满时点击按钮只记中文 WARN、界面不崩。auto_update 被禁用或卸载后宿主清空列表，
+设置页在 `lists.changed(update_status_list)` / `refresh()` 后区块自动消失，重新贡献后自动恢复。
+
 ## 5. 为什么这么设计
 
 | 决定 | 理由 |
@@ -434,6 +487,8 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 脚本子组是否可展示由「本体行状态 + `plugin_children_list`」共同决定 | 列表服务只给数据、不给"运行时是否可用"；本体行被禁用/卸载时列表会被清空，靠 `role == "script_host"` 的行状态区分"没有脚本"与"运行时没加载"，才能给出准确降级提示 |
 | 脚本运行时的配置按脚本分组只在渲染层做 | `config_list` 是唯一数据源：分组只是按 `<脚本 id>/<配置键>` 前缀切出来的展示视图；模型、脏值合并、「应用」仍只认 owner + 配置键，脚本运行时与宿主零改动，其它提供者的表格行为也完全不变 |
 | 禁用入口插件先弹确认，设置页不自己算子插件集合 | `plugin_list` 的 `dependents` 已是宿主算好的"当前加载中、作为该插件子插件（提供它 `consumes` 的能力）"快照；设置页只决定交互（一并禁用 / 回退），级联顺序与安全兜底归宿主，数据形状不进 ABI |
+| 更新状态区独立成 `settings_update.cpp`，只在触发点重读快照 | 解析、本地时间格式化、状态文案映射与按钮交互是独立关注点，不塞进配置表单/提交状态机；快照拷成本地副本，渲染每帧只读内存，不每帧读列表服务或解析 JSON |
+| 更新按钮只发空负载事件 `update.check` / `update.action` | 设置页不直接调用 auto_update、不进「应用」事务、不发 `lists.update` / `lists.commit`；状态推进与请求去重归 auto_update，界面只以随后到达的 `update_status_list` 快照为准，不假定点击成功 |
 
 ## 6. 降级行为
 
@@ -472,6 +527,12 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 录入中窗口被关闭 / 宿主退出 | 窗口层取消录入并补发 `hotkey.resume`，热键不会停在暂停状态 |
 | 旧配置里是非法热键字符串 | 原样显示、不做校验；重新录入一次即被规范化覆盖（解析仍归 hotkey 插件，注册时 warn 跳过） |
 | 旧配置里是非法主题色（不是 `#RRGGBB`） | 宿主 `set_config` 拒绝并保持默认色；设置页显示默认色。`config.json` 旧值不自动改写，用户重新选色并「应用」后才覆盖 |
+| `update_status_list` 读不到 / 空 / 非 JSON / 非数组 / 没有合法对象 | 「软件更新」区块整块不显示、不占布局；配置区与其它功能照常，不报错不崩。非 JSON/非数组最多记一条中文 WARN（连续失败期间不重复刷日志，解析恢复后复位） |
+| `update_status_list` 条目缺字段 / 字段类型不对 | 按默认值：`state` 缺省 `idle`（界面「可检查更新」）、`action` 缺省 `none`（不显示动作按钮）、版本缺失显示「当前版本 未知」、`last_checked_at` 缺省 0（「从未检查」）、`progress` 缺失不显示百分比；未知 `state` 显示「未知的更新状态」，未知 `action` 不显示动作按钮 |
+| `last_checked_at` 为 0 / 负数 / 越界 / 本地时间转换失败 | 显示「从未检查」；有效值按本地时区 `YYYY-MM-DD HH:mm` 显示 |
+| `progress` 越界或不是数字 | 数字 clamp 到 0..100；非数字/缺失按没有进度处理（不显示百分比） |
+| 宿主没有事件总线 / 更新事件队列已满 | 点击「检查更新」/ 动作按钮只记一条中文 WARN，界面不崩、不改变本地显示；当前快照继续只读展示 |
+| auto_update 被禁用 / 卸载（或重新启用） | 宿主清空/重建列表后，`lists.changed(update_status_list)` 或 `refresh()` 使区块自动消失 / 恢复；不影响配置编辑与其它页签 |
 
 ### 6.1 多语言（i18n）
 
@@ -505,10 +566,15 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 - 配置页脚本分组的文案是 `settings_ui.script_config_*` key：「运行时」组标题与悬停说明、
   组标题悬停「以下配置项属于脚本：%s」、灰字 id 的「（%s）」；同样两张表一起补，
   printf 说明符必须与中文 fallback 一致。
+- 「软件更新」区块的文案是 `settings_ui.update_*` key：标题、`当前版本 %s`、上次检查
+  「上次检查：%s」/「从未检查」、`检查更新`、`下载更新` / `重启并安装更新`、8 种状态文本与
+  未知状态/无版本/空 message 的兜底文案；`%s` / `%d%%` 等说明符与中文 fallback 一致
+  （`trFormat` 校验）。`message` 是 auto_update 给的最终文本，直接显示、不做二次翻译。
 - 刷新：`lists.changed` 接受 `config_list` / `i18n_list` / `plugin_list` /
-  `plugin_children_list`——语言快照变化时重读配置区与插件表，`config_list` / `plugin_list`
+  `plugin_children_list` / `update_status_list`——语言快照变化时重读配置区与插件表，`config_list` / `plugin_list`
   变化时重读对应模型；`plugin_children_list` 变化时只重读脚本列表并重建展示树，然后结算
-  进行中的脚本启停/重载。
+  进行中的脚本启停/重载；`update_status_list` 变化时只重读更新状态快照并刷新「软件更新」区
+  （不整表重建配置区，保留未应用修改）。
 - 降级：`i18n` 为空（老宿主 / 未启动）时 `tr` 返回中文原文、`resolve` 原样返回 key，
   界面行为与改造前一致。**日志不翻译**（e2e 按中文日志断言）。
 
@@ -529,6 +595,8 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 | 生成 `imgui.ini` / `imgui_log.txt` | 窗口几何进宿主配置；日志走宿主日志服务 |
 | 链接 spdlog | 插件只能通过 `host->log`（`shot::Logger`）写日志（`STYLE.md` §6.4） |
 | 在设置页校验热键字符串语法 | 解析器只有 hotkey 插件一份（`hotkey_binding.h`），再实现一份会漂移；设置页只产出规范化文本，非法旧值原样显示 |
+| 在设置页直接检查 / 下载 / 安装更新或调用 auto_update | 设置页只读 `update_status_list` 快照，点击只发布 `update.check` / `update.action`（空负载）；下载、校验、安装、去重与状态推进全归 auto_update，也不进「应用」事务 |
+| 定时轮询或每帧解析 `update_status_list` | 只在 `refresh()` / `settings.open` / `lists.changed(update_status_list)` 时重读一次，渲染只读本地 `UpdateStatus` 副本 |
 
 ## 8. 检查清单
 
@@ -544,6 +612,12 @@ metadata 无效等）放在悬停 tooltip 里（可能很长，不撑爆行高�
 - [ ] 脚本勾选等待 `lists.changed(plugin_children_list)` 期间控件置灰、目标行显示「处理中…」，且 5 秒超时兜底（运行时没加载时不会永久卡住）？
 - [ ] 脚本运行时被禁用/卸载时，公共区脚本子组与本体行都显示「运行时未加载」，重新启用后能随列表刷新恢复？
 - [ ] `script.host` 的配置项在「常规」页按脚本分组显示（组标题 = 脚本名 + id），脚本未加载时标题回退 id，且分组不改变任何配置项的控件/脏值/「恢复默认」行为？
+- [ ] 「软件更新」区块只在 `update_status_list` 有合法对象时显示；列表读不到 / 空 / 坏 JSON / 非数组 / 无对象时整体隐藏且不占位（坏格式最多记一条 WARN）？
+- [ ] 更新状态只在 `refresh()` / `settings.open` / `lists.changed(update_status_list)` 重读解析，渲染循环里没有读列表服务或解析 JSON？
+- [ ] `lists.changed(update_status_list)` 只刷新更新状态区，没有整表重建配置区、没有丢掉未应用编辑？
+- [ ] 「检查更新」/ 动作按钮只发布空负载 `update.check` / `update.action`，不直接调用 auto_update、不发 `lists.update` / `lists.commit`、不进「应用」事务？
+- [ ] `checking` / `downloading` / `installing` 期间按钮置灰；只在 `action == download` / `install` 时显示动作按钮；`progress` 越界已 clamp；`last_checked_at` 为 0 / 无效显示「从未检查」；`message` 直接显示不二次翻译？
+- [ ] 新增 `settings_ui.update_*` key 时 zh-CN / en-US 两张表一起补，printf 说明符与中文 fallback 一致？
 - [ ] 新增 `consumes` 接口时补了 `settings_ui.iface.<接口 id>` 的两张语言表（或确认可以直接显示 id）？
 - [ ] 事件总线回调里只做入队与唤醒，没有直接碰 GLFW / ImGui？
 - [ ] `deinit` / `host.shutdown` 返回前退订了事件总线、停了 UI 线程、销毁了窗口？

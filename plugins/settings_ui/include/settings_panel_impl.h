@@ -21,16 +21,20 @@
 //    · 脚本子项 = script.host 贡献的 plugin_children_list（provides/scope/state/reason），
 //      只用于脚本子组展示与即时启停（plugin_children.set_enabled / script_host.reload），
 //      不是注册表里的插件、也不进「应用」事务；
+//    · 软件更新状态 = auto_update.main 贡献的 update_status_list（state/current_version/
+//      latest_version/last_checked_at/action/progress/message），只读快照；「检查更新」与
+//      条件动作按钮只发布 update.check / update.action，不进「应用」事务、不碰配置编辑缓冲；
 //    · 写值/提交 = 事件总线上的 lists.update / lists.commit（不再有同步写接口），
 //      结果由 lists.updated / config.applied 回来。
 //
-//  定义按职责拆在七个 .cpp 里：
+//  定义按职责拆在八个 .cpp 里：
 //    settings_model.cpp        —— config_list / plugin_list JSON 解析 / 模型刷新 / 值解析 / 纯值工具
 //    settings_form.cpp         —— 操作条 + 配置节 + 7 种 kind 的控件
 //    settings_config_groups.cpp —— 配置项两列表格外壳 + 脚本运行时的配置按脚本分组渲染
 //    settings_hotkey.cpp       —— STRING + options="hotkey" 的"按组合键录入"控件
 //    settings_color.cpp        —— STRING + options="#..." 的"预设色块 + 自定义取色"控件
 //    settings_plugin_table.cpp —— 插件管理页签（pipeline 分组树 + 描述 + 禁用确认弹窗）
+//    settings_update.cpp       —— 「常规」页顶部的「软件更新」状态区（解析 / 渲染 / 空负载事件）
 //    settings_apply.cpp        —— 应用状态机 / 事件 / 等待超时
 // ============================================================================
 
@@ -83,6 +87,15 @@ inline constexpr char kScriptStateLoading[] = "loading";
 inline constexpr char kScriptStateEnabled[] = "enabled";
 inline constexpr char kScriptStateDisabled[] = "disabled";
 inline constexpr char kScriptStateFailed[] = "failed";
+
+// 自动更新插件贡献的只读状态列表与设置页发出的两个操作事件（document/LISTS.md 登记）：
+//   · update_status_list：auto_update.main 用 lists.add 贡献的 JSON 数组快照，宿主给条目注入
+//     owner；首个合法对象（优先 id == "status"）描述当前更新状态，见 UpdateStatus；
+//   · update.check：设置页「检查更新」只发布的空负载事件（不直接调用 auto_update）；
+//   · update.action：条件动作按钮发布的空负载事件，具体动作由最新快照的 action 决定。
+inline constexpr char kUpdateStatusListId[] = "update_status_list";
+inline constexpr char kUpdateCheckTopic[] = "update.check";
+inline constexpr char kUpdateActionTopic[] = "update.action";
 
 /**
  * @brief 操作条状态文本的语气：只影响颜色，不参与逻辑。
@@ -494,6 +507,26 @@ struct ColorCustomEdit {
 };
 
 /**
+ * @brief 「软件更新」状态区的本地快照：update_status_list 首个合法对象的字段副本。
+ *
+ * 全部字段都拷成插件自己的值，列表之后怎么变、auto_update 是否卸载都不影响这里的显示。
+ * available == false 表示当前没有合法快照：区块整块不画（列表未贡献、被清空或格式不对）。
+ * 字段缺失按默认值；state/action 保留原始字符串，渲染层再决定显示哪条状态文本与哪个
+ * 动作按钮。未知 state 显示通用文本、未知 action 不显示动作按钮，都不崩溃。
+ */
+struct UpdateStatus {
+    bool available = false;       /**< 是否有合法的 update_status_list 条目；false = 不显示区块。 */
+    std::string state;            /**< idle/checking/up_to_date/available/downloading/ready/installing/error。 */
+    std::string currentVersion;   /**< 当前版本（current_version）；缺失为空串。 */
+    std::string latestVersion;    /**< 最新版本（latest_version）；可为空。 */
+    long long lastCheckedAt = 0;  /**< 上次检查的 Unix 秒（last_checked_at）；0 或无效 = 从未检查。 */
+    std::string action;           /**< none/download/install（action）；其它值不显示动作按钮。 */
+    int progress = 0;             /**< 下载进度 0..100（progress，越界已 clamp）；仅 downloading 使用。 */
+    bool hasProgress = false;     /**< 快照是否带了合法数字的 progress；false = 不显示百分比。 */
+    std::string message;          /**< auto_update 给的最终提示文本；直接显示，不再翻译。 */
+};
+
+/**
  * @brief PATH 配置项的"浏览…"该弹哪种对话框。
  *
  * 描述符里没有独立的"文件/目录"字段（ABI 2.0 不再为数据形状加结构体），所以约定用
@@ -526,6 +559,8 @@ struct SettingsPanel::Impl {
     HotkeyCapture hotkeyCapture;                   // 热键录入会话（settings_hotkey.cpp）
     ColorCustomEdit colorCustom;                   // 自定义颜色取色会话（settings_color.cpp）
     DependentsDisableConfirm dependentsDisableConfirm;  // 被依赖插件的禁用确认（settings_plugin_table.cpp）
+    UpdateStatus updateStatus;                     // 软件更新状态区（settings_update.cpp）
+    bool updateListWarned = false;                 // update_status_list 格式错误只记一次 WARN，恢复后复位
 
     // ---- 脚本即时启停 / 重新加载的等待状态（不走 ApplyPhase：脚本不进「应用」事务） ----
     // 同一时间只处理一个脚本操作（控件置灰）；脚本运行时处理完会更新 plugin_children_list，
@@ -562,6 +597,17 @@ struct SettingsPanel::Impl {
     void refreshPlugins();
     /** @brief 读 plugin_children_list 重建 Impl::scripts（只解析，不重建树；调用方随后重建）。 */
     void refreshScripts();
+    /**
+     * @brief 重读 update_status_list 并刷新 Impl::updateStatus（只解析，不碰配置/插件模型）。
+     *
+     * 只在 refresh() / onListsChanged(update_status_list) 时调用，绝不在渲染循环里读 JSON。
+     * 列表读不到、被清空、不是合法 JSON 数组或没有合法条目时 available=false，区块随之
+     * 消失；配置区与未应用的本地编辑完全不受影响。格式错误最多记一次中文 WARN，
+     * 解析恢复成功后复位，避免坏快照反复到来时刷日志。
+     *
+     * @note 只允许 UI 线程调用。
+     */
+    void refreshUpdateStatus();
     bool hasPendingChanges() const;
     bool hasPendingConfigChanges() const;
     bool hasPendingPluginChanges() const;
@@ -597,6 +643,19 @@ struct SettingsPanel::Impl {
      * @return true = 是合法 JSON 数组；false = 空串 / 语法错误 / 不是数组。
      */
     static bool parseScriptListJson(std::string_view text, std::vector<ScriptRow>& out);
+
+    /**
+     * @brief 把 update_status_list 的 JSON 文本解析成 UpdateStatus（纯函数，不做 I/O）。
+     *
+     * 数组里优先取 id == "status" 的对象，没有时退回第一个对象；非对象条目跳过。
+     * 字段缺失或类型不对按默认值（state 缺省 idle、action 缺省 none、数值缺省 0 等）；
+     * 只有对象里一个合法条目都没有时 out.available 保持 false。
+     *
+     * @param[in]  text update_status_list 的 JSON 数组文本；空串 = 没有快照（不是错误）。
+     * @param[out] out  解析结果；空串/合法数组但没有对象时 available=false。
+     * @return true = 空串或合法 JSON 数组；false = 非空且语法错误 / 不是数组（out 已清空）。
+     */
+    static bool parseUpdateStatusJson(std::string_view text, UpdateStatus& out);
 
     /**
      * @brief 用当前 plugins + scripts 重建 pluginTree（pipeline → 能力小节/脚本子组 + 公共插件）。
@@ -679,6 +738,15 @@ struct SettingsPanel::Impl {
     // ---- 渲染（settings_panel.cpp 的顶层框架 + settings_form.cpp / settings_plugin_table.cpp） ----
     void render();
     void renderActionBar();
+    /**
+     * @brief 画「常规」页签顶部的「软件更新」区块（标题 / 版本 / 上次检查 / 状态 / 按钮）。
+     *
+     * 只在 Impl::updateStatus.available 为 true 时绘制；否则直接返回，不占任何布局。
+     * 按钮只发布空负载的 update.check / update.action，不直接调用 auto_update、不发
+     * lists.update/commit、不碰配置编辑缓冲；事件总线不可用时点击只记 WARN，界面不崩。
+     * 换行/格式化都只在渲染层做，不改变模型。
+     */
+    void renderUpdateSection();
     void renderConfigSections();
     void renderProviderSection(ProviderSection& section);
     void renderConfigItem(ConfigItem& item, const std::string& owner);
@@ -1033,6 +1101,17 @@ struct SettingsPanel::Impl {
      */
     static bool publishEvent(const ShotHostServices* host, const char* topic,
                              std::string_view payload);
+
+    /**
+     * @brief 用空负载发布一条更新事件（update.check / update.action）。
+     *
+     * 只依赖事件总线，不直接调用 auto_update，也不改本地 UpdateStatus：状态以 auto_update
+     * 随后更新的快照（lists.changed → refreshUpdateStatus）为准，点击后不假定成功。
+     *
+     * @param[in] topic 事件主题（kUpdateCheckTopic / kUpdateActionTopic）。
+     * @return true = 已入队；false = 宿主没有事件总线 / 队列满（已记中文 WARN）。
+     */
+    bool publishUpdateEvent(const char* topic);
 
     // ---- 跨 .cpp 共用的纯值小工具（无状态 → 静态成员；定义在 settings_model.cpp） ----
     static bool parseBoolValue(std::string_view text);

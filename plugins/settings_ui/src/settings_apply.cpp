@@ -344,11 +344,12 @@ void SettingsPanel::Impl::onListsUpdated(std::string_view payload) {
 
 void SettingsPanel::Impl::onListsChanged(std::string_view payload) {
     // 负载 {"list":"config_list"} / {"list":"i18n_list"} / {"list":"plugin_list"} /
-    // {"list":"plugin_children_list"}。
+    // {"list":"plugin_children_list"} / {"list":"update_status_list"}。
     // 语言快照变化时配置项的 label/tooltip/ENUM 显示名都会变，插件页的名字/描述
     // 也要按新 i18n_list 重新解析；plugin_list 变化 = 插件清单变了（启停/加载失败），
     // 都要重读插件表；plugin_children_list 变化 = 脚本子项启停/失败/重载有了结果，
-    // 只重读脚本列表（树里存 ScriptRow*，必须整棵重建）。
+    // 只重读脚本列表（树里存 ScriptRow*，必须整棵重建）；update_status_list 变化只重读
+    // 更新状态快照（软件更新区块），不重建配置区，未应用的本地编辑不会受影响。
     if (host == nullptr) {
         return;
     }
@@ -358,10 +359,17 @@ void SettingsPanel::Impl::onListsChanged(std::string_view payload) {
         if (!document.is_discarded() && document.is_object()) {
             listId = document.value("list", std::string());
             if (!listId.empty() && listId != "config_list" && listId != "i18n_list" &&
-                listId != "plugin_list" && listId != kScriptChildrenListId) {
+                listId != "plugin_list" && listId != kScriptChildrenListId &&
+                listId != kUpdateStatusListId) {
                 return;
             }
         }
+    }
+    if (listId == kUpdateStatusListId) {
+        // 自动更新状态快照变化：只刷新「软件更新」区，不整表重建配置区（refreshConfig 会
+        // 重读/合并整份 config_list，这里既不需要，也可能让用户正在编辑的控件闪一下）。
+        refreshUpdateStatus();
+        return;
     }
     if (listId == kScriptChildrenListId) {
         // 即时启停/重新加载的结果回来了：刷新脚本模型与展示树，再结算等待状态。

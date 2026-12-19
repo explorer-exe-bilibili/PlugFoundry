@@ -6,9 +6,10 @@
 >
 > 上一任负责人（AI）的上下文快满了，这份是交接。当前基线：`main` 分支、
 > **版本 0.3.0（未发布，见 CHANGELOG；0.3.0 起产品更名为 PlugFoundry，旧名 Plugin-shot）**、
-> 契约 **ABI 2.1**、15 个插件工程；截图流水线
+> 契约 **ABI 2.1**、16 个插件工程（含 Windows 专用的自动更新 `auto_update` 与重构后的通用通知 `notify`）；截图流水线
 > 已插件化（`plugins/capture_pipeline` + 通用能力代理 `shot.host.capabilities`），0.3.0 新增
-> 脚本插件宿主 `script_host`（Lua，零编译）、插件页分组树与插件目录热重扫。
+> 脚本插件宿主 `script_host`（Lua，零编译）、插件页分组树与插件目录热重扫；本轮新增 Windows 便携包自动更新
+> （`auto_update` + 独立 `PlugFoundryUpdater.exe`）、设置页「软件更新」区块与按类型独立开关的通用通知。
 
 ---
 
@@ -19,15 +20,16 @@
 | 工程根 | `D:\src\repo\plugin-shot\Host`（本地检出目录名，不是产品名；Windows-first，C++23） |
 | 构建目录 | `build\Windows`（**Windows 默认 = 静态混合布局**；Ninja + MSVC），Linux 用 `build\Linux`（WSL 已验证）；`release` / `debug` preset 共用 `build\Windows`，`static-hybrid` / `static-hybrid-debug` 是它们的 Windows 别名（见 §6.1.1） |
 | 宿主产物 | `build\Windows\bin\PlugFoundry.exe`，插件在 `build\Windows\bin\plugins\`（平铺 DLL + 包目录插件）；`Release` 为**窗口子系统**（双击启动不弹控制台），`Debug` 为**控制台子系统**（调试 / 看日志用 Debug） |
+| 自动更新助手 | `build\Windows\bin\PlugFoundryUpdater.exe`（独立控制台小 exe；由 `plugins/auto_update/CMakeLists.txt` 的 `PlugFoundryUpdater` 目标产出；打包脚本强制要求并打进便携包顶层）；更新数据在 `<PLUGFOUNDRY_DATA_DIR 或 %LOCALAPPDATA%\PlugFoundry>\updates\`（`state.json`/`result.json`/`updater.log`/`backups/`/`<版本>/stage`） |
 | 静态混合产物 | `build\Windows\bin\`：根目录**零第三方 DLL**（/MD 系统 CRT 除外），普通插件平铺、唯一动态库集合在 `plugins\opencv_provider\runtime\`；两棵 vcpkg 树在 `build\Windows\vcpkg_installed`（主树）与 `build\Windows\vcpkg-opencv`（OpenCV 动态树）；便携包见 §6.1.1 |
 | 配置文件 | `%LOCALAPPDATA%\PlugFoundry\config.json`（0.3.0 起；新 POSIX 路径 `~/.PlugFoundry`，首次启动自动迁移旧 `%LOCALAPPDATA%\plugin-shot` / `~/.plugin-shot`） |
 | 日志 | `%LOCALAPPDATA%\PlugFoundry\logs\host.log`（UTF-8，中文会显示成乱码是编码问题，不是 bug） |
 | 改名与兼容 | 产品 0.3.0 起更名 **PlugFoundry**（旧名 **Plugin-shot**，中文「插件工坊」）：可执行文件 `PlugFoundry.exe`、配置目录 `%LOCALAPPDATA%\PlugFoundry`、环境变量 `PLUGFOUNDRY_*`（旧 `PLUGIN_SHOT_*` 仍兼容）；契约 `shot.*` / `SHOT_*` / `shot::` / `shot_module_entry` 与插件 id 是 **legacy 前缀，一律不改** |
-| CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名**（`cli_command_list`） |
+| CLI | `--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果（一次性，打印命中事件的 payload）/ `--settings` 打开设置页后常驻 / `--quit` / `--test-plugin <dll>` 离线插件自检 / `--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` 是**插件贡献的别名**（`cli_command_list`；`--update-check` 由 auto_update 贡献，检查完成打印 `update.checked` JSON 后退出 0，失败退出 1） |
 | 脚本插件 | `scripts/<id>/{metadata.json,main.lua}` 由原生插件 `script.host` 加载（Lua 5.5，**不需要编译**）；根目录默认 `<exe>/scripts`，可用 `PLUGFOUNDRY_SCRIPTS_DIR` 覆盖（旧名 `PLUGIN_SHOT_SCRIPTS_DIR` 仍兼容）；改完发 `--publish script_host.reload` 生效；设置页「插件」页签的「脚本插件（script.host）」子组即时启停；SDK `scripts/` 自带 5 个示例（时间水印/马赛克/托盘命令/按日期归档/事件日志） |
 | 插件热重扫 | 常驻期每 1.5s 轮询 `plugins/*.dll`（250ms 稳定窗口）：新增自动加载，删除/替换仅在没有已加载消费者时生效；手动 `--publish plugins.rescan`。坏 DLL 只 WARN 跳过（`SetErrorMode`，不弹框） |
 | 插件 SDK | `bash tools/verify/build.sh --target package_sdk` → `dist/plugfoundry-sdk-<版本>-win64.zip`（核心包）+ `-opencv.zip`（可选叠加包）+ `plugfoundry-pipeline-sdk-<版本>-win64.zip`（0.2.0 新增流水线叠加包）；文档见 `document/README_SDK.md`、`document/AUTHORING.md` |
-| 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/PlugFoundry-<版本>-win64.zip` |
+| 发布物料 | `powershell -File tools/package/make_host_package.ps1 -Version <版本>` → `dist/PlugFoundry-<版本>-win64.zip` + `.sha256` + `update.json`（自动更新清单；见 `tools/package/README.md`） |
 | 契约头 | `include/plugin_api.h`（汇总头，只 include）＋ `include/plugin_api/*.h`（按主题的子头；纯 C、append-only、**当前 2.1**） |
 
 最小验证（本机路径见 §8）：
@@ -64,7 +66,8 @@ src/                宿主实现 + main.cpp
   main.cpp          CLI / 一次性模式 / --test-plugin 入口（保持原位）
   host/             宿主实现（HostServices / PluginManager / HostRuntime …）
   pluginTest/       --test-plugin 自检实现（pluginTest*.cpp）
-plugins/            15 个插件工程，各自独立 CMakeLists + metadata.json
+plugins/            16 个插件工程，各自独立 CMakeLists + metadata.json
+  auto_update        Windows 便携包自动更新（Generic，仅 Windows；Alist/OpenList 更新源，libcurl/miniz/picosha2/nlohmann-json 静态链入；贡献 update_status_list、tray/cli/notify_type_list/i18n_source_list；独立 helper `PlugFoundryUpdater.exe`）
   capture_pipeline   截图流水线插件（id `capture.pipeline`；Generic，role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
   script_host        脚本插件宿主（id `script.host`；Generic，role=script_host；原生 Lua 5.5 解释器，加载 scripts/ 下的零编译脚本：processor 提供 image_processor、动作脚本贡献托盘/热键/CLI/配置）
   example_processor  一 DLL 两插件（image_processor）+ 贡献一条托盘命令
@@ -79,7 +82,7 @@ plugins/            15 个插件工程，各自独立 CMakeLists + metadata.json
   session_control    Linux Wayland 的 D-Bus 触发入口（Generic；代替全局热键；D-Bus 触发已在 Ubuntu 24/26 真机验证）
   long_capture       手动滚动长截图（Windows P1；真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）
   clipboard          截图 → 剪贴板（Windows CF_DIB；Linux 走 X11 selection，已验证，Wayland 经 XWayland）
-  notify             截图结果气泡（Windows Shell 通知；Linux 用 libnotify，已验证）
+  notify             通用系统通知：notify.request（瞬态事件）+ notify_type_list 动态独立开关 + 内建截屏成功/失败通知（Windows Shell；Linux libnotify；旧通知配置键已全量删除）
 document/           设计文档与文档索引（改代码必须同步，见 §4）；入口先看 INDEX.md；
                     插件作者入口是 AUTHORING.md / PLUGIN_TEST.md；脚本插件看 SCRIPTING.md，
                     SDK 示例库看 PLUGIN_TYPES.md；design/ 是设计冻结稿/历史方案（状态见其 README）
@@ -454,7 +457,9 @@ bash tools/verify/build.sh              # 带构建锁；等价 cmake --build bu
 - 实测（本机 18 核、vcpkg 二进制缓存已预热；合并到 main 后重测）：`cmake --preset release`
   配置 9.6–13.4s（两棵树已就位），全量构建 146 个 target / `-j10` **93s**；`--preset debug`
   配置 9.0s、`bash tools/verify/build.sh` 全量 Debug 构建 exit 0。产物 `bin` ~18MB、
-  便携包 ~7MB（14 个插件：13 平铺 + opencv_provider 包目录）。与旧 x64-windows 动态布局
+  便携包约 7.7 MB（14 个插件：13 平铺 + opencv_provider 包目录，顶层另含
+  `PlugFoundryUpdater.exe` 与 `update.json`；测试包 `PlugFoundry-0.9.0-win64.zip` 为
+  8,068,648 字节）。与旧 x64-windows 动态布局
   （备份在 `build/verify/legacy-dynamic-backup/`：根目录 25 个 DLL / 12.3MB、exe 0.89MB）
   相比：**根目录 DLL 25→0**、exe +0.20MB、平铺插件合计 +0.29MB，`bin` 总字节基本持平。
 - 旧的 `x64-windows` 动态 triplet **不再是受支持的运行时布局**：`copy_dlls` 不再把普通依赖
@@ -572,7 +577,12 @@ harness 等），**不入库**，换机器会丢；需要时按同样思路重�
     不一致，真机表现是"某个字段读出垃圾值、行为诡异回归"（本项目遇到过：`panelInsets` 被读成
     1/2560/1600，Windows 全屏误命中，区域截图永远整屏）。改结构体/头文件后如果出现无法解释的
     回归，先 `cmake --build <dir> --clean-first` 全量重建（注意 `--clean-first` 配合单 target 会
-    把宿主 exe 删掉，之后必须再跑一次全量 build）。
+    把宿主 exe 删掉，之后必须再跑一次全量 build）。本轮再次踩中：`ninja -t deps` 显示所有
+    `settings_ui` 对象的 `#deps 0`（编译器头文件依赖没有被记录），只改 `settings_panel_impl.h`
+    后旧 `settings_form/...obj` 不会重编；`--settings` 打开时在 VCRUNTIME 访问违例
+    （0xC0000005，仅当 auto_update 提供更新状态块时触发），全量 `build.sh --clean-first`
+    后恢复。判断“ninja 说 no work”不等于对象已跟上头文件布局；涉及 Impl/结构体改动直接全量
+    重建最稳。
 19. **X11 没有 `MOD_NOREPEAT` 等价物**：Windows 的 `RegisterHotKey` 可以带 `MOD_NOREPEAT`，
     X11 的 `XGrabKey` 没有对应标志——`plugins/hotkey` 在 X11 上按住热键会按服务器的自动重复
     连续触发。这是已知差异，不要据此判断注册失败（见 `plugins/hotkey/README.md` §10）。

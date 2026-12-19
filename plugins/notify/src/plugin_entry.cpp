@@ -30,34 +30,36 @@
 namespace notify {
 namespace {
 
-// 本插件的全部用户可见文案：配置项的 label/tooltip 是 key（由宿主 config_list
-// 原样带给设置页，消费方再用 i18n_list 解析），气泡标题/正文在显示时按当前语言查。
+// 本插件的全部用户可见文案：静态项与内建动态开关的 label/tooltip 是 key（由宿主
+// config_list 原样带给设置页，消费方再用 i18n_list 解析），气泡标题/正文在显示时
+// 按当前语言查。外部注册类型的 label/tooltip 由注册方给——注册方要本地化，必须把
+// 文本 target 到 notify.main（设置页按 display("notify.main", label) 解析），见 README §3.2。
 // 每语言一张 JSON 表，@meta 是语言标签；两张表的 key 集必须完全一致。
 // 表按相邻 raw 字符串字面量拼接（编译期合成一个 JSON 文本）：长文案可以换行，
 // 既不会在 JSON 里留下裸换行，也不会出现超宽行。
-// 配置 key 与 notify_config.cpp 的 kConfig 一一对应。
+// 配置 key 与 notify_config.cpp 的静态声明 / 内建开关一一对应。
 const char* const kLangTables[] = {
     R"json({"@meta":"zh-CN",)json"
     R"json("plugin.name":"通知",)json"
-    R"json("plugin.description":"截屏结果消息提示：订阅 capture.done / capture.failed，用系统通知显示保存路径或失败原因",)json"
+    R"json("plugin.description":"通用系统通知：订阅 notify.request，并为截屏成功/失败提供内建通知（Windows Shell / Linux libnotify）",)json"
     R"json("config.enabled.label":"消息提示",)json"
     R"json("config.enabled.tooltip":)json"
-    R"json("截屏成功后弹出系统通知显示保存路径；关掉后本插件的所有提示都不弹",)json"
-    R"json("config.show_on_success.label":"截屏成功时提示",)json"
-    R"json("config.show_on_success.tooltip":)json"
-    R"json("成功时显示\"已保存到 <文件路径>\"（路径过长会截断中间部分）",)json"
-    R"json("config.show_on_error.label":"截屏失败时提示",)json"
-    R"json("config.show_on_error.tooltip":)json"
-    R"json("失败时显示\"截图失败：<原因>\"；截屏结果提示统一由本插件负责（托盘不弹截屏气泡）",)json"
+    R"json("所有通知的总开关：关闭后截屏结果与其它插件发出的通知都不显示",)json"
     R"json("config.sound.label":"提示音",)json"
     R"json("config.sound.tooltip":)json"
-    R"json("通知气泡是否播放系统提示音；关掉后使用 NIIF_NOSOUND 静音",)json"
-    R"json("config.title.label":"通知标题",)json"
-    R"json("config.title.tooltip":)json"
+    R"json("通知是否播放系统提示音；关闭后 Windows 使用 NIIF_NOSOUND 静音，Linux 只传 suppress-sound 建议",)json"
+    R"json("config.capture_title.label":"截屏通知标题",)json"
+    R"json("config.capture_title.tooltip":)json"
     R"json("留空使用默认标题（按界面语言显示\"截屏成功/截屏失败\"）；支持占位符 {path}（图片路径）、{width} / {height}（图片宽高，像素）",)json"
-    R"json("config.click_action.label":"点击通知",)json"
-    R"json("config.click_action.tooltip":)json"
-    R"json("点击成功通知时打开图片，或在文件管理器里定位该文件；失败通知没有图片路径，不响应点击",)json"
+    R"json("config.capture_click_action.label":"点击截屏通知",)json"
+    R"json("config.capture_click_action.tooltip":)json"
+    R"json("点击成功的截屏通知时打开图片，或在文件管理器里定位该文件；失败通知与其它插件的通知不响应点击",)json"
+    R"json("config.capture.success.label":"截屏成功时提示",)json"
+    R"json("config.capture.success.tooltip":)json"
+    R"json("成功时显示\"已保存到 <文件路径>\"（路径过长会截断中间部分）",)json"
+    R"json("config.capture.failed.label":"截屏失败时提示",)json"
+    R"json("config.capture.failed.tooltip":)json"
+    R"json("失败时显示\"截图失败：<原因>\"",)json"
     R"json("click.open_image":"打开图片",)json"
     R"json("click.open_folder":"打开所在文件夹",)json"
     R"json("toast.success_title":"截屏成功",)json"
@@ -71,25 +73,29 @@ const char* const kLangTables[] = {
     R"json("toast.icon_tooltip":"PlugFoundry 消息提示（隐藏占位）"})json",
     R"json({"@meta":"en-US",)json"
     R"json("plugin.name":"Notify",)json"
-    R"json("plugin.description":"Capture notifications: subscribes to capture.done / capture.failed and shows the saved path or the failure reason",)json"
+    R"json("plugin.description":"Generic system notifications: subscribes to notify.request and )json"
+    R"json(provides built-in notifications for capture success/failure (Windows Shell / Linux libnotify)",)json"
     R"json("config.enabled.label":"Notifications",)json"
     R"json("config.enabled.tooltip":)json"
-    R"json("Show the saved path in a system notification; off disables all notifications",)json"
-    R"json("config.show_on_success.label":"Notify on success",)json"
-    R"json("config.show_on_success.tooltip":)json"
-    R"json("Show \"Saved to <path>\" on success (long paths are truncated)",)json"
-    R"json("config.show_on_error.label":"Notify on failure",)json"
-    R"json("config.show_on_error.tooltip":)json"
-    R"json("Show \"Capture failed: <reason>\" (the tray does not show balloons)",)json"
+    R"json("Master switch for all notifications: off hides capture results and notifications from other plugins",)json"
     R"json("config.sound.label":"Sound",)json"
     R"json("config.sound.tooltip":)json"
-    R"json("Play the system sound for the notification; off uses NIIF_NOSOUND",)json"
-    R"json("config.title.label":"Notification title",)json"
-    R"json("config.title.tooltip":)json"
-    R"json("Leave empty for the default title (\"Capture saved\" / \"Capture failed\" in the UI language); supports {path} (image path), {width} and {height} (pixels)",)json"
-    R"json("config.click_action.label":"On click",)json"
-    R"json("config.click_action.tooltip":)json"
-    R"json("Open the image or reveal it in the file manager when a success notification is clicked; failure notifications carry no path and ignore clicks",)json"
+    R"json("Play the system sound for notifications; off uses NIIF_NOSOUND on Windows and )json"
+    R"json(only a suppress-sound hint on Linux",)json"
+    R"json("config.capture_title.label":"Capture notification title",)json"
+    R"json("config.capture_title.tooltip":)json"
+    R"json("Leave empty for the default title (\"Capture saved\" / \"Capture failed\" in the UI )json"
+    R"json(language); supports {path} (image path), {width} and {height} (pixels)",)json"
+    R"json("config.capture_click_action.label":"On capture click",)json"
+    R"json("config.capture_click_action.tooltip":)json"
+    R"json("Open the image or reveal it in the file manager when a successful capture )json"
+    R"json(notification is clicked; failure and plugin notifications ignore clicks",)json"
+    R"json("config.capture.success.label":"Notify on capture success",)json"
+    R"json("config.capture.success.tooltip":)json"
+    R"json("Show \"Saved to <path>\" on success (long paths are truncated)",)json"
+    R"json("config.capture.failed.label":"Notify on capture failure",)json"
+    R"json("config.capture.failed.tooltip":)json"
+    R"json("Show \"Capture failed: <reason>\" on failure",)json"
     R"json("click.open_image":"Open image",)json"
     R"json("click.open_folder":"Open containing folder",)json"
     R"json("toast.success_title":"Capture saved",)json"
@@ -103,14 +109,17 @@ const char* const kLangTables[] = {
     R"json("toast.icon_tooltip":"PlugFoundry notifications (hidden placeholder)"})json",
 };
 
-/** @brief 插件状态：一个语言表 + 一个消息提示器 + 六个配置项（覆盖整个实例生命周期）。 */
+/** @brief 插件状态：一个语言表 + 一个通知器 + 配置存储（覆盖整个实例生命周期）。 */
 struct NotifyState {
     // I18n 不可拷贝/移动，用 unique_ptr 放状态里；声明在最前面，析构时最后释放，
     // 保证通知线程（读 tr）在它之前停下。create() 没有 host 参数，实际构造在
     // create_instance 里拿到服务表之后。
     std::unique_ptr<shot::I18n> i18n;
-    NotifyConfig config; /**< shot.configurable：enabled / show_on_success / show_on_error /
-                              sound / title / click_action。 */
+    /**
+     * shot.configurable：4 个静态项（enabled / sound / capture_title /
+     * capture_click_action）+ 2 个内建截屏开关 + notify_type_list 外部类型开关。
+     */
+    NotifyConfig config;
     NotifyToast toast;   /**< 通知后端（Windows 隐藏窗口图标线程 / Linux libnotify）。 */
 };
 
@@ -136,7 +145,7 @@ void destroy_state(void* self) {
     }
 }
 
-// ---- shot.configurable：六个配置项由 NotifyConfig 拥有，ABI 层只做参数转发 ----
+// ---- shot.configurable：静态项与动态开关都由 NotifyConfig 拥有，ABI 层只做参数转发 ----
 
 std::uint32_t config_count(void* self) {
     auto* state = static_cast<NotifyState*>(state_of(self));

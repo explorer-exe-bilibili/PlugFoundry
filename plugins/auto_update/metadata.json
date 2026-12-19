@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "abi": { "major": 2, "minor": 1 },
+  "plugins": [
+    {
+      "id": "auto_update.main",
+      "name": "Auto Update",
+      "version": "0.3.0",
+      "description": "Windows x64 便携包自动更新：从 Alist/OpenList 更新源检查新版本、下载暂存并校验 SHA-256，用户确认后由独立更新助手 PlugFoundryUpdater.exe 增量覆盖安装并重启",
+      "interfaces": ["shot.configurable"],
+      "requires": ["core>=0.3.0"],
+      "provides": []
+    }
+  ]
+}

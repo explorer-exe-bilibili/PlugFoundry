@@ -62,13 +62,18 @@
 | `plugins.rescan` | 任意插件 / 调试 → 宿主 | 空或 `{"force":false}`（v1 都按普通重扫处理）；手动触发**插件目录热重扫**。宿主订阅，回调在 main 线程只置请求标志，真正的加载/卸载在 main 线程、持生命周期锁执行（见 `document/SETTINGS.md` §3.4） |
 | `plugin_children.set_enabled` | 设置页 / 托管子项 UI → 托管插件 | JSON：`{"owner":"script.host","id":"<脚本 id>","enabled":true\|false}`；**托管子项**即时启停请求，只有 `owner` 匹配的托管插件消费（目前是 `script.host`）。见 `document/LISTS.md` §5.8、`document/SCRIPTING.md` §7 |
 | `script_host.reload` | 任意插件 / 调试 → `script.host` | 空 = 重扫并重载全部脚本；`{"id":"<脚本 id>"}` = 只重载一个；v1 没有文件监听，改脚本后靠它生效（见 `document/SCRIPTING.md` §7） |
+| `update.check` | 托盘 / 设置页 / CLI 别名 `--update-check` / 用户 → `auto_update.main` | 空或任意（忽略） | 手动检查更新；自动检查走插件的定时器，不依赖此事件。成功发 `update.checked`、失败发 `update.failed`，并更新 `update_status_list`（插件未加载时无人消费） |
+| `update.action` | 托盘 / 设置页 → `auto_update.main` | 空 | 按当前 `update_status_list.action` 执行：`download` 下载暂存；`install` 启动 `PlugFoundryUpdater.exe` 并发布 `app.quit` 重启安装；`none` 忽略并记日志 |
+| `update.checked` | `auto_update.main` → 所有 | `{"status":"up_to_date"\|"available","current":"0.3.0","latest":"0.9.0或空串"}` | 一次检查成功的回执（手动与自动都会发；无更新时 `latest` 为空串）；`--update-check` 别名以它作为退出 0 的期望主题 |
+| `update.failed` | `auto_update.main` → 所有 | `{"stage":"check\|download\|extract\|install\|...","reason":"..."}` | 任一阶段失败的回执（自动/手动检查都发；通知另按口径：手动失败、下载/校验/安装失败通知，后台自动检查失败只记状态/日志不弹通知）；`--update-check` 遇到它退出 1 |
+| `notify.request` | 任意插件 → `notify.main` | `{"owner":"<插件 id>","id":"<类型 id>","title":"最终文本","body":"最终文本"}` | 瞬态通用系统通知，不是队列；`(owner,id)` 必须先经 `notify_type_list` 注册，否则 WARN 丢弃。title/body 为调用方已本地化的最终文本（不再二次翻译），必须为字符串且不能同时为空；总开关 `notify.main/enabled` 与类型开关 `notify.main/<owner>/<id>` 都开才显示，通用通知无点击动作。见 `document/LISTS.md` §5.10、`plugins/notify/README.md` §3.4 |
 | `lists.add` | 插件 → 宿主 | JSON：`{"list":"...","owner":"<插件 id>","items":[...]}`；运行期贡献列表条目，见 `document/LISTS.md` §3.1 |
 | `lists.remove` | 插件 → 宿主 | JSON：`{"list":"...","owner":"...","ids":["..."]}`；`ids` 省略 = 撤回该 owner 全部，见 `document/LISTS.md` §3.2 |
 | `lists.update` | 消费方（设置页）→ 宿主 | JSON：`{"list":"config_list","tag":"...","changes":[{"owner","id","value"}]}`；仅 `config_list`，见 `document/LISTS.md` §3.3 |
 | `lists.commit` | 消费方（设置页）→ 宿主 | JSON：`{"list":"config_list","tag":"..."}`；仅 `config_list`，落盘，见 `document/LISTS.md` §3.4 |
 | `lists.updated` | 宿主 → 所有 | JSON：`{"list":"config_list","tag":"...","results":[{"owner","id","ok","reason"}],"error"?}`；写值/提交结果，失败也回，见 `document/LISTS.md` §3.5 |
 | `lists.changed` | 宿主 → 所有 | JSON：`{"list":"<list id>"}`；列表内容变化的唯一通知（`config_list` / `tray_command_list` / `i18n_list`），同轮合并、每 list 一条；i18n 不新增事件主题，见 `document/LISTS.md` §3.6 |
-| `app.quit` | 任意插件 / 宿主 `--quit` → 宿主 | 空；宿主收到后退出主循环 |
+| `app.quit` | 任意插件 / 宿主 `--quit` → 宿主 | 空；宿主收到后退出主循环。`auto_update.main` 也订阅：`auto_install_on_exit=1` 且已有合法暂存时，在退出回调里先同步启动助手（`relaunch=false`）再让宿主退出；默认 `0`，需用户点「重启并安装更新」 |
 
 **匹配规则**：精确匹配；`"capture.*"` 匹配该前缀下所有主题；`"*"` 匹配全部。
 同一个 `callback` 用多个模式订阅时，会按每个匹配的订阅各回调一次（不是去重）。
@@ -84,6 +89,12 @@
 `script.host`（id `script.host`），宿主不订阅、不解释——它们是"托管插件内部子项"的约定
 主题（子项不是注册表插件）。`plugins.rescan` 相反，由宿主订阅：监视线程与事件回调都只置
 请求标志，真正的插件加载/卸载在 main 线程、持生命周期锁执行（与 `set_enabled` 同一纪律）。
+
+**通知主题**：`plugins/notify` 继续消费既有的 `capture.done` / `capture.failed`（内建截屏
+成功/失败通知，各自由动态开关 `capture.success` / `capture.failed` 控制），并新增
+`notify.request` 通用通知；类型注册走 `notify_type_list` 列表。生产者（`capture_pipeline`
+等）不需要知道 notify 是否加载，事件总线没有消费者时发布只是无人处理；`notify.request`
+要求调用方先完成类型注册，注册刷新是异步的（见 `document/LISTS.md` §5.10）。
 
 第三方插件定义新主题时用自己的前缀（如 `acme.recorder.*`），并且**不要复用 `capture.*`**：
 事件总线是广播而不是队列，两条流水线订阅同一主题会同时消费同一条请求。

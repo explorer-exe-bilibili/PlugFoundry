@@ -31,7 +31,8 @@ namespace settings_ui {
  * @note 宿主服务不可用时安静降级成"空模型 + 提示文本"，不抛异常。
  * @note 实现拆在 src/settings_model.cpp（模型）、settings_form.cpp（表单）、
  *       settings_hotkey.cpp（热键组合录入）、settings_plugin_table.cpp（插件管理表与
- *       禁用确认弹窗）、settings_apply.cpp（提交与事件），共享的私有状态在内部头
+ *       禁用确认弹窗）、settings_update.cpp（软件更新状态区）、settings_apply.cpp（提交与事件），
+ *       共享的私有状态在内部头
  *       settings_panel_impl.h。
  */
 class SettingsPanel {
@@ -138,9 +139,10 @@ public:
     void onPluginsChanged(std::string_view payload);
 
     /**
-     * @brief 收到 `lists.changed`：`list` 是 config_list 时重建配置区（保留本地修改）。
+     * @brief 收到 `lists.changed`：`list` 是 config_list 时重建配置区（保留本地修改）；
+     *        `list` 是 update_status_list 时只刷新「软件更新」状态区，不碰配置区与未应用编辑。
      *
-     * @param[in] payload JSON `{"list":"config_list"}`；为空时按配置列表处理。
+     * @param[in] payload JSON `{"list":"config_list"}`（或其它已知列表）；为空时按配置列表处理。
      */
     void onListsChanged(std::string_view payload);
 

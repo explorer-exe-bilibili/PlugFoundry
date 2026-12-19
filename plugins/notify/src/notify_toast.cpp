@@ -6,8 +6,10 @@
 //     创建路径）里建立、退订在 stop()（destroy 路径）里做；
 //   · 事件总线回调运行在宿主分发线程上，只做"拷进队列 + PostMessage 唤醒"，
 //     所有 Win32/Shell 操作都在本插件的通知线程上执行；
-//   · start 先订阅再起线程：订阅之后到达的 capture.done / capture.failed 不会漏，
-//     线程还没就绪时事件先入队，消息循环启动后统一 drain；
+//   · start 先读一次 notify_type_list 建立动态开关，再订阅 capture.done /
+//     capture.failed / notify.request / lists.changed / app.quit，最后起线程：
+//     订阅之后到达的通知类事件不会漏，线程还没就绪时先入队、消息循环启动后统一
+//     drain；lists.changed 在回调线程（宿主 main）就地处理，不进队列；
 //   · stop 顺序有讲究：先退订（destroy 返回后宿主不再回调）→ 拒绝新投递 →
 //     投递退出消息 → join。隐藏图标删除与窗口销毁在通知线程收尾做，保证 Shell
 //     删除图标时窗口句柄一定还有效。
@@ -20,6 +22,7 @@
 #include <string>
 
 #include "notify_toast_impl.h"
+#include "notify_types.h"
 #include "shot_plugin_helpers.h"
 
 namespace notify {
@@ -52,6 +55,11 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
     m_impl->host = host;
     m_impl->config = config;
     m_impl->i18n = i18n;
+    // 先按当前 notify_type_list 建立动态开关：即使下面发现没有事件总线、通知后端
+    // 不可用，shot.configurable 的静态项/内建开关/已注册外部类型的开关也照常可读。
+    if (config != nullptr) {
+        reloadNotifyTypes(host, *config);
+    }
 
     shot::EventBus bus(host);
     if (!bus.available()) {
@@ -61,21 +69,30 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
         m_impl->acceptingEvents = false;
         return false;
     }
-    bool subscribedAny = false;
-    subscribedAny =
-        bus.subscribe(kTopicCaptureDone, &Impl::onBusEvent, m_impl.get()) || subscribedAny;
-    subscribedAny =
-        bus.subscribe(kTopicCaptureFailed, &Impl::onBusEvent, m_impl.get()) || subscribedAny;
-    // app.quit：托盘"退出"时提前收线程，不等宿主走完卸载流程；收不到也不影响正确性。
-    subscribedAny =
-        bus.subscribe(kTopicAppQuit, &Impl::onBusEvent, m_impl.get()) || subscribedAny;
-    m_impl->busSubscribed = subscribedAny;
-    if (!subscribedAny) {
-        shot::Logger(host).warn("[notify] 订阅 capture.done / capture.failed 失败，消息提示不可用");
+    // 通知类主题与列表变化都必须订上：前者决定能不能显示，后者决定动态开关能不能
+    // 跟随 notify_type_list 增删。任意一条失败都退回干净状态，避免半订阅。
+    const bool subscribedDone =
+        bus.subscribe(kTopicCaptureDone, &Impl::onBusEvent, m_impl.get());
+    const bool subscribedFailed =
+        bus.subscribe(kTopicCaptureFailed, &Impl::onBusEvent, m_impl.get());
+    const bool subscribedRequest =
+        bus.subscribe(kTopicNotifyRequest, &Impl::onBusEvent, m_impl.get());
+    const bool subscribedLists = bus.subscribe(kTopicListsChanged, &Impl::onBusEvent, m_impl.get());
+    if (!subscribedDone || !subscribedFailed || !subscribedRequest || !subscribedLists) {
+        bus.unsubscribe(m_impl.get());
+        shot::Logger(host).warn(
+            "[notify] 订阅 capture.done / capture.failed / notify.request / lists.changed 失败，"
+            "消息提示不可用");
         std::lock_guard<std::mutex> lock(m_impl->mutex);
         m_impl->acceptingEvents = false;
         return false;
     }
+    // app.quit：托盘"退出"时提前收线程，不等宿主走完卸载流程；收不到也不影响正确性，
+    // 所以不把它算作必需订阅。
+    if (!bus.subscribe(kTopicAppQuit, &Impl::onBusEvent, m_impl.get())) {
+        shot::Logger(host).debug("[notify] 订阅 app.quit 失败（退出时由 destroy 兜底收线程）");
+    }
+    m_impl->busSubscribed = true;
 
     try {
         m_impl->thread = std::thread(&Impl::run, m_impl.get());

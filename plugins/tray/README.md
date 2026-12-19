@@ -275,8 +275,11 @@ SNI 属性：`Category="ApplicationStatus"`、`Id="plugfoundry"`、`Title`（i18
 "选择目录"。`set_config` 可能在宿主任意线程上被调用：图标路径用 mutex 保护并返回副本。
 不认识的 key 返回负值且不改变状态。
 
-> 截屏结果通知的开关已经全部移到 `plugins/notify`（`enabled` / `show_on_success` /
-> `show_on_error` / `sound`）；托盘不再有任何气泡配置。
+> 截屏结果通知与通用通知的开关已经全部移到 `plugins/notify`（静态项 `enabled` / `sound` /
+> `capture_title` / `capture_click_action`、内建动态开关 `capture.success` / `capture.failed`
+> 以及按 `notify_type_list` 生成的外部类型开关）；托盘不再有任何气泡配置。托盘的
+> `tray_command_list` 只是菜单数据：`auto_update.main` 另外贡献固定的「检查更新」与动态
+> 「下载更新 / 重启并安装更新」条目，点击只发布 `update.check` / `update.action`。
 
 ## 8. 生命周期与线程模型
 

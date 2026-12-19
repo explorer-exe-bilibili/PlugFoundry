@@ -7,6 +7,7 @@
 //   settings_hotkey.cpp       —— 热键组合录入控件（模态弹窗 + suspend/resume）
 //   settings_color.cpp        —— 颜色控件（预设色块 + 自定义取色弹窗）
 //   settings_plugin_table.cpp —— 插件管理页签（pipeline 分组树 + 脚本子组 + 描述 + 禁用确认弹窗）
+//   settings_update.cpp       —— 「常规」页顶部的「软件更新」状态区（只读快照 + 事件按钮）
 //   settings_apply.cpp        —— 应用状态机 / 事件 / 超时 / 脚本即时启停
 // 这个文件只留"进门"的那一层，避免又长回一个上帝类（STYLE.md §6.8）。
 
@@ -50,6 +51,9 @@ void SettingsPanel::Impl::render() {
             if (ImGui::BeginTabItem(tr("settings_ui.tab_general", "常规"))) {
                 if (ImGui::BeginChild("##settings_general_scroll", ImVec2(0.0f, 0.0f),
                                       ImGuiChildFlags_None)) {
+                    // 「软件更新」固定在操作条下方、配置节之前；只有宿主提供了合法的
+                    // update_status_list 快照时才画（否则此调用直接返回、不占布局）。
+                    renderUpdateSection();
                     renderConfigSections();
                 }
                 ImGui::EndChild();

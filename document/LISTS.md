@@ -254,6 +254,8 @@ list id 的 schema 与消费方解释（见 §5）。因此给条目加字段只
 | `hotkey_list` | 插件贡献（`hotkey.main` 自己贡献三条内置项） | 各插件 `lists.add` / `lists.remove`；`hotkey.main` 只读快照并据此注册全局热键 | `hotkey.main`（provider） | §5.5 |
 | `cli_command_list` | 插件贡献 | `plugins/capture_pipeline` 等插件 `lists.add` / `lists.remove`；宿主只读快照，把 `--<id>` 映射成"发布 `event` 并等待 `expect`" | 宿主（CLI 解析） | §5.7 |
 | `plugin_children_list` | 插件贡献（**托管子项**，非注册表插件） | `script.host` 贡献其脚本状态；其它"托管宿主"插件可用同一协议贡献自己的子项；宿主只读、不解释 owner 内容 | 设置页（插件树）/ 其它 UI | §5.8 |
+| `notify_type_list` | 插件贡献通知类型（每项是一个可按类型独立开关的通知来源） | 插件用 `lists.add` / `lists.remove` 注册（`auto_update.main` 注册 `update.available` / `update.ready` / `update.failed`）；`plugins/notify` 只读并投影成 `config_list` 里的动态 BOOL 开关；宿主不解释条目 | `notify.main`（类型注册表/动态开关）、设置页（经 `config_list` 渲染） | §5.10 |
+| `update_status_list` | 插件贡献更新状态（单条 `id:"status"` 快照） | `auto_update.main` 用 `lists.add` 整条 upsert、状态变化即更新；`settings_ui` 只读；宿主给它注入 owner | `settings_ui`（「常规」页顶部「软件更新」区块） | §5.11 |
 
 ### 5.1 `config_list`
 
@@ -669,6 +671,86 @@ core 两项的 `label` 是**文本 key**（恰好等于命令 id）：托盘按
    见 §6），消费方订阅 `lists.changed` 回读。
 4. **不要**为它新增 ABI 结构体或宿主服务；如果发现"列表表达不了"（例如需要宿主在每帧
    回调、需要跨进程、需要强类型校验），先回到 §1 重新评估，别绕开列表协议另开一条路。
+
+### 5.10 `notify_type_list`
+
+**通知类型注册表**：其它插件声明"我会发哪几类通知"，`plugins/notify` 为每个类型生成一个
+独立的 BOOL 动态开关，挂进它自己的 `config_list` 分区；发通知仍走 `notify.request` 事件
+（瞬态事件，不是队列），详见 [`EVENT_BUS.md`](EVENT_BUS.md) §4 与
+[`plugins/notify/README.md`](../plugins/notify/README.md) §3.2。宿主只按通用列表协议保存并
+注入 owner，不解释语义。
+
+```json
+{
+  "list": "notify_type_list",
+  "owner": "auto_update.main",
+  "items": [
+    {"id":"update.available","label":"notify.auto_update.available.label",
+     "tooltip":"notify.auto_update.available.tooltip","default_enabled":true,"order":100}
+  ]
+}
+```
+
+| 字段 | 类型 | 必填 | 含义 |
+| --- | --- | --- | --- |
+| `id` | string | ✅ | 通知类型 id：非空、≤128、只含 `[A-Za-z0-9_.-]`；与 owner 组成 config id `<owner>/<id>` 与存盘键 `notify.main/<owner>/<id>` |
+| `owner` | string | 宿主注入 | 贡献插件 id（宿主从列表级 `owner` 注入每条）；notify 拒绝 `core` / `notify.main` |
+| `label` | string | 否 | 设置页显示名（字面量或文本 key；缺省/空回退 `id`）。插件想用 key 时必须贡献 `target:"notify.main"` 的 `i18n_source_list` 译文；非法类型整项跳过并 WARN |
+| `tooltip` | string | 否 | 悬停提示（字面量或文本 key；缺省空串；非法类型整项跳过并 WARN） |
+| `default_enabled` | bool | 否 | 新类型的默认开关，缺省 `true`；出现但非布尔 → 整项跳过并 WARN |
+| `order` | number | 否 | 宿主排序键（升序、缺省 1000）；notify 不解释，只保留宿主快照顺序 |
+
+- **消费者**：`notify.main` 在 `start()` 和 `lists.changed`（`notify_type_list`）时读全量快照；
+  非法 JSON/非数组/非法条目记 WARN 跳过，同一 `(owner,id)` 保留首条。类型注册表变化
+  会重建 notify 的 `config_list` 动态 BOOL 开关（config id `<owner>/<id>`，label/tooltip
+  原样透传，设置页按 `display("notify.main", ...)` 解析），旧 key 的
+  `get/set_config` 立即返回负值；存盘值保留在 `config.json`。
+- **生命周期**：贡献方被禁用/卸载时宿主 `removeOwner` 自动删条目并发 `lists.changed`，
+  notify 随之撤回对应动态开关；重新启用后按 `default_enabled` 或已存值恢复。
+- **写入**：只接受 `lists.add` / `lists.remove` 更新快照；`lists.update` 不支持本列表
+  （开关值写 `config_list`，owner 为 `notify.main`）。
+
+### 5.11 `update_status_list`
+
+**自动更新状态快照**（插件贡献，不是宿主生成）：`auto_update.main` 用一次 `lists.add`
+整条 upsert 单条 `id == "status"` 的条目；宿主注入 owner 并在内容变化时发
+`lists.changed`。状态区只在快照非空且合法时显示，设置页消费规则见
+[`SETTINGS.md`](SETTINGS.md) §6.3。
+
+```json
+{
+  "id": "status",
+  "state": "available",
+  "current_version": "0.3.0",
+  "latest_version": "0.9.0",
+  "last_checked_at": 1797680000,
+  "action": "download",
+  "progress": 42,
+  "message": "可选错误/详情文本"
+}
+```
+
+| 字段 | 类型 | 必填 | 含义 |
+| --- | --- | --- | --- |
+| `id` | string | ✅ | 固定 `"status"`（消费方优先选它，退回首对象） |
+| `state` | string | ✅ | `idle` / `checking` / `up_to_date` / `available` / `downloading` / `ready` / `installing` / `error` |
+| `current_version` | string | ✅ | 当前宿主版本（`auto_update` 从 CMake 注入的 `PLUGFOUNDRY_VERSION` 读取；未知时消费方显示未知） |
+| `latest_version` | string | 否 | 最新可用版本；没有更新或尚未知时为空串 |
+| `last_checked_at` | number | ✅ | 上次检查结束的 Unix 秒；`0` = 从未检查；每次成功/失败都更新并持久化到 `<data>/updates/state.json` |
+| `action` | string | ✅ | 可执行动作：`none` / `download` / `install` |
+| `progress` | number | 否 | 0..100，下载/就绪阶段可带；缺失不显示百分比 |
+| `message` | string | 否 | 错误/详情文本（自动检查失败也有状态，但不弹通知）；设置页 `state=="error"` 时按模板加前缀 |
+
+- **写入**：仅贡献方 `auto_update.main` 用 `lists.add` upsert；状态由引擎在检查/下载/安装
+  节点更新（含重启后从 `state.json` 恢复的 ready/error 状态）。`lists.update` 不支持本列表；
+  更新动作走事件 `update.check` / `update.action`（见 [`EVENT_BUS.md`](EVENT_BUS.md) §4）。
+- **消费方**：`settings_ui` 只在 `refresh()` / `settings.open` / `lists.changed`
+  （`update_status_list`）时重读并解析成本地模型，渲染循环不访问列表；坏 JSON 记一次 WARN
+  并安静隐藏区块。托盘另订 `update.action` 对应的 `tray_command_list` 动态项。
+- **生命周期**：`auto_update.main` 被禁用/卸载时宿主清掉该 owner 的条目并发 `lists.changed`，
+  设置页区块隐藏、托盘动态动作移除；重新启用后立即重新贡献当前状态。
+- **平台**：`auto_update` 只在 Windows 构建（Linux 不加载，列表为空）；其它平台/老宿主
+  没有该列表时安静降级。
 
 ## 6. 生命周期
 

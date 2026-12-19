@@ -10,8 +10,8 @@
 //  定义拆成四个 .cpp：
 //    notify_toast.cpp        —— 生命周期 / 线程握手 / 事件订阅（start / stop）
 //    notify_toast_window.cpp —— 隐藏窗口 / 消息循环 / 事件出队 / 隐藏占位图标
-//    notify_toast_balloon.cpp—— 气泡文本（标题/正文）与发送、UTF-8 → UTF-16
-//    notify_toast_click.cpp  —— 用户点击通知：打开图片 / 打开所在文件夹
+//    notify_toast_balloon.cpp—— 气泡文本（截屏内建通知/通用通知）与发送、UTF-8 → UTF-16
+//    notify_toast_click.cpp  —— 用户点击截屏成功通知：打开图片 / 打开所在文件夹
 // ============================================================================
 
 #include <condition_variable>
@@ -31,26 +31,11 @@
 #include <shellapi.h>
 
 #include "notify_config.h"
+#include "notify_topics.h"
 #include "notify_toast.h"
 #include "plugin_api.h"
 
 namespace notify {
-
-// ---------------------------------------------------------------------------
-//  事件主题（document/EVENT_BUS.md / CAPTURE.md 的约定：全小写、点分隔）
-// ---------------------------------------------------------------------------
-
-/** @brief 订阅：截屏落盘成功（JSON {"path","width","height","processors"}）。 */
-inline constexpr char kTopicCaptureDone[] = "capture.done";
-/** @brief 订阅：截屏某个阶段失败（JSON {"stage","reason"}）。 */
-inline constexpr char kTopicCaptureFailed[] = "capture.failed";
-/**
- * @brief 订阅：宿主即将退出（托盘"退出"菜单发布）。
- *
- * 本插件没有 ui_provider，收不到 post_to_plugin 的 host.shutdown；用 app.quit
- * 事件提前收线程，destroy 路径的 stop() 仍然是最后兜底。
- */
-inline constexpr char kTopicAppQuit[] = "app.quit";
 
 // ---------------------------------------------------------------------------
 //  隐藏消息窗口的自定义消息
@@ -107,14 +92,20 @@ struct NotifyToast::Impl {
     bool failed = false;             /**< 初始化失败，start 应返回 false。 */
 
     const ShotHostServices* host = nullptr; /**< 宿主服务表；生命周期覆盖插件实例。 */
-    NotifyConfig* config = nullptr;         /**< 开关配置；只在通知线程上读。 */
+    NotifyConfig* config = nullptr;         /**< 开关配置；通知线程与 lists.changed 回调都会访问（自身线程安全）。 */
     const shot::I18n* i18n = nullptr;       /**< 语言表；只在通知线程上查。 */
     bool busSubscribed = false;             /**< 是否成功订阅过事件总线。 */
 
     // ---- 隐藏窗口与占位图标（只在通知线程上访问） ----
     bool iconAdded = false;             /**< Shell_NotifyIconW(NIM_ADD) 是否成功过。 */
     UINT taskbarCreatedMessage = 0;     /**< "TaskbarCreated" 注册消息；explorer 重启后重加图标。 */
-    std::wstring lastImagePath;         /**< 最近一次**成功**通知的图片路径；点击通知时打开它。 */
+    /**
+     * @brief 最近一次成功截屏通知的图片路径；点击气泡时打开它。
+     *
+     * 失败通知与通用 notify.request 都会清空它：它们没有可点击的目标，点击时
+     * 什么都不做，而不是误开上一张截图。
+     */
+    std::wstring lastImagePath;
 
     // ---- 生命周期与线程（notify_toast.cpp） ----
     void run();
@@ -135,9 +126,16 @@ struct NotifyToast::Impl {
     // ---- 气泡文本与发送（notify_toast_balloon.cpp） ----
     void onCaptureDone(const std::string& payload);
     void onCaptureFailed(const std::string& payload);
+    void onNotifyRequest(const std::string& payload);
     const char* localized(const char* key, const char* fallback) const;
     /**
-     * @brief 取最终通知标题：配置了 `title` 就用展开后的模板，否则用默认多语言标题。
+     * @brief 统一开关检查：总开关开且 typeConfigId 对应的动态类型开关开才返回 true。
+     * @param[in] typeConfigId capture.success / capture.failed / `<owner>/<id>`。
+     * @return true = 允许显示；false = 已关闭（记一条 debug 日志，调用方直接返回）。
+     */
+    bool allowNotification(const char* typeConfigId) const;
+    /**
+     * @brief 取最终通知标题：配置了 `capture_title` 就用展开后的模板，否则用默认多语言标题。
      * @param[in] defaultKey      默认标题的 i18n key（成功/失败各一条）。
      * @param[in] defaultFallback 语言表不可用时的中文原文。
      * @param[in] path            图片路径（UTF-8）；失败通知传空串。

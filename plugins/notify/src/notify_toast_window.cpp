@@ -2,7 +2,7 @@
 //
 // 为什么需要一个窗口：Shell_NotifyIconW 要把通知挂在一个窗口的某个图标上；这个
 // 窗口永远不显示（没有 WS_VISIBLE），它只是通知线程的消息泵：
-//   · kMsgDrain            → 事件队列有新内容（capture.done / capture.failed / app.quit）；
+//   · kMsgDrain            → 事件队列有新内容（capture.* / notify.request / app.quit）；
 //   · kMsgQuit             → stop() 请求退出消息循环；
 //   · kMsgNotifyIconEvent  → 图标的 Shell 回调（用户点了通知 = NIN_BALLOONUSERCLICK）；
 //   · "TaskbarCreated"     → explorer.exe 重启后 Shell 丢了旧图标，重新 NIM_ADD。
@@ -14,16 +14,20 @@
 //   证据见 build/verify/notify_probe_*（本地临时探针，不进仓库）。
 //
 // 本文件只负责窗口 / 消息循环 / 隐藏图标；气泡文本与发送在 notify_toast_balloon.cpp，
-// 点击行为在 notify_toast_click.cpp。所有函数都只在通知线程上执行（事件总线回调只调
-// enqueue）。文本处理：事件负载与配置值按契约是 UTF-8；Win32 的宽字符 API 要 UTF-16，
-// 统一在 toWide() 里转换（定义在 notify_toast_balloon.cpp）。
+// 点击行为在 notify_toast_click.cpp。通知类事件由事件总线回调拷进队列、通知线程出队
+// 处理；lists.changed 直接由事件总线回调在宿主 main 线程处理（类型注册表与
+// ShotHostPluginLists 的读取不依赖通知线程）。文本处理：事件负载与配置值按契约是
+// UTF-8；Win32 的宽字符 API 要 UTF-16，统一在 toWide() 里转换（定义在
+// notify_toast_balloon.cpp）。
 
 #include "notify_toast.h"
 
+#include <cstring>
 #include <string>
 #include <utility>
 
 #include "notify_toast_impl.h"
+#include "notify_types.h"
 #include "shot_plugin_helpers.h"
 
 namespace notify {
@@ -245,10 +249,22 @@ void NotifyToast::Impl::onBusEvent(void* user, const char* topic, const void* da
     if (self == nullptr || topic == nullptr) {
         return;
     }
-    // 回调运行在宿主分发线程上：只做深拷贝 + PostMessage 唤醒通知线程，
+    // 回调运行在宿主分发线程上：通知类事件只做深拷贝 + PostMessage 唤醒通知线程，
     // 不阻塞、不碰任何 Win32/Shell 对象（EVENT_BUS.md §3 的回调规则）。
+    // lists.changed 例外：刷新类型注册表要读 ShotHostPluginLists 快照并可能发布
+    // lists.update，这里就地（仍在宿主 main 线程）处理，不交给通知线程。
     // 回调是跨 DLL 的 C 边界，异常绝不能穿过去（STYLE.md §6.2）：分配失败就丢掉这条事件。
     try {
+        if (std::strcmp(topic, kTopicListsChanged) == 0) {
+            if (self->host != nullptr && self->config != nullptr) {
+                const std::string payload =
+                    (data != nullptr && len != 0)
+                        ? std::string(static_cast<const char*>(data), len)
+                        : std::string();
+                handleNotifyListsChanged(self->host, *self->config, payload);
+            }
+            return;
+        }
         self->enqueue(topic, static_cast<const char*>(data), len);
     } catch (...) {
         shot::Logger(self->host).warn("[notify] 接收事件失败（内存不足？），已丢弃该事件");
@@ -295,6 +311,8 @@ void NotifyToast::Impl::drainEvents() {
             onCaptureDone(event.payload);
         } else if (event.name == kTopicCaptureFailed) {
             onCaptureFailed(event.payload);
+        } else if (event.name == kTopicNotifyRequest) {
+            onNotifyRequest(event.payload);
         }
         // 其它主题安静忽略：事件总线是共享的，收到不认识的主题不是错误。
         local.pop();

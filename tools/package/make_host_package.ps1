@@ -3,12 +3,13 @@
 #
 #  用法（在仓库根、Release 构建完成之后）：
 #    powershell -NoProfile -ExecutionPolicy Bypass -File tools/package/make_host_package.ps1
-#    powershell ... -Version 0.3.0 -BinDir build\Windows\bin -OutDir dist
+#    powershell ... -Version 0.3.0 -BinDir build\Windows\bin -OutDir dist [-Notes "发行说明"]
 #
-#  产物：dist\PlugFoundry-<版本>-win64.zip 与同目录 .sha256（sha256sum 格式）。
+#  产物：dist\PlugFoundry-<版本>-win64.zip、同目录 .sha256（sha256sum 格式）与
+#  update.json（自动更新更新源的版本清单：version/published_at/notes/assets.win64）。
 #
 #  只打包宿主运行必需的东西（对齐 0.2.0 发布包；静态混合布局）：
-#    PlugFoundry.exe / PlugFoundry.ico
+#    PlugFoundry.exe / PlugFoundry.ico / PlugFoundryUpdater.exe（必需更新助手）
 #    files\（内置语言包目录结构，含外部包与 README）
 #    scripts\（只带时间水印脚本示例；SDK/仓库仍保留全部 5 个示例）
 #    plugins\<name>.dll（平铺插件：自身静态链接依赖；不打包 example_processor.dll 开发示例）
@@ -28,6 +29,7 @@ param(
     [string]$Version = '0.3.0',
     [string]$BinDir = 'build\Windows\bin',
     [string]$OutDir = 'dist',
+    [string]$Notes = '',
     [switch]$KeepStage
 )
 
@@ -45,6 +47,11 @@ $OutFull = Resolve-Under $OutDir
 $Exe = Join-Path $BinFull 'PlugFoundry.exe'
 if (-not (Test-Path -LiteralPath $Exe)) {
     throw "找不到宿主产物：$Exe（先做 Release 构建：见 AGENTS.md §6）"
+}
+$UpdaterExe = Join-Path $BinFull 'PlugFoundryUpdater.exe'
+if (-not (Test-Path -LiteralPath $UpdaterExe)) {
+    throw ("找不到更新助手：$UpdaterExe（先构建 PlugFoundryUpdater 目标：" +
+           "cmake --build build\Windows --target PlugFoundryUpdater；便携包缺少它时无法安装后续更新）")
 }
 
 $PackageName = "PlugFoundry-$Version-win64"
@@ -66,6 +73,7 @@ function Copy-Required([string]$Path, [string]$Destination) {
 
 # --- 1. 宿主 exe / 图标 ------------------------------------------------------
 Copy-Required $Exe $Stage
+Copy-Required $UpdaterExe $Stage
 $Icon = Join-Path $BinFull 'PlugFoundry.ico'
 if (Test-Path -LiteralPath $Icon) { Copy-Item -LiteralPath $Icon -Destination $Stage -Force }
 
@@ -189,6 +197,7 @@ PlugFoundry $Version（Windows x64 便携版）
 2. 运行 PlugFoundry.exe。默认在托盘里，右键托盘图标截屏/设置。
 3. 插件在 plugins\ 目录（opencv_provider 在自己包目录里带 runtime\）；Lua 时间水印示例脚本在 scripts\；
    语言包在 files\lang\。插件与脚本说明见 README.md（完整文档见 GitHub 仓库）。
+4. PlugFoundryUpdater.exe 是自动更新的独立安装助手，必须与 PlugFoundry.exe 同目录，请勿单独删除。
 许可证：Apache-2.0（LICENSE）；第三方组件见 NOTICE 与 THIRD_PARTY_LICENSES\。
 "@
 Set-Content -LiteralPath (Join-Path $Stage 'QUICKSTART.txt') -Value $QuickStart -Encoding UTF8
@@ -204,6 +213,29 @@ $zipName = Split-Path -Leaf $ZipPath
 # 与 `sha256sum -c` 兼容的格式：<hash>  <文件名>
 Set-Content -LiteralPath $ShaPath -Value "$hash  $zipName" -Encoding ASCII
 
+# 自动更新更新源清单（放到版本目录，与 zip/.sha256 同级；assets.win64.url 是 zip
+# 文件名，auto_update 通过 Alist/OpenList 的 fs/get raw_url 下载）。UTF-8 无 BOM，
+# 键顺序固定便于人工比对。
+$publishedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+$zipLength = (Get-Item -LiteralPath $ZipPath).Length
+$updateDoc = [ordered]@{
+    schema       = 1
+    version      = $Version
+    published_at = $publishedAt
+    notes        = $Notes
+    assets       = [ordered]@{
+        win64 = [ordered]@{
+            url    = $zipName
+            size   = [int64]$zipLength
+            sha256 = $hash
+        }
+    }
+}
+$UpdateJsonPath = Join-Path $OutFull 'update.json'
+$updateJsonText = ($updateDoc | ConvertTo-Json -Depth 5) + "`n"
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText($UpdateJsonPath, $updateJsonText, $utf8NoBom)
+
 if (-not $KeepStage) { Remove-Item -LiteralPath $StageRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
 $sizeMb = [math]::Round((Get-Item -LiteralPath $ZipPath).Length / 1MB, 2)
@@ -213,3 +245,4 @@ Write-Host ("  大小：{0} MB，插件 {1} 个（包目录 {2} 个，私有 run
             $sizeMb, $pluginCount, $packageCount, $runtimeDllCount)
 Write-Host "  sha256：$hash"
 Write-Host "  校验文件：$ShaPath"
+Write-Host "  更新清单：$UpdateJsonPath"

@@ -1,14 +1,18 @@
 # ============================================================================
-#  notify —— 截屏结果消息提示插件（"shot.configurable"）
+#  notify —— 通用系统通知插件（"shot.configurable"）
 #
-#  插件不采集、不保存、不弹自己的窗口：它订阅 capture.done / capture.failed，
-#  按平台显示系统通知：
+#  插件不采集、不保存、不弹自己的窗口：它是通用通知提供者，同时内建截屏结果通知桥接：
+#    · 其它插件通过 notify_type_list 注册通知类型（每个类型对应一个动态 BOOL 开关，
+#      config id=<owner>/<id>），发布 notify.request 事件请求显示标题/正文；
+#    · 内建截屏通知订阅 capture.done / capture.failed，保留标题模板与点击打开图片/文件夹；
+#  两种通知按平台显示系统通知：
 #    · Windows：Shell_NotifyIconW 的 NIF_INFO 气泡（Windows 10/11 上表现为系统通知）；
 #    · Linux：libnotify（org.freedesktop.Notifications 的 D-Bus 客户端）。
-#  配置项（enabled / show_on_success / show_on_error / sound / title / click_action）
-#  由宿主渲染并回灌，插件只负责 get/set。Linux 的 sound 只能作为 freedesktop 的 hint
-#  建议，不保证有声；点击通知打开图片/文件夹在 Windows 用 ShellExecuteW，Linux 用
-#  libnotify action + xdg-open。
+#  配置项：4 个静态项（enabled / sound / capture_title / capture_click_action）+
+#  2 个内建动态开关（capture.success / capture.failed）+ 外部注册类型的动态开关，
+#  由宿主渲染并回灌，插件只负责 get/set（值只存内存，落盘归宿主）。Linux 的 sound
+#  只能作为 freedesktop 的 hint 建议，不保证有声；点击截屏成功通知打开图片/文件夹
+#  在 Windows 用 ShellExecuteW，Linux 用 libnotify action + xdg-open。
 #
 #  为什么 Windows 需要一个隐藏的占位托盘图标：实测（Windows 11 26H2）不做 NIM_ADD
 #  直接 NIM_MODIFY(NIF_INFO) 会返回失败（E_FAIL），系统不会显示任何通知；而
@@ -67,15 +71,18 @@ if(NOT COMMAND shot_add_plugin)
     include(ShotPlugin)
 endif()
 
-# nlohmann-json 解析 capture.done / capture.failed 的 JSON 负载（header-only，根
-# vcpkg 清单里已有，不会给插件目录带进额外运行库）。
+# nlohmann-json 解析 capture.done / capture.failed / notify.request 的 JSON 负载、
+# notify_type_list 快照与 lists.changed（header-only，根 vcpkg 清单里已有，不会给
+# 插件目录带进额外运行库）。
 find_package(nlohmann_json CONFIG REQUIRED)
 
 # 平台相关源文件与系统库：Windows 的隐藏窗口/托盘实现保持原样；Linux 走 libnotify。
 set(_notify_sources
     src/plugin_entry.cpp
     src/notify_config.cpp
+    src/notify_request.cpp
     src/notify_title.cpp
+    src/notify_types.cpp
 )
 set(_notify_libraries nlohmann_json::nlohmann_json)
 set(_notify_include_dirs)

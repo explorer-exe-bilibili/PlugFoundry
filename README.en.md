@@ -149,22 +149,23 @@ capability. Screenshots are the current main line.
 | Region capture (`capture.request` with a valid `region`: `capture.pipeline` grabs the full screen and crops it in physical virtual-desktop pixels, clamped; `plugins/region_selector` selection overlay with hover-to-pick-window + click-to-capture-the-window + smooth hover animation; the no-region selection-trigger request is ignored by the pipeline and never captured; full overlay on Windows and Linux X11, portal-snapshot + drag plan B on Wayland (after hiding it polls `glfwPollEvents` before encoding, and cropping/PNG encoding/disk writes run on a worker thread; the portal wait is 30 s with a progress line every 5 s; the X11 path also polls after hiding); verified on real hardware on Windows / Linux (X11 and Wayland), single-monitor) | ✅ working (Windows / Linux single-monitor; `document/CAPTURE.md` §2) |
 | Generic plugin type `PluginType::Generic` (only `shot.configurable` + subscriptions in `create`; loaded only when metadata declares it) | ✅ working (`document/SETTINGS.md` §3.3) |
 | Host event bus `shot.host.event_bus` (topic publish / subscribe) | ✅ working (`document/EVENT_BUS.md`) |
-| Generic list service `shot.host.plugin_lists` (JSON snapshot per list id: `config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list` / `plugin_children_list`) | ✅ working (`document/LISTS.md`) |
+| Generic list service `shot.host.plugin_lists` (JSON snapshot per list id: `config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list` / `plugin_children_list` / `notify_type_list` / `update_status_list`) | ✅ working (`document/LISTS.md`) |
 | List event protocol `lists.*` (`add` / `remove` / `update` / `commit` / `updated` / `changed`, event-driven writes) | ✅ working (`document/LISTS.md`) |
 | Host plugin registry `shot.host.plugin_registry` (enable/disable, hot unload) | ✅ working (`document/SETTINGS.md`) |
 | Runtime provider `shot.lib_provider` (`PluginType::Lib`) | ✅ working (`plugins/opencv_provider` brings OpenCV into the process) |
 | UI provider `shot.ui_provider` (windows/tray/hotkeys/overlay owned by the plugin itself) | ✅ working (`plugins/settings_ui`, `plugins/tray`, `plugins/hotkey`, `plugins/region_selector`) |
 | Plugin configuration `shot.configurable` (plugin declares; the host aggregates into `config_list`, event-driven writes / persistence / feed-back) | ✅ working (`document/SETTINGS.md`) |
-| Settings window plugin `plugins/settings_ui` (reads `config_list`; ImGui + GLFW + OpenGL3, descriptor-driven; dual-screen 150%+100% DPI verified; on Windows the window icon follows the tray source: `tray.main/icon` → host `IDI_ICON1` → system default, refreshed before showing and on `config.applied` when it changes) | ✅ working (cross-platform; verified on Windows / Linux) |
+| Settings window plugin `plugins/settings_ui` (reads `config_list`; ImGui + GLFW + OpenGL3, descriptor-driven; the General tab now starts with a **Software updates** status block reading `update_status_list`: current version, last check, state/progress and state-dependent Check for updates / Download update / Restart and install buttons that only publish `update.check` / `update.action`; dual-screen 150%+100% DPI verified; on Windows the window icon follows the tray source: `tray.main/icon` → host `IDI_ICON1` → system default, refreshed before showing and on `config.applied` when it changes) | ✅ working (cross-platform; verified on Windows / Linux) |
 | Tray entry `plugins/tray` (menu driven by `tray_command_list`: two core items + plugin contributions — `capture.pipeline` contributes capture / region capture; Windows uses the Win32 tray, icon defaults to the host's named resource `IDI_ICON1` and `icon` accepts a `.ico`; Linux uses StatusNotifierItem + `com.canonical.dbusmenu` over GDBus / system `gio-2.0`, icon comes from the desktop theme, verified on real hardware in the Ubuntu top bar (icon/menu work)) | ✅ working (Windows / Linux) |
-| Notification plugin `plugins/notify` (success/failure balloons via a hidden placeholder icon; config items `enabled` / `show_on_success` / `show_on_error` / `sound`; Linux uses libnotify, verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
+| Notification plugin `plugins/notify` (generic system notifications via `notify.request` plus built-in screenshot success/failure notifications; hidden placeholder icon; static config `enabled` / `sound` / `capture_title` / `capture_click_action` + built-in dynamic switches `capture.success` / `capture.failed` + one independent BOOL switch per external `notify_type_list` type; old keys `show_on_success` / `show_on_error` / `title` / `click_action` are removed without compatibility; Linux uses libnotify, existing screenshot notifications verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux; this round Windows real-host `notify.request` + dynamic switches verified, Linux compiled only and not re-tested on real hardware for the new path) |
+| Auto-update plugin `plugins/auto_update` (Windows only; feed is Alist/OpenList `https://alist.1class.top/PlugFoundry`, HTTPS by default, SHA-256 checked, whole portable package applied incrementally; `auto_check` checks 30 s after startup then every 24 h, `auto_download` downloads and stages automatically, `auto_install_on_exit` is off by default; installation happens when the user clicks Restart and install in the tray or settings window; standalone `PlugFoundryUpdater.exe` waits for the host to exit, backs up, applies incrementally, rolls back on failure and relaunches; vcpkg libcurl/miniz/picosha2/nlohmann-json are linked statically) | ✅ working (Windows): real feed check, isolated-package mock-feed e2e, helper rollback/relaunch tests pass; a real public release upgrade has not happened yet (the current version is still 0.3.0) |
 | Clipboard plugin `plugins/clipboard` (subscribes to `capture.done` → CF_DIB / optional CF_HDROP; config items `enabled` / `also_file_drop`; Linux uses an X11 selection (direct on X11 / through XWayland on Wayland), verified on real hardware on Ubuntu 24/26) | ✅ working (Windows / Linux) |
 | Global hotkey plugin `plugins/hotkey` (**list-driven**: feature plugins add entries to the contributory `hotkey_list`, and `hotkey.main` only reads the snapshot and registers them; built-in `capture` / `region` / `settings` → `capture.request` / `settings.open`, defaults Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O; the settings window records a combo with the `options="hotkey"` control and stores it as `hotkey.main/<id>`; conflicts are first-wins in list order and later ones WARN; Windows uses `RegisterHotKey`; Linux uses X11 `XGrabKey` (lock-modifier variants, `BadAccess` conflict WARN, self-pipe event loop, suspend/resume), verified on real hardware on Ubuntu 24.04 (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O all trigger); pure Wayland (no X11 display) degrades at run time to exposing the list and config items without registering, pointing at `session_control` with a WARN) | ✅ working (Windows; Linux X11) |
 | Linux session-control plugin `plugins/session_control` (exposes `org.plugfoundry.Control` on the session bus (renamed in 0.3.0; the old `org.pluginshot.Control` is no longer registered, so existing desktop shortcuts must update their `gdbus call`); `Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` map to existing events; Wayland has no global-hotkey API, so the desktop's custom shortcut runs `gdbus call`; config item `enabled`; Linux only) | ✅ working (Linux): D-Bus triggering verified on real hardware under Ubuntu 24.04 (X11) / Ubuntu 26 (Wayland); see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | Long screenshot plugin `plugins/long_capture` (manual-scroll long capture: asks `region_selector` to pick a target window, then its own GDI capture layer grabs continuous frames and stitches them online, Enter to save; config item `max_height`; contributes the `--long-capture` alias since 0.2.0; Windows P1) | ✅ working (Windows): shipped in 0.1.0 as an **experimental** plugin, **disabled by default in the plugin list** (`plugins.disabled`); tick it in the settings window and restart to enable the tray item and hotkey; the full interaction is verified on real hardware (pick window → scroll → HUD → save) and it publishes a single `capture.done` only on save; see [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
 | Mixed-DPI multi-monitor capture (physical virtual desktop 3584x1600; per-call thread DPI context fallback; negative origin not verified on real hardware) | ✅ working (`document/CAPTURE.md` §5.1) |
 | Settings-window DPI (dual-screen 150%+100%: live rescale while dragging across monitors, geometry clamped to the target screen's DPI, non-accumulating; other DPI mixes / 3+ screens unverified) | ✅ working (`document/SETTINGS.md` §6.1) |
-| Command line (generic since 0.2.0): `--publish <topic> [--data/--expect/--fail/--timeout-ms]` to publish and wait for a result, `--quit`, `--settings`, `--test-plugin <dll>` (plugin self-test), `--help`; `--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` are **plugin-contributed aliases** | ✅ working (zero screenshot knowledge in the host; see `document/CAPTURE.md` §7 and [`document/PIPELINE.md`](document/PIPELINE.md) §2) |
+| Command line (generic since 0.2.0): `--publish <topic> [--data/--expect/--fail/--timeout-ms]` to publish and wait for a result, `--quit`, `--settings`, `--test-plugin <dll>` (plugin self-test), `--help`; `--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` are **plugin-contributed aliases** (`--update-check` is contributed by auto_update: prints the `update.checked` JSON and exits 0 when the check finishes) | ✅ working (zero screenshot/update knowledge in the host; see `document/CAPTURE.md` §7, [`document/PIPELINE.md`](document/PIPELINE.md) §2 and [`document/LISTS.md`](document/LISTS.md) §5.7) |
 | GitHub Actions cross-platform CI (Linux/macOS/Windows matrix + vcpkg cache + presets + `--help` smoke) | ✅ all three jobs pass in the 2026-11-14 run (Linux on ubuntu-24.04); CI only runs the `--help` smoke, so see Platform for real availability |
 | Host settings (`core` pseudo-plugin: UI language / log level / console / file log / theme color) | ✅ working |
 | Plugin metadata appended to the DLL tail (`metadata.json`, CMake only) | ✅ working (the host reads it before loading: prefilter + dependency topological sort) |
@@ -218,7 +219,8 @@ capability. Screenshots are the current main line.
 │   ├── main.cpp              # CLI / one-shot modes / --test-plugin entry
 │   ├── host/                 # host implementation (HostRuntime / PluginManager / HostServices …)
 │   └── pluginTest/           # --test-plugin self-test implementation
-├── plugins/                  # every subdirectory is a standalone plugin project (15 today)
+├── plugins/                  # every subdirectory is a standalone plugin project (16 today)
+│   ├── auto_update/          # automatic updates (Windows only; Alist/OpenList feed + full portable package download/verify/stage + PlugFoundryUpdater.exe incremental install/rollback/relaunch)
 │   ├── capture_pipeline/     # screenshot pipeline plugin (Generic; role=pipeline_host, consumes capture/process/save; contributes --capture aliases and two tray commands)
 │   ├── script_host/          # script-plugin host (Generic; role=script_host; native Lua 5.5 interpreter that loads zero-compile scripts from scripts/)
 │   ├── example_processor/    # complete example: one DLL, two plugins, both configurable (needs OpenCV)
@@ -226,7 +228,7 @@ capability. Screenshots are the current main line.
 │   ├── screen_capture/       # screen capture: Windows GDI physical pixels; Linux Wayland portal + PipeWire / X11 XShmGetImage (both verified on real hardware; Linux single-monitor)
 │   ├── image_saver/          # image saving: PNG/JPEG with directory/format/quality/filename config
 │   ├── clipboard/            # clipboard: capture.done → CF_DIB / CF_HDROP (Windows); Linux uses an X11 selection (direct on X11 / via XWayland on Wayland, verified)
-│   ├── notify/               # capture result notifications: Windows Shell balloons; Linux uses libnotify (Linux verified)
+│   ├── notify/               # generic system notifications: notify.request + notify_type_list dynamic switches + built-in screenshot success/failure notifications (Windows Shell / Linux libnotify)
 │   ├── hotkey/               # list-driven global hotkey provider (RegisterHotKey on Windows; X11 XGrabKey on Linux, verified; run-time downgrade on pure Wayland)
 │   ├── session_control/      # Linux D-Bus control entry: stands in for global hotkeys on Wayland (Linux only; D-Bus triggering verified)
 │   ├── region_selector/      # selection overlay: hover-to-pick-window, click captures that window, theme-colored corner brackets (Windows; Wayland portal snapshot + drag selection; X11 GLFW overlay; all verified on real hardware, Linux single-monitor)
@@ -331,8 +333,10 @@ availability. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §4 for the p
 
 **Cross-platform status**: Linux has been verified locally under WSL2 (Ubuntu 24.04.5 LTS /
 GCC 13.3.0 / x86_64 / vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release): configure +
-build passed (**0 warnings**), producing `build/Linux/bin/PlugFoundry` and 14 `.so` files
-(15 plugin projects minus the Windows-only `long_capture`; including `script_host` plus the
+build passed (**0 warnings**); the default configuration (`SHOT_ENABLE_OPENCV=OFF`) produces
+`build/Linux/bin/PlugFoundry` and 12 `.so` files (16 plugin projects minus the Windows-only
+`long_capture` / `auto_update`, plus the skipped-by-default `opencv_provider` / `example_processor`;
+explicit `-DSHOT_ENABLE_OPENCV=ON` with system OpenCV yields 14); including `script_host` plus the
 Linux implementations of `screen_capture` / `region_selector` / `session_control` /
 `clipboard` / `notify` / `tray`, and `hotkey` with its X11 branch); `--help` exits 0.
 **On-device verification**: the core chain now runs on real hardware under Ubuntu 24.04 (X11)
@@ -359,6 +363,7 @@ cd build/Windows/bin && ./PlugFoundry.exe            # no arguments: tray-reside
 cd build/Windows/bin && ./PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 cd build/Windows/bin && ./PlugFoundry.exe --capture  # equivalent alias (contributed by capture.pipeline)
 cd build/Windows/bin && ./PlugFoundry.exe --capture-region  # region selection (alias)
+cd build/Windows/bin && ./PlugFoundry.exe --update-check  # check for updates (alias contributed by auto_update; one-shot, prints update.checked)
 cd build/Windows/bin && ./PlugFoundry.exe --settings # open settings, then stay resident (debug)
 cd build/Windows/bin && ./PlugFoundry.exe --quit     # ask a resident host to exit
 cd build/Windows/bin && ./PlugFoundry.exe --test-plugin plugins/clipboard.dll --json-out report.json  # plugin self-test
@@ -381,7 +386,7 @@ that is `bin/scripts/<id>/`; in the portable package it is `scripts/<id>/`; or u
 **Console behavior**: `Release` builds use the Windows GUI subsystem, so double-clicking
 `PlugFoundry.exe` opens no console window; `Debug` builds keep the console subsystem (handy for
 logs and breakpoints in a terminal). When a `Release` build is started from a terminal with
-arguments (`--publish` / `--capture` / `--test-plugin` / `--help` / `--settings`), the host calls
+arguments (`--publish` / `--capture` / `--update-check` / `--test-plugin` / `--help` / `--settings`), the host calls
 `AttachConsole(ATTACH_PARENT_PROCESS)` to attach to the parent console, so command-line output
 stays visible; launched by double-click without arguments it stays completely windowless.
 
@@ -410,6 +415,57 @@ Ubuntu 24.04); pure Wayland has no global-hotkey API, so `hotkey` keeps exposing
 config items but registers nothing (run-time downgrade) and users should use the
 `plugins/session_control` D-Bus entry / desktop custom shortcuts instead (D-Bus triggering
 verified on real hardware on Ubuntu 26).
+
+#### Automatic updates (Windows)
+
+`plugins/auto_update` (id `auto_update.main`) checks for and updates the complete Windows x64
+portable package (`PlugFoundry.exe` + `plugins/` + `files/` + `scripts/` etc.) without deleting
+the install directory, preserving files the user added there:
+
+- **Feed**: default `https://alist.1class.top/PlugFoundry` (Alist/OpenList API:
+  `POST /api/fs/list` lists version directories, `POST /api/fs/get` resolves `raw_url`). Version
+  directories are named `vX.Y.Z` or `X.Y.Z`; the highest strict semver above the running host is
+  selected. The version directory's `update.json` (`schema/version/published_at/notes/assets.win64
+  {url,size,sha256}`) is preferred; without it the plugin falls back to
+  `PlugFoundry-<ver>-win64.zip` plus the same-named `.sha256`. HTTPS is required by default,
+  including every redirect hop (HTTPS→HTTP downgrade is rejected); plain HTTP is allowed only
+  when the test environment variable `PLUGFOUNDRY_UPDATE_FEED` points at loopback.
+- **Policy**: `auto_check` is on by default (30 s after startup, then every 24 h); `auto_download`
+  is on by default (download, SHA-256 check, strict archive validation and staging into
+  `<data>/updates/<version>/stage`); `auto_install_on_exit` is off by default (a normal exit does
+  not install). **The default path always requires user confirmation**: clicking Restart and
+  install in the tray menu or settings window publishes `update.action`; the plugin starts the
+  standalone `PlugFoundryUpdater.exe` and publishes `app.quit`; the helper waits for the host to
+  exit, backs up and applies files incrementally, rolls back on failure, and relaunches on
+  success. No automatic elevation/UAC: an unwritable install or locked file is reported and rolled
+  back. A background automatic check failure is silent (state/log/`update.failed` only); manual
+  check failure and download/validation/install failures publish notifications.
+- **Settings entry**: the General tab's top “Software updates” block shows current version, last
+  check (local time), state/progress/error, and state-dependent Check for updates / Download
+  update / Restart and install buttons. Buttons only publish events and do not touch unapplied
+  edits of other config items. Data comes from `update_status_list` (one `id:"status"` entry;
+  states `idle/checking/up_to_date/available/downloading/ready/installing/error`, action
+  `none/download/install`, `last_checked_at` in Unix seconds, etc.); schema in
+  [`document/LISTS.md`](document/LISTS.md) §5.11.
+- **CLI**: `cd build/Windows/bin && ./PlugFoundry.exe --update-check` (plugin-contributed alias)
+  publishes `update.check`; it prints the `update.checked` JSON to stdout and exits 0 on success,
+  or exits 1 on `update.failed`. This is one-shot mode and does not wait for automatic download;
+  resident mode can also be triggered through `--publish` or another plugin via
+  `update.check` / `update.action`.
+- **Data and logs**: `PLUGFOUNDRY_DATA_DIR` if set, otherwise
+  `%LOCALAPPDATA%\PlugFoundry\updates\` (`state.json`, `result.json`, `updater.log`, `backups/`,
+  `stage/` per version).
+- **Helper and packaging**: `PlugFoundryUpdater` is a standalone console helper exe (no network,
+  no UI, file transactions only). `bash tools/verify/build.sh` produces it at
+  `build/Windows/bin/PlugFoundryUpdater.exe`; `tools/package/make_host_package.ps1` requires it,
+  puts it at the zip root, and writes `update.json`. See
+  [`plugins/auto_update/README.md`](plugins/auto_update/README.md) and
+  [`tools/package/README.md`](tools/package/README.md).
+- **Limits**: Windows only. 0.3.0 and earlier packages without `PlugFoundryUpdater.exe` do not get
+  an update migration (self-update works from the first helper-bearing release onward). A real
+  public release upgrade has not been run yet (the current version is still 0.3.0; e2e used a
+  local mock feed and a 0.9.0 package). Linux does not build this plugin and the settings window
+  simply shows no update block there.
 
 **0.2.0 one-shot capture CLI change**: the host keeps only the generic
 `--publish <topic> [--data <json>] [--expect <topic[,topic]>] [--fail <topic[,topic]>]
@@ -901,7 +957,7 @@ only build/verification conclusions — do not read it as "supported everywhere"
 | Platform | Status |
 | --- | --- |
 | Windows (MSVC x64) | ✅ primary development and verification platform (incl. mixed-DPI dual screen, plugin enable/disable, capture/save/notify/clipboard/hotkey/region selection); the e2e/smoke suite green this round; this round additionally confirmed region-selection snapping to windows / taskbar / screen corners with correct captured-window size, the full long-capture interaction (pick window → scroll → HUD → save), notification click behaviour and the short app name, and loading of the official zh-TW language pack; 0.2.0 moves capture orchestration into the `plugins/capture_pipeline` plugin and replaces the CLI with generic `--publish` + plugin aliases; long capture ships but is disabled by default in the plugin list (experimental) |
-| Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), producing `PlugFoundry` and 14 `.so` files (`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray` (SNI) / `hotkey` (with its X11 branch) / `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator` / `script_host` / `capture_pipeline`); `--help` exits 0; real-hardware verification is covered by the next two rows. `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
+| Linux (WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`) | ✅ compiles (build environment): configure + build pass (0 warnings), the default `SHOT_ENABLE_OPENCV=OFF` build produces `PlugFoundry` and 12 `.so` files (`capture_pipeline` / `clipboard` / `hotkey` (with its X11 branch) / `image_saver` / `notify` / `region_selector` / `screen_capture` / `script_host` / `session_control` / `settings_ui` / `translator` / `tray`; Windows-only `long_capture` / `auto_update` and default-skipped `example_processor` / `opencv_provider` are not built; explicit `-DSHOT_ENABLE_OPENCV=ON` with system OpenCV yields 14); `--help` exits 0; real-hardware verification is covered by the next two rows (this round notify/settings_ui changes compiled on Linux only, not re-tested on real hardware). `SHOT_ENABLE_OPENCV=OFF` also passes; see the glibc ceiling above |
 | Linux (Wayland, default target) | ✅ verified (Ubuntu 26 real hardware, single monitor): portal ScreenCast full-screen capture (incl. the system permission dialog); the portal-snapshot + drag-selection plan B (the overlay disappears immediately after confirming, no "application not responding", save + clipboard; polls `glfwPollEvents` after hiding, encodes on a worker thread); the `session_control` D-Bus trigger; the X11-selection clipboard (through XWayland); libnotify notifications; the settings window (tabs / plugin page / enum i18n); language-pack switching; the tray (SNI + dbusmenu, top-bar icon/menu work). Remaining: hover-to-pick-window is a protocol limitation (not provided), multi-monitor / HiDPI stitching is not implemented. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux (X11, second priority) | ✅ verified (Ubuntu 24.04 real hardware, single monitor / single X screen): full-screen capture (Ctrl+Alt+S / D-Bus); `XGrabKey` hotkeys (Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O); the selection overlay (XComposite background snapshot, no more grey mask, overlay above the top bar/dock, hover-to-pick-window, top bar/dock and screen-corner snapping = full screen, click-to-capture-window, drag selection, Esc to cancel, save + clipboard after confirming); libnotify notifications (title/body, correct app name, click to open); clipboard; settings window; language packs; D-Bus triggering; the tray (top-bar icon/menu). Remaining: multi-monitor / multi X screen / negative origin unverified. See [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
 | macOS | **not built and not verified on real hardware**: the CI macOS job now configures/builds (2026-11-14 run); code audit only (`base.cpp`'s `_NSGetExecutablePath` / empty-string UB / HOME fallback); no real build or run result |

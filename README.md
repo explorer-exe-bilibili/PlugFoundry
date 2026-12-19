@@ -133,15 +133,16 @@
 | 区域截图（`capture.request` 带合法 `region`，`capture.pipeline` 抓整屏后按物理虚拟桌面像素裁剪、越界夹取；`plugins/region_selector` 框选覆盖层；无 region 的框选触发请求由流水线忽略、不采集；Wayland 由 `region_selector` 自行裁剪并发布 `capture.done`；Windows / Linux（X11、Wayland）均已真机验证） | ✅ 可用（Windows / Linux 单显示器；`document/CAPTURE.md` §2） |
 | 通用插件类型 `PluginType::Generic`（只声明 `shot.configurable` + `create` 里订阅事件；有 metadata 才兜底加载） | ✅ 可用（`document/SETTINGS.md` §3.3） |
 | 宿主事件总线 `shot.host.event_bus`（主题发布 / 订阅） | ✅ 可用（`document/EVENT_BUS.md`） |
-| 通用列表服务 `shot.host.plugin_lists`（按 list id 返回 JSON 快照：`config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list` / `plugin_children_list`） | ✅ 可用（`document/LISTS.md`） |
+| 通用列表服务 `shot.host.plugin_lists`（按 list id 返回 JSON 快照：`config_list` / `tray_command_list` / `hotkey_list` / `cli_command_list` / `i18n_list` / `plugin_list` / `plugin_children_list` / `notify_type_list` / `update_status_list`） | ✅ 可用（`document/LISTS.md`） |
 | 列表事件协议 `lists.*`（`add` / `remove` / `update` / `commit` / `updated` / `changed`，事件驱动写值） | ✅ 可用（`document/LISTS.md`） |
 | 宿主插件注册表 `shot.host.plugin_registry`（启停 / 热卸载） | ✅ 可用（`document/SETTINGS.md`） |
 | 运行库提供者 `shot.lib_provider`（`PluginType::Lib`） | ✅ 可用（`plugins/opencv_provider` 把 OpenCV 带进进程） |
 | UI 提供者 `shot.ui_provider`（窗口/托盘/热键/覆盖层由插件自己创建） | ✅ 可用（`plugins/settings_ui`、`plugins/tray`、`plugins/hotkey`、`plugins/region_selector`） |
 | 插件配置 `shot.configurable`（插件声明，宿主聚成 `config_list`、事件驱动写值 / 存盘 / 回灌） | ✅ 可用（`document/SETTINGS.md`） |
-| 设置页插件 `plugins/settings_ui`（读 `config_list`，ImGui + GLFW + OpenGL3，描述符驱动表单；双屏 150%+100% DPI 已验证；Windows 窗口图标与托盘同源：`tray.main/icon` → 宿主 `IDI_ICON1` → 系统默认，打开前与 `config.applied` 后按需切换） | ✅ 可用（跨平台；Windows / Linux 已验证） |
+| 设置页插件 `plugins/settings_ui`（读 `config_list`，ImGui + GLFW + OpenGL3，描述符驱动表单；「常规」顶部新增**软件更新**状态区：读 `update_status_list`，显示当前版本/上次检查/状态/进度并按状态提供「检查更新 / 下载更新 / 重启并安装更新」，按钮只发 `update.check` / `update.action`；双屏 150%+100% DPI 已验证；Windows 窗口图标与托盘同源：`tray.main/icon` → 宿主 `IDI_ICON1` → 系统默认，打开前与 `config.applied` 后按需切换） | ✅ 可用（跨平台；Windows / Linux 已验证） |
 | 托盘入口 `plugins/tray`（`tray_command_list` 数据驱动菜单：core 两项（打开设置 / 退出）+ 插件贡献（截屏 / 区域截屏由 `capture.pipeline` 贡献）；Windows 用 Win32 托盘，图标默认宿主命名资源 `IDI_ICON1`、可用 `icon` 换 `.ico`；Linux 用 StatusNotifierItem + `com.canonical.dbusmenu`（GDBus / 系统 `gio-2.0`），图标取自桌面主题，已在 Ubuntu 顶栏真机验证（图标/菜单正常）） | ✅ 可用（Windows / Linux） |
-| 通知插件 `plugins/notify`（截屏成功/失败气泡，隐藏占位图标；配置 enabled / show_on_success / show_on_error / sound；Linux 用 libnotify，已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
+| 通知插件 `plugins/notify`（通用系统通知：订阅 `notify.request`，并保留截屏成功/失败内建通知；隐藏占位图标；静态配置 `enabled` / `sound` / `capture_title` / `capture_click_action` + 内建动态开关 `capture.success` / `capture.failed` + 按 `notify_type_list` 为每个外部通知类型生成独立 BOOL 开关；旧键 `show_on_success` / `show_on_error` / `title` / `click_action` 已删除不兼容；Linux 用 libnotify，既有截屏通知已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux；本轮 Windows 真机验证 `notify.request` 与动态开关，Linux 仅编译通过、未真机复测新路径） |
+| 自动更新插件 `plugins/auto_update`（Windows 专用；更新源为 Alist/OpenList `https://alist.1class.top/PlugFoundry`，默认 HTTPS、SHA-256 校验、完整便携包增量安装；`auto_check` 启动 30 秒后检查、此后每 24 小时，`auto_download` 自动下载暂存，`auto_install_on_exit` 默认关；用户点托盘/设置页「重启并安装更新」才安装；独立 `PlugFoundryUpdater.exe` 等待宿主退出后备份、增量覆盖、失败回滚并重启；vcpkg libcurl/miniz/picosha2/nlohmann-json 全部静态链入） | ✅ 可用（Windows）：真实更新源检查、隔离包 mock 更新源 e2e、helper 回滚/重启测试通过；真实公网发布新版本的升级未做（当前版本仍是 0.3.0） |
 | 剪贴板插件 `plugins/clipboard`（订阅 `capture.done` → CF_DIB / 可选 CF_HDROP；配置 enabled / also_file_drop；Linux 走 X11 selection（X11 直连 / Wayland 经 XWayland 桥接），已在 Ubuntu 24/26 真机验证） | ✅ 可用（Windows / Linux） |
 | 全局热键插件 `plugins/hotkey`（**列表驱动**：功能插件向贡献型列表 `hotkey_list` 添加条目，`hotkey.main` 只读快照并注册；内置 `capture` / `region` / `settings` → `capture.request` / `settings.open`，默认 Ctrl+Alt+S / Ctrl+Alt+A / Ctrl+Alt+O；设置页用 `options="hotkey"` 录入，值存 `hotkey.main/<id>`；冲突按列表顺序先到者生效、后者 WARN；Windows 用 `RegisterHotKey`；Linux 用 X11 `XGrabKey`（锁修饰符变体、`BadAccess` 冲突 WARN、self-pipe 事件循环、suspend/resume），已在 Ubuntu 24.04 真机验证（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O 均可触发）；纯 Wayland（取不到 X11 Display）运行期降级为只提供列表与配置项、不注册，WARN 指向 `session_control`） | ✅ 可用（Windows；Linux X11） |
 | Linux 会话控制插件 `plugins/session_control`（会话总线暴露 `org.plugfoundry.Control`（0.3.0 改名后的总线名；旧名 `org.pluginshot.Control` 不再注册，升级用户需同步改桌面快捷键里的 `gdbus call`）；`Capture` / `CaptureRegion` / `OpenSettings` / `CaptureLong` → 既有事件；Wayland 没有全局热键 API，用桌面「自定义快捷键」执行 `gdbus call` 触发；配置 `enabled`；仅 Linux） | ✅ 可用（Linux）：D-Bus 触发已在 Ubuntu 24.04（X11）/ Ubuntu 26（Wayland）真机验证；见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.3 |
@@ -150,7 +151,7 @@
 | 主题色（`core/theme_color`，6 个预设 + 任意取色；区域框选边框/折角读它） | ✅ 可用（`document/SETTINGS.md` §5/§6） |
 | 混合 DPI 多显示器采集（物理虚拟桌面 3584x1600；采集线程 DPI 上下文兜底；负 origin 未实机验证） | ✅ 可用（`document/CAPTURE.md` §2.1） |
 | 设置页 DPI（双屏 150%+100%：跨屏拖动重缩放、几何按目标屏 clamp、不累积；其它 DPI 组合/三屏未验证） | ✅ 可用（`document/SETTINGS.md` §6.1） |
-| 命令行（0.2.0 通用化）：`--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果、`--quit`、`--settings`、`--test-plugin <dll>`（插件自检）、`--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` 是**插件贡献的别名** | ✅ 可用（宿主零截图知识；见 `document/CAPTURE.md` §7、[`document/PIPELINE.md`](document/PIPELINE.md) §2） |
+| 命令行（0.2.0 通用化）：`--publish <topic> [--data/--expect/--fail/--timeout-ms]` 发布事件并等待结果、`--quit`、`--settings`、`--test-plugin <dll>`（插件自检）、`--help`；`--capture` / `--capture-region` / `--region` / `--window` / `--long-capture` / `--update-check` 是**插件贡献的别名**（`--update-check` 由 auto_update 贡献：检查完成打印 `update.checked` JSON 并以 0 退出） | ✅ 可用（宿主零截图/更新知识；见 `document/CAPTURE.md` §7、[`document/PIPELINE.md`](document/PIPELINE.md) §2、[`document/LISTS.md`](document/LISTS.md) §5.7） |
 | GitHub Actions 跨平台 CI（Linux/macOS/Windows 矩阵 + vcpkg 缓存 + preset 构建 + `--help` 冒烟） | ✅ 2026-11-14 的 run 三平台 job 全部通过（Linux 用 ubuntu-24.04）；CI 只跑 `--help`，真实平台状态见「平台」与 [`document/PLATFORMS.md`](document/PLATFORMS.md) |
 | 宿主自身设置（`core` 伪插件：界面语言 / 日志级别 / 控制台 / 文件日志 / 主题色） | ✅ 可用 |
 | 插件元数据贴尾（`metadata.json` → DLL 尾部，纯 CMake） | ✅ 可用（宿主加载前读取：预筛 + 依赖拓扑排序） |
@@ -203,7 +204,8 @@
 │   ├── main.cpp              # CLI / 一次性模式 / --test-plugin 入口
 │   ├── host/                 # 宿主实现（HostRuntime / PluginManager / HostServices …）
 │   └── pluginTest/           # --test-plugin 自检实现
-├── plugins/                  # 每个子目录都是一个独立插件工程（当前 15 个）
+├── plugins/                  # 每个子目录都是一个独立插件工程（当前 16 个）
+│   ├── auto_update/          # 自动更新（Windows 专用；Alist/OpenList 源 + 完整便携包下载校验暂存 + PlugFoundryUpdater.exe 增量安装/回滚/重启）
 │   ├── capture_pipeline/     # 截图流水线插件（Generic；role=pipeline_host，consumes 采集/处理/保存；贡献 --capture 等别名与托盘两条命令）
 │   ├── script_host/          # 脚本插件宿主（Generic；role=script_host；原生 Lua 5.5 解释器，加载 scripts/ 下的零编译脚本）
 │   ├── example_processor/    # 完整示例：一个 DLL 两个插件，都带配置项（依赖 OpenCV）
@@ -211,7 +213,7 @@
 │   ├── screen_capture/       # 屏幕采集：Windows GDI 物理像素；Linux Wayland portal + PipeWire / X11 XShmGetImage（均已真机验证，Linux 单显示器）
 │   ├── image_saver/          # 图像保存：PNG/JPEG，目录/格式/质量/文件名可配置
 │   ├── clipboard/            # 剪贴板：capture.done → CF_DIB / CF_HDROP（Windows）；Linux 走 X11 selection（X11 直连 / Wayland 经 XWayland，已验证）
-│   ├── notify/               # 截屏结果通知：Windows Shell 气泡；Linux 用 libnotify（Linux 已验证）
+│   ├── notify/               # 通用系统通知：notify.request + notify_type_list 动态开关 + 内建截屏成功/失败通知（Windows Shell / Linux libnotify）
 │   ├── hotkey/               # 列表驱动全局热键 provider（Windows RegisterHotKey；Linux X11 XGrabKey 已验证，纯 Wayland 降级不注册）
 │   ├── session_control/      # Linux D-Bus 控制入口：Wayland 下代替全局热键（仅 Linux，D-Bus 触发已验证）
 │   ├── region_selector/      # 区域框选覆盖层：悬停窗口吸附、单击截窗、四角主题色折角（Windows；Wayland 门户定格图 + 拖选；X11 GLFW 覆盖层，均已验证，Linux 单显示器）
@@ -307,8 +309,10 @@ ubuntu-24.04）；CI 只证明构建与 `--help` 冒烟，不代表真实桌面�
 
 **跨平台可编译性现状**：Linux 已在 WSL2 实测（Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 /
 vcpkg `x64-linux` / CMake 3.28.3 / Ninja 1.11.1 / Release）：configure + build 通过
-（**0 warning**），产出 `build/Linux/bin/PlugFoundry` 与 14 个 `.so`（15 个插件工程除去仅 Windows
-的 `long_capture`；含 `script_host`，以及 Linux 实现的
+（**0 warning**），默认配置（`SHOT_ENABLE_OPENCV=OFF`）产出 `build/Linux/bin/PlugFoundry` 与
+12 个 `.so`（16 个插件工程除去仅 Windows 的 `long_capture` / `auto_update`，以及默认跳过的
+`opencv_provider` / `example_processor`；显式 `-DSHOT_ENABLE_OPENCV=ON` 并装系统 OpenCV 时为 14 个）；
+含 `script_host`，以及 Linux 实现的
 `screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray`，
 以及带 X11 分支的 `hotkey`）；`--help` 退出码 0。**真机验证**：Ubuntu 24.04（X11）与
 Ubuntu 26（Wayland）上都已跑通核心链路——整屏截图、区域框选（Wayland 门户定格图 / X11 覆盖层）、
@@ -334,6 +338,7 @@ cd build/Windows/bin && ./PlugFoundry.exe            # 不带参数：托盘常�
 cd build/Windows/bin && ./PlugFoundry.exe --publish capture.request --expect capture.done --fail capture.failed
 cd build/Windows/bin && ./PlugFoundry.exe --capture  # 等价别名（由 capture.pipeline 插件贡献）
 cd build/Windows/bin && ./PlugFoundry.exe --capture-region  # 区域框选（别名）
+cd build/Windows/bin && ./PlugFoundry.exe --update-check   # 检查更新（auto_update 贡献的别名；一次性打印 update.checked）
 cd build/Windows/bin && ./PlugFoundry.exe --settings # 打开设置页后继续常驻（调试入口）
 cd build/Windows/bin && ./PlugFoundry.exe --quit     # 让正在常驻的宿主退出
 cd build/Windows/bin && ./PlugFoundry.exe --test-plugin plugins/clipboard.dll --json-out report.json  # 插件自检
@@ -353,7 +358,7 @@ cd build/Windows/bin && ./PlugFoundry.exe --help     # 打印用法
 
 **控制台行为**：`Release` 构建为窗口子系统，双击 `PlugFoundry.exe` 启动时不弹控制台窗口；
 `Debug` 构建保留控制台子系统（方便在终端看日志与断点调试）。`Release` 从终端带参数运行
-（`--publish` / `--capture` / `--test-plugin` / `--help` / `--settings`）时，宿主会
+（`--publish` / `--capture` / `--update-check` / `--test-plugin` / `--help` / `--settings`）时，宿主会
 `AttachConsole(ATTACH_PARENT_PROCESS)` 附着父控制台，命令行输出照常可见；双击无参数常驻则
 完全无窗口。
 
@@ -376,6 +381,48 @@ cd build/Windows/bin && ./PlugFoundry.exe --help     # 打印用法
 注册（Ubuntu 24.04 真机已验证）；纯 Wayland 没有全局热键 API，`hotkey` 保留列表与配置项但不注册
 （运行期降级），改用 `plugins/session_control` 的 D-Bus 入口 / 桌面自定义快捷键（D-Bus 触发已在
 Ubuntu 26 真机验证）。
+
+#### 自动更新（Windows）
+
+`plugins/auto_update`（id `auto_update.main`）自动检查并更新整个 Windows x64 便携包
+（`PlugFoundry.exe` + `plugins/` + `files/` + `scripts/` 等），不整目录删除、保留用户额外
+放入安装目录的文件：
+
+- **更新源**：默认 `https://alist.1class.top/PlugFoundry`（Alist/OpenList API：`POST /api/fs/list`
+  浏览版本目录、`POST /api/fs/get` 取 `raw_url`）；版本目录名 `vX.Y.Z` 或 `X.Y.Z`，取高于
+  当前宿主的最高严格 semver；优先读版本目录里的 `update.json`（`schema/version/published_at/
+  notes/assets.win64{url,size,sha256}`），没有时回退 `PlugFoundry-<ver>-win64.zip` + 同名
+  `.sha256`。默认只允许 HTTPS（含重定向逐跳校验，禁止 HTTPS→HTTP）；仅测试用环境变量
+  `PLUGFOUNDRY_UPDATE_FEED` 指向 loopback HTTP 时允许 HTTP。
+- **策略**：`auto_check` 默认开（启动 30 秒后检查一次，此后每 24 小时）；`auto_download`
+  默认开（发现新版本自动下载、SHA-256 校验、严格解包校验并暂存到 `<data>/updates/<版本>/stage`）；
+  `auto_install_on_exit` 默认关（普通退出不自动装）。**默认路径始终需要用户确认安装**：
+  点托盘菜单或设置页「重启并安装更新」发 `update.action`，插件启动独立
+  `PlugFoundryUpdater.exe` 后发布 `app.quit`，助手在临时目录等待宿主退出后备份并增量覆盖，
+  失败回滚；成功可自动重启宿主。不做自动提权/UAC；无权限或文件被占用会拒绝/回滚并报错。
+  后台自动检查失败不弹系统通知，只更新状态/日志和 `update.failed`；手动检查失败、下载/校验/
+  安装失败才通知。
+- **设置页入口**：「常规」标签顶部「软件更新」区显示当前版本、上次检查（本地时间）、状态/
+  进度/错误；按状态显示「检查更新」「下载更新」「重启并安装更新」按钮（只发事件，不改
+  其它配置的未应用编辑）。数据来自 `update_status_list`（单条 `id:"status"`，状态
+  `idle/checking/up_to_date/available/downloading/ready/installing/error`、`action`
+  `none/download/install`、`last_checked_at` Unix 秒等），schema 见
+  [`document/LISTS.md`](document/LISTS.md) §5.11。
+- **CLI**：`cd build/Windows/bin && ./PlugFoundry.exe --update-check`（插件贡献的别名）发布
+  `update.check`，命中 `update.checked` 时打印 JSON 到 stdout 并以 0 退出、失败时 1；这是
+  一次性模式，不会等自动下载完成。常驻模式下 `update.check` / `update.action` 也可经
+  `--publish` 或其它插件触发。
+- **数据与日志**：`PLUGFOUNDRY_DATA_DIR` 优先，否则 `%LOCALAPPDATA%\PlugFoundry` 下的
+  `updates/`（`state.json`、`result.json`、`updater.log`、`backups/`、`<版本>/stage`）。
+- **助手与打包**：`PlugFoundryUpdater` 是独立控制台小 exe（不联网、不弹 UI、只做文件事务），
+  随 `bash tools/verify/build.sh` 产出到 `build/Windows/bin/PlugFoundryUpdater.exe`；打包脚本
+  `tools/package/make_host_package.ps1` 强制要求它并打进 zip 顶层，同时写 `update.json`。
+  详见 [`plugins/auto_update/README.md`](plugins/auto_update/README.md) 与
+  [`tools/package/README.md`](tools/package/README.md)。
+- **限制**：仅 Windows；0.3.0 及更早、包内没有 `PlugFoundryUpdater.exe` 的旧包不提供自动
+  更新迁移（首个带助手的版本发布后，后续版本才可自更新）；真实公网发布新版本的整包升级
+  尚未发生（当前版本仍为 0.3.0；测试用 mock 源验证）。Linux 不构建该插件，设置页自动不显示
+  更新区块。
 
 **0.2.0 的一次性采集 CLI 变化**：宿主只保留通用 `--publish <topic> [--data <json>]
 [--expect <topic[,topic]>] [--fail <topic[,topic]>] [--timeout-ms N]`（命中 expect 时把该事件
@@ -793,8 +840,9 @@ Linux Wayland portal + PipeWire / Linux X11 `XShmGetImage` 优先 + `XGetImage` 
 `notify`（Windows Shell 通知 / Linux libnotify）、`tray`（Windows Win32 托盘 / Linux
 StatusNotifierItem + `com.canonical.dbusmenu`）；`capture_pipeline`（0.2.0 新增的截图流水线插件）
 只用 `plugin_api.h` + `shot_plugin_helpers.h` + 标准库，三平台同一份实现、不写平台代码；
-`long_capture`（Win32 前台窗口 + HUD，真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）只在
-Windows 构建；`session_control` 反过来只在 Linux 构建，D-Bus 触发已在 Ubuntu 24 / 26 真机验证。
+`long_capture`（Win32 前台窗口 + HUD，真机完整交互已验证：选窗口 → 滚动 → HUD → 保存）与
+`auto_update`（Windows 便携包自更新 + `PlugFoundryUpdater.exe`）只在 Windows 构建；
+`session_control` 反过来只在 Linux 构建，D-Bus 触发已在 Ubuntu 24 / 26 真机验证。
 **`hotkey` 是例外**：Windows 编译 `RegisterHotKey` 实现，Linux 编译 X11 `XGrabKey` 实现
 （已在 Ubuntu 24.04 真机验证）；纯 Wayland（取不到 `Display`）时运行期降级为仍贡献/读取
 `hotkey_list`、暴露动态配置项但不注册全局热键，启动 WARN 指向 `session_control`；macOS 等其它
@@ -811,7 +859,7 @@ macOS 全部（CI 的 macOS job 已能通过 configure/build，但没有真机�
 | 平台 | 状态 |
 | --- | --- |
 | Windows（MSVC x64） | ✅ 主要开发与验证平台（含双屏混合 DPI、插件启停、采集/保存/通知/剪贴板/热键/区域框选；本轮 e2e/冒烟脚本全绿）；本轮新增确认区域截图悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸、长截图完整交互（选窗口 → 滚动 → HUD → 保存）、通知点击行为与应用名短名、官方 zh-TW 语言包加载；0.2.0 把采集编排搬进 `plugins/capture_pipeline` 插件，CLI 改为通用 `--publish` + 插件别名；长截图随包分发但默认在插件列表里禁用（实验特性） |
-| Linux（WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`） | ✅ 编译通过（构建环境）：configure + build 通过（0 warning），产出 `PlugFoundry` 与 14 个 `.so`（`screen_capture` / `region_selector` / `session_control` / `clipboard` / `notify` / `tray`（SNI）/ `hotkey`（含 X11 分支）/ `settings_ui` / `image_saver` / `example_processor` / `opencv_provider` / `translator` / `script_host` / `capture_pipeline`）；`--help` 退出 0；真机功能验证见下面两行。`SHOT_ENABLE_OPENCV=OFF` 也通过；产物 glibc 上限见上文 |
+| Linux（WSL2 Ubuntu 24.04.5 LTS / GCC 13.3.0 / x86_64 / vcpkg `x64-linux`） | ✅ 编译通过（构建环境）：configure + build 通过（0 warning），默认 `SHOT_ENABLE_OPENCV=OFF` 产出 `PlugFoundry` 与 12 个 `.so`（`capture_pipeline` / `clipboard` / `hotkey`（含 X11 分支）/ `image_saver` / `notify` / `region_selector` / `screen_capture` / `script_host` / `session_control` / `settings_ui` / `translator` / `tray`；仅 Windows 的 `long_capture` / `auto_update` 与依赖 OpenCV 的 `example_processor` / `opencv_provider` 默认跳过；显式开启 OpenCV 并装系统依赖时为 14 个）；`--help` 退出 0；真机功能验证见下面两行（本轮 notify/settings_ui 改动 Linux 只重新编译通过，未真机复测）。产物 glibc 上限见上文 |
 | Linux（Wayland，默认目标） | ✅ 已验证（Ubuntu 26 真机，单显示器）：portal ScreenCast 整屏截图（含系统授权弹窗）；门户定格图 + 自有窗口拖选的 B 方案框选（确认后覆盖层立即消失、无“应用无响应”、保存+剪贴板；隐藏后先 `glfwPollEvents`、编码在工作线程）；`session_control` 的 D-Bus 触发；剪贴板（经 XWayland 桥接）；libnotify 通知；设置页（页签/插件页/枚举多语言）；语言包切换；托盘（SNI + dbusmenu，顶栏图标/菜单正常）。剩余：窗口悬停吸附属协议限制（不提供）、多屏 / HiDPI 拼接未实现。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.1 |
 | Linux（X11，第二优先） | ✅ 已验证（Ubuntu 24.04 真机，单显示器/单 X screen）：整屏采集（Ctrl+Alt+S / D-Bus）；`XGrabKey` 热键（Ctrl+Alt+A / Ctrl+Alt+S / Ctrl+Alt+O）；框选覆盖层（XComposite 背景快照，不再灰遮罩、覆盖层高于顶栏/dock、悬停窗口吸附、顶栏/dock 与四角吸附=全屏、单击截窗、拖框、Esc 取消、确认后保存+剪贴板）；libnotify 通知（标题/正文、应用名正确、点击打开）；剪贴板；设置页；语言包；D-Bus 触发；托盘（顶栏图标/菜单）。剩余：多显示器 / 多 X screen / 负坐标未验证。见 [`document/PLATFORMS.md`](document/PLATFORMS.md) §3.2 |
 | macOS | **未构建、未在真机验证**：CI 的 macOS job 已能通过 configure/build（2026-11-14 run），但只有代码审计（`base.cpp` 的 `_NSGetExecutablePath` / 空串 UB / HOME 兜底）；没有真实构建/运行结论 |

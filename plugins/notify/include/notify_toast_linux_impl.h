@@ -25,6 +25,7 @@
 #include <glib.h>
 #include <libnotify/notify.h>
 
+#include "notify_topics.h"
 #include "notify_toast.h"
 #include "plugin_api.h"
 
@@ -36,16 +37,11 @@ namespace notify {
 
 class NotifyConfig;
 
-/** @brief 订阅：截屏落盘成功（JSON {"path","width","height","processors"}）。 */
-inline constexpr char kTopicCaptureDone[] = "capture.done";
-/** @brief 订阅：截屏某个阶段失败（JSON {"stage","reason"}）。 */
-inline constexpr char kTopicCaptureFailed[] = "capture.failed";
-
 /**
  * @brief Linux 版 NotifyToast::Impl：宿主/配置/语言表、订阅状态、GLib 主循环与待回收通知。
  *
- * 宿主/配置/语言表都只在宿主 main 线程访问（create/capture.* 分发/destroy 串行发生），
- * 因此这些字段不需要互斥量；配置值本身仍是 atomic（set_config 可能来自设置页线程）。
+ * 宿主/配置/语言表都只在宿主 main 线程访问（create/事件分发/destroy 串行发生），
+ * 因此这些字段不需要互斥量；配置存储 NotifyConfig 自身线程安全（set_config 可能来自设置页线程）。
  * 只有"GLib 主循环线程"与"待回收通知列表"是跨线程的，各自带锁。
  */
 struct NotifyToast::Impl {
@@ -77,16 +73,32 @@ struct NotifyToast::Impl {
     void onCaptureFailed(const std::string& payload);
 
     /**
+     * @brief notify.request：按 (owner,id) 查外部注册类型，开关允许时用 libnotify 显示。
+     *
+     * title/body 是调用方已经本地化好的最终文本，直接展示；通用通知不挂点击动作。
+     */
+    void onNotifyRequest(const std::string& payload);
+
+    /**
+     * @brief 统一开关检查：总开关开且 typeConfigId 对应的动态类型开关开才返回 true。
+     * @param[in] typeConfigId capture.success / capture.failed / `<owner>/<id>`。
+     * @return true = 允许显示；false = 已关闭（记一条 debug 日志，调用方直接返回）。
+     */
+    bool allowNotification(const char* typeConfigId) const;
+
+    /**
      * @brief 用 libnotify 提交一条桌面通知。
      * @param[in] title     标题（UTF-8，已由配置模板或默认标题解析好）。
      * @param[in] body      正文（UTF-8）。
-     * @param[in] failure   true = 失败通知（CRITICAL + warning 图标），false = 成功通知。
+     * @param[in] warning   true = 警告样式（CRITICAL + warning 图标，截屏失败用）；
+     *                      false = 普通样式（截屏成功与通用通知用）。
      * @param[in] sound     true = 附 sound-name hint；false = 附 suppress-sound hint。
      *                      两者都只是给桌面通知服务的建议，不保证真的有声/静音。
-     * @param[in] imagePath 成功通知的图片路径（UTF-8）；空串 = 不挂点击动作（失败通知）。
+     * @param[in] imagePath 成功截屏通知的图片路径（UTF-8）；空串 = 不挂点击动作
+     *                      （失败通知与通用通知）。
      * @param[in] openFolder true = 点击后打开所在文件夹；false = 打开图片。
      */
-    void showNotification(const std::string& title, const std::string& body, bool failure,
+    void showNotification(const std::string& title, const std::string& body, bool warning,
                           bool sound, const std::string& imagePath, bool openFolder);
 
     /** @brief 按当前语言取文案；i18n 不可用时返回中文 fallback。 */

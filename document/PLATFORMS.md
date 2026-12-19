@@ -87,7 +87,7 @@ Linux X11（**第二优先**）、macOS。
 | 区域框选 `plugins/region_selector` | ✅ GLFW 覆盖层 + Win32 物理坐标；悬停窗口吸附、单击截窗、DWM 扩展边界、主题色折角已实测；本轮复测悬停窗口/任务栏/屏幕四角吸附与截窗口尺寸正确 | ✅ B 方案已实现并真机验证（Ubuntu 26 / Wayland）：门户抓一张定格图 → 自有窗口里拖选，确认后覆盖层立即消失、无“应用无响应”，保存+剪贴板正常；**没有窗口悬停吸附**（portal 不提供其它应用的窗口列表与几何，属平台限制，§3.1） | ✅ 已实现并真机验证（Ubuntu 24.04 / X11 / 单显示器 / 单 X screen）：GLFW 无边框覆盖层 + 背景快照（合成器下自动回退 XComposite 覆盖窗口，**不再灰遮罩**）+ `XQueryTree`/`_NET_WM_WINDOW_TYPE` 窗口命中；覆盖层高于顶栏/dock，悬停窗口吸附、悬停顶栏/dock（`_NET_WORKAREA` 占位）与屏幕四角=全屏、单击截窗口、拖框、Esc 取消、确认后保存+剪贴板全部跑通；与 `screen_capture` 的 X11 分支已联调。多显示器 / 多 X screen 仍未验证（§3.2） | ⛔ 没有 `NSScreen`/`CGWindowList` 覆盖层实现，CMake 跳过 |
 | 外部语言包 / 翻译 `plugins/translator` | ✅ 扫描官方/用户目录、用户包覆盖官方包、坏包只 WARN，`smoke_i18n_translator.ps1` 已跑；本轮确认官方 zh-TW 语言包可加载、界面/托盘跟随 | ✅ 已真机验证（Ubuntu 26 / Wayland）：语言包加载与切换正常 | ✅ 已真机验证（Ubuntu 24.04 / X11）：语言包加载与切换正常 | 🟡 `pack_dirs.cpp` 有 `_NSGetExecutablePath` + `$HOME` 分支，但 macOS 未构建 |
 | 长截图 `plugins/long_capture` | ✅ 已实现并真机验证（Windows 11）：`region.select.request` / `region.selected` 选目标窗口 → 自带 GDI 采集层连续抓帧 → 滚动 → HUD → 保存的完整交互跑通；只在保存时发一条 `capture.done`；0.2.0 起由它贡献 `--long-capture` 别名（发布 `long_capture.start`、等 `capture.done`）；作为实验特性随 0.1.0 分发、默认在插件列表里禁用（`plugins.disabled`），在设置页勾选启用后重启生效（§3.3） | ⛔ 未实现；计划走 ScreenCast 的**窗口流**持续取帧 + 复用 `long_capture` 的拼接核心（该核心已在 Windows 真机验证，§3.1） | ⛔ 未实现；计划 `XGetImage` 逐帧 + `XTest`/手动滚动 + 行指纹拼接（§3.2） | ⛔ 未实现；需要 `AXUIElement` 读滚动位置并模拟滚动 |
-| 插件离线 SDK / 自检（`package_sdk`、`--test-plugin`） | ✅ Windows 真机：`package_sdk` 产出核心包（约 1.1 MB）+ OpenCV 叠加包（0.2.0 起另有 pipeline 叠加包）；核心 zip 在**没有 vcpkg** 的环境里解压 → 脚手架生成模板插件 → 编译 exit 0 → `--test-plugin` PASS；仓库 15 个插件与 2 个 demo 在历次版本回归里 `--test-plugin` 全部 PASS，Release 宿主用 `--capture` 别名（或 `--publish capture.request --expect capture.done`）验证两个 demo 的实际效果 | 🟡 WSL Ubuntu 24.04：宿主与自检代码编译通过，`.so` 插件（image_saver / example_processor / clipboard）自检 PASS；无交互桌面，屏幕采集类检查 SKIP。**未发布 Linux SDK** | 🟡 同 Wayland（同一份 `.so` 构建） | ⛔ 无 Linux/macOS SDK 导出（`export_sdk` 只在 Win32 分支定义） |
+| 插件离线 SDK / 自检（`package_sdk`、`--test-plugin`） | ✅ Windows 真机：`package_sdk` 产出核心包（约 1.1 MB）+ OpenCV 叠加包（0.2.0 起另有 pipeline 叠加包）；核心 zip 在**没有 vcpkg** 的环境里解压 → 脚手架生成模板插件 → 编译 exit 0 → `--test-plugin` PASS；仓库 16 个插件与 2 个 demo 在历次版本回归里 `--test-plugin` 全部 PASS（本轮新增的 auto_update 与重构后的 notify / settings_ui 自检均 PASS：18/19/10 通过、0 失败、3/5/5 跳过），Release 宿主用 `--capture` 别名（或 `--publish capture.request --expect capture.done`）验证两个 demo 的实际效果 | 🟡 WSL Ubuntu 24.04：宿主与自检代码编译通过，`.so` 插件（image_saver / example_processor / clipboard）自检 PASS；无交互桌面，屏幕采集类检查 SKIP。**未发布 Linux SDK** | 🟡 同 Wayland（同一份 `.so` 构建） | ⛔ 无 Linux/macOS SDK 导出（`export_sdk` 只在 Win32 分支定义） |
 
 **结论**：Windows 与 Linux（Ubuntu 24.04 X11 / Ubuntu 26 Wayland，均为单显示器）的核心
 “采集 → 处理 → 保存 → 消费”链路都已在真机跑通，并各自有日志/落盘/剪贴板/通知证据；
@@ -100,10 +100,28 @@ portal 授权 + ScreenCast、框选是门户定格图 B 方案、剪贴板经 XW
 Wayland 窗口悬停（协议不允许，属平台限制）；macOS（无构建、无真机）；CI 的 Linux / macOS job
 （等下一轮结果，不随真机验证升级）。Linux 产物仍按目标发行版构建（glibc 约束见 §4.2）。
 
-**构建口径（0.3.0，仓库 15 个插件工程）**：Windows 产出宿主 + **14 个插件 DLL**（15 个工程
-减去仅 Linux 的 `session_control`）；Linux 产出宿主 + **14 个 `.so`**（15 个减去仅 Windows 的
-`long_capture`）。Windows 本机构建目录里的 `water_timestamp` / `rescan_event_probe` 等是开发期
-探针/外部 demo，**不计入仓库插件数**。
+**自动更新插件与通知重构的验证范围**：`plugins/auto_update` 只在 Windows 构建（Linux/macOS
+在 `shot_add_plugin()` 前跳过），附带独立 `PlugFoundryUpdater.exe`。Windows 11 真机已完成：
+真实默认 OpenList 源（`https://alist.1class.top/PlugFoundry`）上的 `--update-check` 与开启
+`auto_check` 的检查（当前 up_to_date）；隔离便携包 + 本地 mock OpenList/HTTP 源的完整
+e2e（`update.check` → 发现新版本 → Range 下载/SHA-256/解包暂存 → 用户 `update.action` 由
+helper 备份/增量覆盖/回滚并重启；以及 `auto_install_on_exit=1` 退出应用不重启）；helper
+单独测试成功/失败回滚/缺文件预检/重启；设置页「软件更新」区块与 `notify.main` 动态开关已在
+真机窗口截图确认。**未验证**：真实公网发布新版本后的整包升级（测试用本地 mock 源与
+0.9.0 测试包，宿主编译版本仍是 0.3.0，尚未发布 0.4.0 真实更新）；无写权限目录的 UAC 路径
+不实现；Linux 未构建/未验证 `auto_update`。Notifications 的通用 `notify.request` 与动态
+开关在 Windows 真机跑通（auto_update 的 available/ready 气泡提交 Shell）；Linux 侧代码同步
+实现并在 WSL 编译通过，但本轮没有 Linux 真机复测（既有 libnotify 截屏通知真机证据沿用旧版）。
+
+**构建口径（当前，仓库 16 个插件工程）**：Windows 产出宿主 + **15 个插件产物**（14 个平铺
+DLL + 包目录 `plugins/opencv_provider/opencv_provider.dll`；16 个工程减去仅 Linux 的
+`session_control`），另产出独立 `PlugFoundryUpdater.exe`；便携包剔除 `example_processor.dll`
+（14 个插件：13 平铺 + opencv_provider 包目录）。Linux 默认配置（`SHOT_ENABLE_OPENCV=OFF`）
+产出宿主 + **12 个 `.so`**（16 个工程减去仅 Windows 的 `long_capture` / `auto_update`，再减去
+默认跳过的 `opencv_provider` / `example_processor`；显式 `-DSHOT_ENABLE_OPENCV=ON` 并装系统
+OpenCV 时为 14 个）。Linux 构建目录不会自动清理旧配置留下的跳过插件 `.so`，以当次 configure
+日志为准。Windows 本机构建目录里的
+`water_timestamp` / `rescan_event_probe` 等是开发期探针/外部 demo，**不计入仓库插件数**。
 
 ## 3. 缺口清单（要补齐需要做什么）
 
@@ -180,14 +198,15 @@ X11 的采集 / 热键 / 覆盖层三件套已在 Ubuntu 24.04 / X11 / 单显示
 | 平台 | configure | build | 真机运行 | 结论 |
 | --- | --- | --- | --- | --- |
 | Windows | ✅ 本机与 Windows job | ✅ | ✅ 完整采集/设置/热键/剪贴板/通知/框选 e2e（本轮 e2e 脚本全绿） | 唯一完整可用平台 |
-| Linux（X11 / Wayland 共用） | ✅ 本机 WSL2 与 Linux job（ubuntu-24.04，2026-11-14 run） | ✅ 14 个 .so | 🟡 仅 `--help`，真实桌面未跑（真机见 §2/§3） | CI 只证明“能编译” |
+| Linux（X11 / Wayland 共用） | ✅ 本机 WSL2 与 Linux job（ubuntu-24.04，2026-11-14 run） | ✅ 默认 12 个 .so（显式 OpenCV 时 14 个） | 🟡 仅 `--help`，真实桌面未跑（真机见 §2/§3） | CI 只证明“能编译” |
 | macOS | ✅ macOS job（2026-11-14 run） | ✅ CI 产物 | ❌ 无真机 | CI 只证明能编译，无真机结论 |
 
 - **Windows job**：最近一次可见的 CI run 中通过；本机真机验证（`tools/verify/`）是主要证据。
-- **Linux job**：WSL2 Ubuntu 24.04 + GCC 13.3 全量构建通过，产出宿主与 14 个 `.so`（15 个插件
-  工程减去仅 Windows 的 `long_capture`；含 `script_host`，以及 `screen_capture` /
+- **Linux job**：WSL2 Ubuntu 24.04 + GCC 13.3 全量构建通过，默认配置产出宿主与 12 个 `.so`
+  （16 个插件工程减去仅 Windows 的 `long_capture` / `auto_update` 与默认跳过的
+  `opencv_provider` / `example_processor`；含 `script_host`，以及 `screen_capture` /
   `region_selector` / `session_control` / `clipboard` / `notify` / `tray` 的 Linux 实现与带
-  X11 分支的 `hotkey`）；
+  X11 分支的 `hotkey`；显式 `-DSHOT_ENABLE_OPENCV=ON` 并装系统 OpenCV 时为 14 个）；
   `--help` 退出 0。2026-11-14 的 CI run（ubuntu-24.04）中 Linux job 通过；CI 只跑 `--help`，
   真实桌面仍以真机验证为准。
 - **macOS job**：2026-11-14 的 CI run 中通过 configure/build；本机没有 Mac，仍无真机运行。

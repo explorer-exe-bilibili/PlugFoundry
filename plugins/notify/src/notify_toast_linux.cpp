@@ -9,6 +9,8 @@
 //   · 声音：libnotify 没有"播放声音"接口，只能附 sound-name hint；而 hint 只是
 //     给守护进程的建议（GNOME/KDE 可能播放、dunst 可能忽略），本插件绝不 spawn
 //     外部播放器——README 已写明"Linux 上不保证有声"。
+//   · 通用通知（notify.request）与截屏内建通知共用 showNotification，按
+//     (owner,id) 查注册表、按动态开关放行；通用通知不带点击动作。
 //
 // 应用名编码：通知头部的应用名不是我们拼的文本，而是桌面通知服务按 D-Bus 发送方/
 // `.desktop` 关联推断的；没有关联时它会回退到窗口标题（本地化的中文），并按 Latin-1
@@ -30,8 +32,10 @@
 #include <nlohmann/json.hpp>
 
 #include "notify_config.h"
+#include "notify_request.h"
 #include "notify_title.h"
 #include "notify_toast_linux_impl.h"
+#include "notify_types.h"
 #include "shot_plugin_helpers.h"
 
 namespace notify {
@@ -95,6 +99,11 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
     m_impl->host = host;
     m_impl->config = config;
     m_impl->i18n = i18n;
+    // 先按当前 notify_type_list 建立动态开关：即使下面 notify_init 失败、通知后端
+    // 不可用，shot.configurable 的静态项/内建开关/已注册外部类型的开关也照常可读。
+    if (config != nullptr) {
+        reloadNotifyTypes(host, *config);
+    }
 
     shot::EventBus bus(host);
     if (!bus.available()) {
@@ -116,14 +125,20 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
     // ASCII 应用名兜底，showNotification 里还会给每条通知显式设 app_name + desktop-entry。
     g_set_application_name("PlugFoundry");
 
-    // 两个主题都要订阅：成功和失败是两条独立事件，不能因为第一条订上就短路掉第二条。
-    // 任意一条失败都退回半订阅状态，避免用户只看到成功、看不到失败原因。
+    // 通知类主题与列表变化都必须订上：前者决定能不能显示，后者决定动态开关能不能
+    // 跟随 notify_type_list 增删。任意一条失败都退回半订阅状态，避免出现"能收截屏
+    // 通知但动态开关永远不更新"的半残状态。
     const bool subscribedDone = bus.subscribe(kTopicCaptureDone, &Impl::onBusEvent, m_impl.get());
     const bool subscribedFailed =
         bus.subscribe(kTopicCaptureFailed, &Impl::onBusEvent, m_impl.get());
-    if (!subscribedDone || !subscribedFailed) {
+    const bool subscribedRequest =
+        bus.subscribe(kTopicNotifyRequest, &Impl::onBusEvent, m_impl.get());
+    const bool subscribedLists = bus.subscribe(kTopicListsChanged, &Impl::onBusEvent, m_impl.get());
+    if (!subscribedDone || !subscribedFailed || !subscribedRequest || !subscribedLists) {
         bus.unsubscribe(m_impl.get());
-        shot::Logger(host).warn("[notify] 订阅 capture.done / capture.failed 失败，消息提示不可用");
+        shot::Logger(host).warn(
+            "[notify] 订阅 capture.done / capture.failed / notify.request / lists.changed 失败，"
+            "消息提示不可用");
         notify_uninit();
         m_impl->initialized = false;
         return false;
@@ -132,7 +147,9 @@ bool NotifyToast::start(const ShotHostServices* host, NotifyConfig* config,
     // 通知点击需要 GLib 主循环（ActionInvoked 信号靠它分发）。起不来不影响显示，
     // 只是点了没反应，所以失败只 WARN。
     m_impl->startActionLoop();
-    shot::Logger(host).info("[notify] 已订阅 capture.done / capture.failed（libnotify 桌面通知）");
+    shot::Logger(host).info(
+        "[notify] 已订阅 capture.done / capture.failed / notify.request / lists.changed"
+        "（libnotify 桌面通知）");
     return true;
 }
 
@@ -142,7 +159,7 @@ void NotifyToast::stop() {
     }
     // 先退订：destroy 返回后宿主不再回调本插件（EVENT_BUS.md §5）；同一 main
     // 线程上也不会再有在途回调，所以之后释放 libnotify 是安全的。无条件尝试一次：
-    // start 可能在“订上一条、第二条失败”的半订阅状态退出，这里要把残留订阅也摘干净。
+    // start 可能在“只订上部分主题”状态退出，这里要把残留订阅也摘干净。
     if (m_impl->host != nullptr) {
         shot::EventBus bus(m_impl->host);
         bus.unsubscribe(m_impl.get());
@@ -184,6 +201,12 @@ void NotifyToast::Impl::handleEvent(const char* topic, const char* data, std::ui
         onCaptureDone(payload);
     } else if (std::string(topic) == kTopicCaptureFailed) {
         onCaptureFailed(payload);
+    } else if (std::string(topic) == kTopicNotifyRequest) {
+        onNotifyRequest(payload);
+    } else if (std::string(topic) == kTopicListsChanged) {
+        if (host != nullptr && config != nullptr) {
+            handleNotifyListsChanged(host, *config, payload);
+        }
     }
     // 其它主题安静忽略：事件总线是共享的，收到不认识的主题不是错误。
 }
@@ -194,9 +217,24 @@ const char* NotifyToast::Impl::localized(const char* key, const char* fallback) 
     return (i18n != nullptr) ? i18n->tr(key, fallback) : fallback;
 }
 
+bool NotifyToast::Impl::allowNotification(const char* typeConfigId) const {
+    if (config == nullptr) {
+        return false;
+    }
+    if (config->notificationAllowed(typeConfigId)) {
+        return true;
+    }
+    const std::string kind = (typeConfigId != nullptr) ? typeConfigId : "<null>";
+    shot::Logger(host).debug("[notify] 通知已关闭（enabled=0 或 " + kind + "=0），跳过 " +
+                             kind + " 通知");
+    return false;
+}
+
 void NotifyToast::Impl::onCaptureDone(const std::string& payload) {
-    if (config == nullptr || !config->enabled() || !config->showOnSuccess()) {
-        shot::Logger(host).debug("[notify] enabled/show_on_success=0，跳过成功提示");
+    if (config == nullptr) {
+        return;
+    }
+    if (!allowNotification(kTypeCaptureSuccess)) {
         return;
     }
     std::string path;
@@ -211,10 +249,10 @@ void NotifyToast::Impl::onCaptureDone(const std::string& payload) {
         shot::Logger(host).warn("[notify] capture.done 负载不是合法 JSON 对象，只显示通用提示");
     }
 
-    // 标题：配置了 title 就用模板展开结果，否则用默认多语言标题；路径/宽高只对成功
-    // 通知有意义（失败通知传入空路径与 0）。body 里的 path 是保存插件给的原文，
-    // 原样展示、不做二次翻译；D-Bus 正文没有 256 字符的定长缓冲，所以这里不截断。
-    std::string title = expandTitle(config->title(), path, width, height);
+    // 标题：配置了 capture_title 就用模板展开结果，否则用默认多语言标题；路径/宽高
+    // 只对成功通知有意义（失败通知传入空路径与 0）。body 里的 path 是保存插件给的
+    // 原文，原样展示、不做二次翻译；D-Bus 正文没有 256 字符的定长缓冲，所以不截断。
+    std::string title = expandTitle(config->captureTitle(), path, width, height);
     if (title.empty()) {
         title = localized("toast.success_title", "截屏成功");
     }
@@ -225,12 +263,14 @@ void NotifyToast::Impl::onCaptureDone(const std::string& payload) {
                             (path.empty() ? std::string("<无路径>") : path));
     // 失败通知没有图片路径，所以点击动作只挂在成功通知上；没有路径时传空串。
     const bool openFolder = config->clickAction() == ClickAction::OpenFolder;
-    showNotification(title, body, /*failure=*/false, config->soundEnabled(), path, openFolder);
+    showNotification(title, body, /*warning=*/false, config->soundEnabled(), path, openFolder);
 }
 
 void NotifyToast::Impl::onCaptureFailed(const std::string& payload) {
-    if (config == nullptr || !config->enabled() || !config->showOnError()) {
-        shot::Logger(host).debug("[notify] enabled/show_on_error=0，跳过失败提示");
+    if (config == nullptr) {
+        return;
+    }
+    if (!allowNotification(kTypeCaptureFailed)) {
         return;
     }
     std::string reason;
@@ -243,23 +283,46 @@ void NotifyToast::Impl::onCaptureFailed(const std::string& payload) {
         // 只有整个字段缺失时才自己补一句（走本插件语言表）。
         reason = localized("toast.reason_unknown", "原因未知");
     }
-    std::string title = expandTitle(config->title(), std::string(), 0, 0);
+    std::string title = expandTitle(config->captureTitle(), std::string(), 0, 0);
     if (title.empty()) {
         title = localized("toast.failed_title", "截屏失败");
     }
     const std::string body = std::string(localized("toast.failed_prefix", "截图失败：")) + reason;
     shot::Logger(host).info("[notify] capture.failed：" + reason);
-    showNotification(title, body, /*failure=*/true, config->soundEnabled(), std::string(),
+    showNotification(title, body, /*warning=*/true, config->soundEnabled(), std::string(),
                      /*openFolder=*/false);
 }
 
+void NotifyToast::Impl::onNotifyRequest(const std::string& payload) {
+    if (config == nullptr) {
+        return;
+    }
+    NotifyRequest request;
+    if (!parseNotifyRequest(payload, request, shot::Logger(host))) {
+        return;  // 非法负载已由 parseNotifyRequest 记 WARN
+    }
+    const std::string configId = request.owner + "/" + request.id;
+    if (!config->isExternalTypeRegistered(request.owner, request.id)) {
+        shot::Logger(host).warn("[notify] notify.request 引用了未注册的通知类型：" + configId +
+                                "，已丢弃");
+        return;
+    }
+    if (!allowNotification(configId.c_str())) {
+        return;
+    }
+    shot::Logger(host).info("[notify] notify.request：" + configId);
+    // 通用通知没有可点击目标：imagePath 传空串（不挂 default 动作），普通样式。
+    showNotification(request.title, request.body, /*warning=*/false, config->soundEnabled(),
+                     std::string(), /*openFolder=*/false);
+}
+
 void NotifyToast::Impl::showNotification(const std::string& title, const std::string& body,
-                                         bool failure, bool sound, const std::string& imagePath,
+                                         bool warning, bool sound, const std::string& imagePath,
                                          bool openFolder) {
     if (!initialized) {
         return;
     }
-    const char* icon = failure ? "dialog-warning" : "dialog-information";
+    const char* icon = warning ? "dialog-warning" : "dialog-information";
     // 需要 <libnotify/notify.h> 的 NotifyNotification 与 glib 的 g_object_unref。
     NotifyNotification* notification = notify_notification_new(title.c_str(), body.c_str(), icon);
     if (notification == nullptr) {
@@ -273,12 +336,12 @@ void NotifyToast::Impl::showNotification(const std::string& title, const std::st
     (void)notify_notification_set_hint_string(notification, "desktop-entry", "plugfoundry");
     notify_notification_set_timeout(notification, kNotificationTimeoutMs);
     notify_notification_set_urgency(notification,
-                                    failure ? NOTIFY_URGENCY_CRITICAL : NOTIFY_URGENCY_NORMAL);
+                                    warning ? NOTIFY_URGENCY_CRITICAL : NOTIFY_URGENCY_NORMAL);
     if (sound) {
         // libnotify 没有播放接口；sound-name 是 freedesktop 通知规范里的 hint，
         // 是否播放、播什么完全由桌面环境决定（有的守护进程直接忽略）。
         (void)notify_notification_set_hint_string(
-            notification, "sound-name", failure ? "dialog-warning" : "message-new-instant");
+            notification, "sound-name", warning ? "dialog-warning" : "message-new-instant");
     } else {
         // 用户关了 sound：请求通知守护进程不要播放默认提示音。同样是 hint，
         // 遵守与否由桌面决定，本插件不会自己 spawn 播放器（README 已写明）。

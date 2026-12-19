@@ -632,6 +632,73 @@ version 来自 `version.h`），`config_list` 里 `owner = "core"` 的条目排�
 （§6「插件名称/描述的多语言」）；脚本名/描述由 `script.host` 在投影
 `plugin_children_list` 时就按当前语言解析好，设置页直接显示。
 
+### 6.3 软件更新区块与通知动态开关（本轮新增）
+
+**「常规」页顶部的「软件更新」只读状态区**（实现：`plugins/settings_ui/src/settings_update.cpp`）：
+
+- 位于 `##settings_general_scroll` 内、所有配置节之前；每次渲染按当前配置表单宽度画。
+- **数据源**：`update_status_list`（`auto_update.main` 贡献，schema 见
+  [`LISTS.md`](LISTS.md) §5.11）。只在 `refresh()` / `settings.open` /
+  `lists.changed(update_status_list)` 时读一次并解析成 `UpdateStatus` 本地模型，
+  渲染循环不读列表服务、不解析 JSON。
+- **解析与降级**：优先选 `id == "status"` 的对象，否则取首个 JSON 对象；空/读不到/
+  非法 JSON/非数组/没有对象 → 整个区块不显示、不占布局、不报错（坏格式最多记一条中文
+  WARN，恢复后复位）。字段缺失/类型错按默认值（当前版本「未知」、上次检查「从未检查」、
+  未知 `state` 显示未知状态文案、未知 `action` 不显示动作按钮）。`last_checked_at` 为
+  Unix 秒（0/越界/非整数 = 从未检查），显示为本地时间 `YYYY-MM-DD HH:mm`；
+  0..9999 年范围外的值不会交给 `localtime_s`。`message` 原样显示；`state == "error"`
+  且 `message` 非空时用 `settings_ui.update_error`（「更新失败：%s」）包裹。
+- **状态文案与按钮**：标题「软件更新」；显示当前版本、上次检查、状态/进度/错误。
+  按钮用 `BeginDisabled` 在 `checking` / `downloading` / `installing` 时置灰：
+  - 「检查更新」：发事件总线 `update.check`（空负载）；除忙碌外一直可用（包括 ready）。
+  - `action == "download"`：另显示「下载更新」，发 `update.action`（空负载）；
+  - `action == "install"`：另显示「重启并安装更新」，发 `update.action`（空负载）；
+  - 未知或 `none`：不显示动作按钮。
+  点击只发布事件，**不改本地状态、不做 pending 标记、不假定成功**；按钮禁用/文案随
+  `auto_update` 随后发布的 `update_status_list` 快照及 `lists.changed` 更新。无事件总线/
+  队列满时记中文 WARN 并返回，不崩、不影响其它配置编辑与「应用」事务。
+- **刷新边界**：`lists.changed(update_status_list)` 只刷新更新状态区，不重建插件表/
+  配置区、不丢未应用的本地编辑。`auto_update.main` 被禁用/卸载后列表清空，区块消失；
+  重新启用后随新快照恢复。无 `auto_update` 的宿主/平台完全不显示该区块。
+
+**通知插件 `notify.main` 的配置投影（动态开关）**：
+
+- 静态 4 项（顺序固定）：`enabled`（总开关，BOOL，默认 1）、`sound`（提示音，BOOL，
+  默认 1）、`capture_title`（截屏通知标题模板，STRING，默认空 = 内建多语言标题）、
+  `capture_click_action`（点击成功的截屏通知行为，ENUM `click.open_image` /
+  `click.open_folder`，默认 `click.open_image`）。存盘键前缀 `notify.main/`。
+  **不再有旧键** `show_on_success` / `show_on_error` / `title` / `click_action` 与旧
+  ENUM 值 `open_image` / `open_folder`（不迁移、返回负值）。
+- 动态 BOOL 开关由 `notify.main` 在 `get_config_count/get_config_desc` 里实时投影：
+  内建截屏类型 `capture.success` / `capture.failed`（默认 1，由 `capture.done` /
+  `capture.failed` 使用），以及每个外部 `notify_type_list` 类型生成一个
+  `<owner>/<id>`（默认取注册项 `default_enabled`，label/tooltip 原样取自注册项，
+  设置页按 `display("notify.main", ...)` 解析）。`auto_update.main` 注册三个类型，
+  因而设置页「通知」分区默认显示「截屏成功时提示 / 截屏失败时提示 / 发现更新 /
+  更新已就绪 / 更新失败」等独立勾选项。
+- 外部类型开关存盘键是 `notify.main/<owner>/<id>`；首次出现先读已存值，读不到才用
+  `default_enabled`。贡献方被禁用/卸载后类型从 `config_list` 消失、旧 key 返回负值；
+  开关状态按 `(owner,id)` 跨重建复用（快照不可变 + 共享 `atomic<bool>` 状态）。
+  `notify_type_list` 描述符实际变化后 notify 发布空 `lists.update` 请求宿主重建
+  `config_list`，设置页收到 `lists.changed(config_list)` 刷新配置分区（保留未应用编辑），
+  无需重启宿主。
+- 这些开关与普通配置项走同一套设置页「应用 / 取消 / 恢复默认」事务；应用时
+  `lists.update` 写 `config_list`（owner=`notify.main`，id=`<owner>/<id>` 或
+  `capture.success` 等），随后 `lists.commit` 落盘。即时生效的通知侧与设置页之间仍以
+  `config_list` 快照为准。
+
+**自动更新插件 `auto_update.main` 的设置项**（Windows 专用，设置页自动多出「自动更新」节）：
+
+| 配置键 | 类型 | 默认 | 语义 |
+| --- | --- | --- | --- |
+| `auto_check` | BOOL | `1` | 启动 30 秒后自动检查一次，此后每 24 小时检查；关闭后仍可用托盘/设置页/CLI 手动检查 |
+| `auto_download` | BOOL | `1` | 发现更高版本后自动下载、校验并解压暂存；关闭后停在 available，用户点「下载更新」 |
+| `auto_install_on_exit` | BOOL | `0` | 暂存就绪时普通 `app.quit` 由助手在退出后应用（不自动重启）；默认关，安装需用户点「重启并安装更新」 |
+
+设置页的「检查更新 / 下载更新 / 重启并安装更新」不写这些配置，只发 `update.check` /
+`update.action`；更新源、下载、哈希、解压与安装事务由 `plugins/auto_update` 与独立
+`PlugFoundryUpdater.exe` 负责（详见该插件 README 与 [`document/EVENT_BUS.md`](EVENT_BUS.md) §4）。
+
 ## 7. 刻意不做的事
 
 | 不做 | 原因 |

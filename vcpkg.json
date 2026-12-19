@@ -15,6 +15,9 @@
     "nativefiledialog-extended",
     "stb",
     "spdlog",
-    "lua"
+    "lua",
+    "miniz",
+    "picosha2",
+    "curl"
   ]
 }

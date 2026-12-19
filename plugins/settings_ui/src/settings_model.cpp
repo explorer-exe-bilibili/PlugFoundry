@@ -577,6 +577,7 @@ void SettingsPanel::Impl::mergeDirtyValues(const std::vector<ProviderSection>& p
 void SettingsPanel::Impl::refresh() {
     refreshConfig();
     refreshPlugins();
+    refreshUpdateStatus();
 }
 
 void SettingsPanel::Impl::refreshConfig() {

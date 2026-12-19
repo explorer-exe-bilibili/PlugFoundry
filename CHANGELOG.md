@@ -1,5 +1,90 @@
 # 更新日志
 
+## 未发布 — 2026-12-19（Windows 自动更新 / 通用通知动态开关 / 设置页软件更新）
+
+> 版本号仍为 **0.3.0**（本轮未改 CMake 版本、未打新发布包）；以下为本轮新增与明确的不兼容变更。
+
+### 新增
+
+- **Windows 自动更新插件 `plugins/auto_update/`**（id `auto_update.main`，Generic，仅 Windows；Windows 新插件工程导致插件工程数 15 → 16）：
+  - 更新源默认 `https://alist.1class.top/PlugFoundry`，通过 Alist/OpenList API
+    `POST /api/fs/list` + `POST /api/fs/get` 取 `raw_url`；选高于当前宿主版本的最高严格
+    semver 版本目录，优先解析 `update.json`（`schema/version/published_at/notes/assets.win64
+    {url,size,sha256}`），回退 zip + `.sha256`；默认 HTTPS（逐跳禁止降级），仅测试环境变量
+    `PLUGFOUNDRY_UPDATE_FEED` 指向 loopback HTTP 时放宽；
+  - 下载支持 `.part` Range 续传、200/206/416 处理、200 MiB 上限、SHA-256 校验；ZIP 用
+    **vcpkg `miniz`** 解码/CRC 校验、`picosha2` 做 SHA-256、`libcurl`（系统 schannel）发
+    HTTP/HTTPS；全部静态链入，`bin/` 根目录仍零第三方 DLL。严格解包校验路径穿越/绝对路径/
+    符号链接/大小写重复/保留设备名/加密条目/单文件与总大小/条目数上限，兼容打包脚本生成的
+    `PlugFoundry-<ver>-win64/` 单顶层目录，暂存到 `<data>/updates/<版本>/stage`；
+  - 默认策略：`auto_check=1`（启动 30 秒后检查、此后每 24 小时）、`auto_download=1`、`auto_install_on_exit=0`；
+    默认安装始终需用户点击托盘或设置页「重启并安装更新」（`update.action`），不做自动提权/UAC；
+  - 独立助手 `PlugFoundryUpdater.exe`（目标 `PlugFoundryUpdater`）：插件复制助手到 `%TEMP%`、
+    写 `plan.json` 启动并发布 `app.quit`；助手等待父进程退出（120s 上限）后预检 → 备份 →
+    逐文件增量覆盖（保留用户额外文件）→ 失败逆序回滚 → 可选重启；结果写 `result.json`/
+    `updater.log`/`backups/`，下次启动插件消费结果并只通知一次失败；
+  - 贡献列表 `update_status_list`（单条 `id:"status"` 快照：`state/current_version/latest_version/
+    last_checked_at/action` 等，见 `document/LISTS.md` §5.11）、`notify_type_list` 三个类型
+    （`update.available/ready/failed`，6 个 `notify.auto_update.*` 文案以 `target:"notify.main"`
+    贡献）、托盘固定「检查更新」与动态「下载更新/重启并安装更新」、CLI 别名 `--update-check`；
+  - 事件 `update.check` / `update.action` / `update.checked` / `update.failed`；后台自动检查失败
+    不弹通知，只更新状态/日志；手动检查失败、下载/校验/安装失败通知；
+  - `tools/package/make_host_package.ps1` 强制要求并打包 `PlugFoundryUpdater.exe`，默认同时生成
+    `update.json`（`assets.win64.url/size/sha256` 与 zip 一致）；`-Notes` 可写发布说明。
+  - vcpkg 依赖新增 `curl`、`miniz`、`picosha2`（使用 vcpkg 实现，不手写 ZIP/哈希/HTTP 底层）。
+- **设置页「软件更新」只读状态区**（`plugins/settings_ui/src/settings_update.cpp`）：
+  「常规」页顶部显示当前版本、上次检查本地时间、状态/进度/错误与按状态显示的「检查更新 /
+  下载更新 / 重启并安装更新」按钮；按钮只发布空负载事件 `update.check` / `update.action`，
+  不碰其它配置的未应用编辑；列表坏/空时整块安静隐藏；`lists.changed(update_status_list)`
+  只刷新状态区。见 `document/SETTINGS.md` §6.3。
+- **通用通知与按类型动态开关**（`plugins/notify/`）：
+  - 新增 `notify.request` 瞬态事件（`{owner,id,title,body}`）与 `notify_type_list` 类型注册表
+    （贡献方 `lists.add`，owner 由宿主注入）；每个外部类型自动生成一个独立 BOOL 开关
+    （config id `<owner>/<id>`，存盘 `notify.main/<owner>/<id>`），label/tooltip 原样取注册项
+    并按 `display("notify.main", ...)` 解析；新类型首次出现读取已存值，读不到用
+    `default_enabled`；
+  - 静态配置改为 `enabled` / `sound` / `capture_title` / `capture_click_action`（ENUM 候选
+    `click.open_image` / `click.open_folder`），内建动态开关 `capture.success` / `capture.failed`；
+    截屏 `capture.done` / `capture.failed` 生产者不改，由 notify 保留桥接并走统一开关；
+  - 类型描述符变化后 notify 发空 `lists.update` 请求宿主重建 `config_list`，贡献方被禁用/
+    卸载时宿主清条目、对应动态开关自动消失；总开关/类型开关都开才显示；通用通知无点击动作。
+- 官方 `files/lang/zh-TW.json` 的 `notify.main` 小节同步到新键名（`docs/I18N.md` 补充
+  `target:"notify.main"` 的注册方 i18n 约定）。
+
+### 变更 / 不兼容（已按最终方案全量删除旧键）
+
+- `plugins/notify` **删除**旧配置 `show_on_success` / `show_on_error` / `title` / `click_action`
+  与旧 ENUM 值 `open_image` / `open_folder`，不提供迁移兼容（老 `config.json` 里的旧键被忽略）；
+  设置页、README、`document/LISTS.md`、`document/EVENT_BUS.md`、`document/SETTINGS.md`、
+  `document/I18N.md`、`document/PLATFORMS.md`、中英文根 README、`AGENTS.md`、托盘 README 已同步。
+- `plugins/settings_ui`：窗口图标仍与托盘同源（`tray.main/icon` → 宿主 `IDI_ICON1` → 默认），
+  本轮新增更新状态区与 21 个中英文 key（zh-CN/en-US 对齐）。
+- 宿主/ABI 不变（仍 ABI 2.1，未新增结构体/服务）；所有新数据形状均为 list id + JSON schema。
+
+### 验证（本轮本机）
+
+- `bash tools/verify/build.sh --clean-first` 全量重建 exit 0（Windows Release）；
+  `build/Windows/bin/PlugFoundryUpdater.exe` 与全部插件产物就位，根目录无第三方 DLL；
+  **注意**：改 `settings_panel_impl.h` 后增量 Ninja 因 `#deps 0` 未重编旧 TU，曾导致
+  `--settings` 访问违例（0xC0000005），全量 `--clean-first` 后恢复；细节记入 AGENTS §7 第 18 条。
+- 插件自检 `--test-plugin` 结果均为 PASS：`auto_update` 18 通过 / 0 失败 / 3 跳过 / 0 警告，
+  `notify` 19 通过 / 0 失败 / 5 跳过 / 0 警告，`settings_ui` 10 通过 / 0 失败 / 5 跳过 / 0 警告。
+- `smoke_settings.ps1` **8/8**（含新版设置页与更新区块渲染截图）、`smoke_capture.ps1` **8/8**、
+  `smoke_plugin_test.ps1` **6/6**（仅 example_processor）、`smoke_settings_i18n.ps1` **13/13**
+  （PowerShell 7 运行；英文/中文设置页与托盘标签）。
+- 真实更新源：`--update-check` 输出 `{"current":"0.3.0","latest":"","status":"up_to_date"}` 且退出 0；
+  开发期插件自检/宿主真机确认默认 Alist 更新源返回 up_to_date。
+- 真实宿主 + 本地 mock OpenList/HTTP 源 + 隔离便携包 e2e（`build/verify/e2e_update/run_e2e.py`）：
+  用户 `update.action` 路径（检查 → 发现 0.9.0 → 下载/校验/解包暂存 → 助手备份/增量安装 63 文件/重启
+  新宿主，`result.json ok=true launched=true`）与 `auto_install_on_exit=1` 路径（退出时助手应用、
+  不重启，`ok=true launched=false`）均通过；期间 `notify.request` 的 available/ready 通知提交
+  Windows Shell；设置页截图确认 `notify.main` 动态开关与「发现更新/更新已就绪/更新失败」显示。
+- 开发期 helper 回滚/缺文件预检/重启测试、插件状态机测试与下载/解压拒绝用例（原 update-dev
+  验证记录，测试文件在 gitignored `build/verify/auto_update_tests/`，未入库）。
+- 未验证：真实公网新版本整包的升级（当前版本仍 0.3.0、尚未发布 0.4.0 真实更新包）；无写权限
+  目录的 UAC 路径（不实现）；Linux 未做真机复测（`notify` 与全量重编对象的 `settings_ui`
+  在 WSL 编译链接通过，`auto_update` Linux 不构建；新通知路径无 Linux 真机证据）；macOS 未构建。
+
 ## 0.3.0 — 2026-12-19（脚本插件 / 插件页分组树 / 插件目录热重扫 / SDK 示例库）
 
 > **改名**：本版本起产品更名为 **PlugFoundry**（中文「插件工坊」），旧名 **Plugin-shot**；可执行文件
